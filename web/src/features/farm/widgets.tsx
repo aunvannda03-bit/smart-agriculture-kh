@@ -1,7 +1,8 @@
 import clsx from 'clsx';
 import { Link } from 'react-router-dom';
-import { Bird, Check, CloudSun, Droplets, Fish, Sprout, Sun, Trash2, Wind } from 'lucide-react';
-import { Badge, Card, DemoBadge, IconTile, ProgressBar, type Tone } from '../../components/ui/primitives';
+import { Bird, Check, ClipboardList, CloudSun, Droplets, Fish, Sprout, Sun, Trash2, Wind } from 'lucide-react';
+import { Badge, Card, DemoBadge, IconTile, ProgressBar, Skeleton, type Tone } from '../../components/ui/primitives';
+import { EmptyState, ErrorState } from '../../components/ui/states';
 import { CowIcon, RiceIcon } from '../../components/ui/icons';
 import { useI18n } from '../../i18n/I18nProvider';
 import { useAppState } from '../../lib/AppState';
@@ -59,7 +60,7 @@ const taskIcon: Record<FarmTask['category'], { icon: JSX.Element; tone: Tone }> 
   livestock: { icon: <Bird size={20} />, tone: 'amber' },
   crop: { icon: <Sprout size={20} />, tone: 'green' },
   fish: { icon: <Fish size={20} />, tone: 'blue' },
-  custom: { icon: <Check size={20} />, tone: 'gray' },
+  custom: { icon: <ClipboardList size={20} />, tone: 'gray' },
 };
 
 export function TaskRow({ task, removable }: { task: FarmTask; removable?: boolean }) {
@@ -97,9 +98,12 @@ export function TaskRow({ task, removable }: { task: FarmTask; removable?: boole
 
 export function TasksCard({ limit }: { limit?: number }) {
   const { t, n } = useI18n();
-  const { tasks } = useAppState();
+  const { tasks, tasksLoading, tasksError, reloadTasks } = useAppState();
   const done = tasks.filter((x) => x.done).length;
   const shown = limit ? tasks.slice(0, limit) : tasks;
+  if (tasksError) return <Card><ErrorState onRetry={reloadTasks} /></Card>;
+  if (tasksLoading && tasks.length === 0) return <Card className="space-y-3 p-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-12" />)}</Card>;
+  if (tasks.length === 0) return <Card><EmptyState icon={<Check size={28} />} title={t('farm.noTasks')} body={t('farm.noTasksSub')} /></Card>;
   return (
     <Card>
       <div className="flex items-center gap-3 px-4 pt-4">

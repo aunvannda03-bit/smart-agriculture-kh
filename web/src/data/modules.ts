@@ -1,7 +1,7 @@
 // Registry of every module in the product. `status` is honest: only `available` modules have working screens.
 // Planned modules open an explanatory screen (never a dead button).
 import type { LucideIcon } from 'lucide-react';
-import { BookOpen, Calculator, CalendarDays, CloudSun, Droplets, Landmark, Bell, Settings, ShieldCheck, Siren, Store, UsersRound, Wallet, Layers } from 'lucide-react';
+import { BookOpen, Calculator, CalendarDays, CloudSun, Droplets, Landmark, Bell, Settings, ShieldCheck, UserCog, Siren, Store, UsersRound, Wallet, Layers } from 'lucide-react';
 import type { MessageKey } from '../i18n/km';
 import type { Tone } from '../components/ui/primitives';
 
@@ -10,6 +10,8 @@ export type ModuleStatus = 'available' | 'demo' | 'sample' | 'planned';
 export interface AppModule {
   id: string; titleKey: MessageKey; descKey: MessageKey; icon: LucideIcon; tone: Tone;
   route: string; status: ModuleStatus; phase?: number; group: 'farming' | 'knowledge' | 'account';
+  /** Shown only to signed-in users holding this permission. */
+  permission?: string;
 }
 
 export const MODULES: AppModule[] = [
@@ -26,7 +28,8 @@ export const MODULES: AppModule[] = [
   { id: 'library', titleKey: 'mod.library', descKey: 'mod.library.desc', icon: BookOpen, tone: 'green', route: '/planned/library', status: 'planned', phase: 3, group: 'knowledge' },
   { id: 'community', titleKey: 'mod.community', descKey: 'mod.community.desc', icon: UsersRound, tone: 'blue', route: '/planned/community', status: 'planned', phase: 5, group: 'knowledge' },
   { id: 'notifications', titleKey: 'mod.notifications', descKey: 'mod.notifications.desc', icon: Bell, tone: 'amber', route: '/planned/notifications', status: 'planned', phase: 3, group: 'account' },
-  { id: 'privacy', titleKey: 'mod.privacy', descKey: 'mod.privacy.desc', icon: ShieldCheck, tone: 'green', route: '/planned/privacy', status: 'planned', phase: 2, group: 'account' },
+  { id: 'privacy', titleKey: 'mod.privacy', descKey: 'mod.privacy.desc', icon: ShieldCheck, tone: 'green', route: '/privacy', status: 'available', group: 'account' },
+  { id: 'admin', titleKey: 'mod.admin', descKey: 'mod.admin.desc', icon: UserCog, tone: 'gray', route: '/admin/users', status: 'available', group: 'account', permission: 'users:read' },
   { id: 'settings', titleKey: 'mod.settings', descKey: 'mod.settings.desc', icon: Settings, tone: 'gray', route: '/settings', status: 'available', group: 'account' },
 ];
 

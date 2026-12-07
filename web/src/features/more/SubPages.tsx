@@ -1,13 +1,14 @@
 import clsx from 'clsx';
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Biohazard, Bug, ChevronDown, CircleCheck, Construction, FlaskConical, House, Landmark, Phone, Search, Siren, Skull, TrendingDown, TrendingUp, Minus, Type } from 'lucide-react';
+import { Biohazard, Bug, ChevronDown, ShieldCheck, CircleCheck, Construction, FlaskConical, House, Landmark, Phone, Search, Siren, Skull, TrendingDown, TrendingUp, Minus, Type } from 'lucide-react';
 import { LanguageSwitch, Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, DemoBadge, IconTile, ListRow, Segmented, type Tone } from '../../components/ui/primitives';
 import { ConfirmDialog, EmptyState, Notice } from '../../components/ui/states';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { useAppState } from '../../lib/AppState';
+import { useAuth } from '../../lib/auth';
 import { formatTime } from '../../lib/format';
 import { PROVINCES } from '../../data/provinces';
 import { demoWeather, samplePrices, type SamplePrice } from '../../data/demo';
@@ -17,6 +18,7 @@ import { WeatherCard } from '../farm/widgets';
 /* ---------------- Settings ---------------- */
 export function SettingsPage() {
   const { t } = useI18n();
+  const { status } = useAuth();
   const { largeText, setLargeText, resetDemo } = useAppState();
   const [confirm, setConfirm] = useState(false);
   const [done, setDone] = useState(false);
@@ -37,8 +39,15 @@ export function SettingsPage() {
             </div>
           </div>
         </Card>
-        <Notice tone="warning" title={t('settings.demoMode')}>{t('settings.demoModeBody')}</Notice>
-        <Button variant="secondary" block onClick={() => setConfirm(true)}><FlaskConical size={20} aria-hidden />{t('settings.resetDemo')}</Button>
+        <Card className="overflow-hidden">
+          <ListRow to="/privacy" icon={<IconTile tone="green" size="sm"><ShieldCheck size={20} /></IconTile>} title={t('settings.account')} subtitle={t('mod.privacy.desc')} />
+        </Card>
+        {status === 'demo' && (
+          <>
+            <Notice tone="warning" title={t('settings.demoMode')}>{t('settings.demoModeBody')}</Notice>
+            <Button variant="secondary" block onClick={() => setConfirm(true)}><FlaskConical size={20} aria-hidden />{t('settings.resetDemo')}</Button>
+          </>
+        )}
         {done && <p role="status" className="flex items-center justify-center gap-2 text-sm font-semibold text-leaf-700"><CircleCheck size={18} aria-hidden />{t('settings.resetDone')}</p>}
         <Card className="p-4">
           <p className="font-semibold">{t('settings.about')}</p>

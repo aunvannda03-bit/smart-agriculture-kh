@@ -4,6 +4,7 @@ import { Badge, Card, DemoBadge, IconTile } from '../../components/ui/primitives
 import { useI18n } from '../../i18n/I18nProvider';
 import { MODULES, type AppModule } from '../../data/modules';
 import type { MessageKey } from '../../i18n/km';
+import { useAuth } from '../../lib/auth';
 
 function StatusBadge({ m }: { m: AppModule }) {
   const { t } = useI18n();
@@ -21,6 +22,8 @@ const GROUPS: { id: AppModule['group']; key: MessageKey }[] = [
 
 export function MorePage() {
   const { t } = useI18n();
+  const auth = useAuth();
+  const visible = MODULES.filter((m) => !m.permission || auth.can(m.permission));
   return (
     <>
       <PageHeader title={t('more.title')} />
@@ -29,7 +32,7 @@ export function MorePage() {
           <section key={g.id} aria-labelledby={`g-${g.id}`}>
             <h2 id={`g-${g.id}`} className="mb-3 text-lg font-bold">{t(g.key)}</h2>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {MODULES.filter((m) => m.group === g.id).map((m) => {
+              {visible.filter((m) => m.group === g.id).map((m) => {
                 const Icon = m.icon;
                 return (
                   <Link key={m.id} to={m.route} className="group">

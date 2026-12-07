@@ -10,7 +10,9 @@ import type { MessageKey } from '../../i18n/km';
 import { useAppState } from '../../lib/AppState';
 import { dayPart, formatLongDate } from '../../lib/format';
 import { useSpeechInput, useTextToSpeech } from '../../lib/speech';
-import { demoAnimals, demoCrops, demoFarmer, demoTips } from '../../data/demo';
+import { demoAnimals, demoCrops, demoTips } from '../../data/demo';
+import { useAuth } from '../../lib/auth';
+import { useFarmer } from '../../lib/useFarmer';
 import { AnimalCard, CropCard, TasksCard, WeatherCard } from '../farm/widgets';
 
 interface QuickAction { key: MessageKey; to: string; icon: JSX.Element; tone: Tone }
@@ -28,7 +30,8 @@ const QUICK_ACTIONS: QuickAction[] = [
 function DemoStrip() {
   const { t } = useI18n();
   const { demoStripHidden, hideDemoStrip } = useAppState();
-  if (demoStripHidden) return null;
+  const { status } = useAuth();
+  if (demoStripHidden || status !== 'demo') return null;
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-dashed border-harvest-500 bg-harvest-50 py-2 pl-4 pr-1 text-sm text-harvest-700">
       <FlaskConical size={18} className="shrink-0" aria-hidden />
@@ -42,17 +45,18 @@ function DemoStrip() {
 
 function Greeting() {
   const { t, lang } = useI18n();
+  const farmer = useFarmer();
   const now = new Date();
   return (
     <div className="flex items-center gap-3 pb-4 pt-5">
       <Link to="/farm" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-leaf-500 to-leaf-800 text-xl font-bold text-white ring-4 ring-white" aria-label={t('nav.farm')}>
-        {demoFarmer.initials[lang]}
+        {farmer.initials}
       </Link>
       <div className="min-w-0 flex-1">
         <p className="text-sm text-ink-muted">{t(`greeting.${dayPart(now)}`)} 👋</p>
-        <p className="truncate text-xl font-bold">{demoFarmer.name[lang]}</p>
+        <p className="truncate text-xl font-bold">{farmer.name}</p>
         <p className="flex items-center gap-1 truncate text-xs text-ink-muted">
-          <MapPin size={13} aria-hidden /> {demoFarmer.district[lang]}, {demoFarmer.province[lang]} · {formatLongDate(now, lang)}
+          <MapPin size={13} aria-hidden /> {[farmer.district, farmer.province].filter(Boolean).join(', ')} · {formatLongDate(now, lang)}
         </p>
       </div>
       <div className="flex items-center gap-2">
@@ -126,6 +130,20 @@ function QuickActions() {
 
 function FarmStatus() {
   const { t } = useI18n();
+  const farmer = useFarmer();
+  if (farmer.live) {
+    return (
+      <section aria-labelledby="status-title">
+        <SectionHeader id="status-title" title={t('home.farmStatus')} action={t('common.seeAll')} to="/farm" />
+        <Card className="p-4">
+          {farmer.farmingTypes.length > 0 && (
+            <div className="mb-3 flex flex-wrap gap-2">{farmer.farmingTypes.map((ft) => <Badge key={ft} tone="green">{t(`ft.${ft}` as MessageKey)}</Badge>)}</div>
+          )}
+          <p className="text-sm text-ink-muted">{t('home.farmStatusEmpty')}</p>
+        </Card>
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="status-title">
       <SectionHeader id="status-title" title={t('home.farmStatus')} extra={<DemoBadge />} action={t('common.seeAll')} to="/farm" />
@@ -192,6 +210,7 @@ function Tips() {
 
 export function HomePage() {
   const { t } = useI18n();
+  const { status } = useAuth();
   return (
     <Page wide>
       <Greeting />
@@ -201,7 +220,7 @@ export function HomePage() {
           <AskHero />
           <QuickActions />
           <section aria-labelledby="tasks-title">
-            <SectionHeader id="tasks-title" title={t('home.tasksToday')} extra={<DemoBadge />} action={t('common.seeAll')} to="/farm?tab=tasks" />
+            <SectionHeader id="tasks-title" title={t('home.tasksToday')} extra={status === 'demo' ? <DemoBadge /> : undefined} action={t('common.seeAll')} to="/farm?tab=tasks" />
             <TasksCard limit={4} />
           </section>
           <FarmStatus />
