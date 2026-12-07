@@ -1,0 +1,10 @@
+{
+  "name": "Smart Agriculture – Cambodia",
+  "short_name": "កសិកម្មឆ្លាតវៃ",
+  "lang": "km",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F3",
+  "theme_color": "#1A6A45",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

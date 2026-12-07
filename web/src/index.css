@@ -1,0 +1,27 @@
+@import '@fontsource/kantumruy-pro/400.css';
+@import '@fontsource/kantumruy-pro/500.css';
+@import '@fontsource/kantumruy-pro/600.css';
+@import '@fontsource/kantumruy-pro/700.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; text-size-adjust: 100%; }
+  /* Accessibility: user-selectable larger text */
+  html.text-large { font-size: 112.5%; }
+  body { @apply bg-cream text-ink font-sans antialiased; }
+  :focus-visible { @apply outline-none ring-2 ring-leaf-500 ring-offset-2 ring-offset-cream; }
+  button, a { touch-action: manipulation; }
+}
+
+@layer utilities {
+  .pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
+  .scrollbar-none { scrollbar-width: none; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

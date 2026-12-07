@@ -1,0 +1,217 @@
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Bell, ChevronRight, CloudSun, Droplets, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, ScanSearch, SendHorizonal, Siren, Sparkles, Sprout, Volume2, VolumeX, X } from 'lucide-react';
+import { Badge, Card, DemoBadge, IconTile, SectionHeader, type Tone } from '../../components/ui/primitives';
+import { AnimalCareIcon, CowIcon, PlantDoctorIcon } from '../../components/ui/icons';
+import { FarmScene } from '../../components/illustrations/FarmScene';
+import { LanguageSwitch, Page } from '../../components/layout/AppShell';
+import { useI18n } from '../../i18n/I18nProvider';
+import type { MessageKey } from '../../i18n/km';
+import { useAppState } from '../../lib/AppState';
+import { dayPart, formatLongDate } from '../../lib/format';
+import { useSpeechInput, useTextToSpeech } from '../../lib/speech';
+import { demoAnimals, demoCrops, demoFarmer, demoTips } from '../../data/demo';
+import { AnimalCard, CropCard, TasksCard, WeatherCard } from '../farm/widgets';
+
+interface QuickAction { key: MessageKey; to: string; icon: JSX.Element; tone: Tone }
+const QUICK_ACTIONS: QuickAction[] = [
+  { key: 'quick.cultivation', to: '/assistant?topic=cultivation', icon: <Sprout size={26} />, tone: 'green' },
+  { key: 'quick.cropDisease', to: '/scan?mode=crop', icon: <PlantDoctorIcon size={26} />, tone: 'red' },
+  { key: 'quick.livestock', to: '/farm?tab=livestock', icon: <CowIcon size={26} />, tone: 'brown' },
+  { key: 'quick.animalDisease', to: '/scan?mode=animal', icon: <AnimalCareIcon size={26} />, tone: 'amber' },
+  { key: 'quick.identify', to: '/scan?mode=identify', icon: <ScanSearch size={26} />, tone: 'green' },
+  { key: 'quick.water', to: '/planned/water', icon: <Droplets size={26} />, tone: 'blue' },
+  { key: 'quick.weather', to: '/weather', icon: <CloudSun size={26} />, tone: 'blue' },
+  { key: 'quick.more', to: '/more', icon: <LayoutGrid size={26} />, tone: 'gray' },
+];
+
+function DemoStrip() {
+  const { t } = useI18n();
+  const { demoStripHidden, hideDemoStrip } = useAppState();
+  if (demoStripHidden) return null;
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-dashed border-harvest-500 bg-harvest-50 py-2 pl-4 pr-1 text-sm text-harvest-700">
+      <FlaskConical size={18} className="shrink-0" aria-hidden />
+      <p className="flex-1">{t('demoStrip.text')}</p>
+      <button type="button" onClick={hideDemoStrip} aria-label={t('demoStrip.dismiss')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl hover:bg-harvest-100">
+        <X size={18} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+function Greeting() {
+  const { t, lang } = useI18n();
+  const now = new Date();
+  return (
+    <div className="flex items-center gap-3 pb-4 pt-5">
+      <Link to="/farm" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-leaf-500 to-leaf-800 text-xl font-bold text-white ring-4 ring-white" aria-label={t('nav.farm')}>
+        {demoFarmer.initials[lang]}
+      </Link>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm text-ink-muted">{t(`greeting.${dayPart(now)}`)} 👋</p>
+        <p className="truncate text-xl font-bold">{demoFarmer.name[lang]}</p>
+        <p className="flex items-center gap-1 truncate text-xs text-ink-muted">
+          <MapPin size={13} aria-hidden /> {demoFarmer.district[lang]}, {demoFarmer.province[lang]} · {formatLongDate(now, lang)}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="hidden sm:block lg:hidden"><LanguageSwitch /></span>
+        <Link to="/planned/notifications" aria-label={t('mod.notifications')} className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-white text-ink-soft">
+          <Bell size={22} aria-hidden />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function AskHero() {
+  const { t, lang } = useI18n();
+  const navigate = useNavigate();
+  const [q, setQ] = useState('');
+  const voice = useSpeechInput(lang, (text) => setQ(text));
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    navigate(q.trim() ? `/assistant?q=${encodeURIComponent(q.trim())}` : '/assistant');
+  };
+  return (
+    <section aria-labelledby="hero-title" className="relative overflow-hidden rounded-4xl bg-gradient-to-br from-leaf-700 via-leaf-800 to-leaf-900 text-white shadow-lift">
+      <FarmScene className="pointer-events-none absolute inset-x-0 bottom-0 h-44 w-full opacity-90 sm:h-52" />
+      <div className="relative p-5 pb-40 sm:p-7 sm:pb-48">
+        <div className="flex items-center justify-between gap-2">
+          <Badge className="bg-white/15 text-white"><Sparkles size={12} aria-hidden />{t('ai.title')}</Badge>
+          <span className="sm:hidden"><LanguageSwitch tone="onDark" /></span>
+        </div>
+        <h2 id="hero-title" className="mt-3 max-w-md text-2xl font-bold sm:text-3xl">{t('home.heroTitle')}</h2>
+        <p className="mt-1 text-sm text-leaf-100">{t('home.heroSub')}</p>
+        <form onSubmit={submit} className="mt-5 flex items-center gap-2 rounded-2xl bg-white p-1.5 shadow-lift">
+          <label htmlFor="home-ask" className="sr-only">{t('home.heroTitle')}</label>
+          <input
+            id="home-ask"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={voice.listening ? t('ai.listening') : t('home.askPlaceholder')}
+            className="h-12 min-w-0 flex-1 bg-transparent px-3 text-base text-ink placeholder:text-ink-faint focus:outline-none"
+          />
+          {voice.supported && (
+            <button type="button" onClick={voice.listening ? voice.stop : voice.start} aria-label={t('ai.voice')} aria-pressed={voice.listening} className={`flex h-12 w-12 items-center justify-center rounded-xl ${voice.listening ? 'bg-alert-500 text-white' : 'text-leaf-700 hover:bg-leaf-50'}`}>
+              <Mic size={22} aria-hidden />
+            </button>
+          )}
+          <button type="submit" aria-label={t('ai.send')} className="flex h-12 w-12 items-center justify-center rounded-xl bg-leaf-700 text-white hover:bg-leaf-800">
+            <SendHorizonal size={20} aria-hidden />
+          </button>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+function QuickActions() {
+  const { t } = useI18n();
+  return (
+    <section aria-labelledby="quick-title">
+      <SectionHeader id="quick-title" title={t('home.quick')} />
+      <div className="grid grid-cols-4 gap-x-2 gap-y-4 sm:gap-4">
+        {QUICK_ACTIONS.map((a) => (
+          <Link key={a.key} to={a.to} className="group flex flex-col items-center gap-2 rounded-2xl p-1 text-center">
+            <IconTile tone={a.tone} size="lg" className="transition-transform group-hover:-translate-y-0.5 group-active:scale-95 sm:h-16 sm:w-16">{a.icon}</IconTile>
+            <span className="text-xs font-semibold leading-snug text-ink-soft sm:text-sm">{t(a.key)}</span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function FarmStatus() {
+  const { t } = useI18n();
+  return (
+    <section aria-labelledby="status-title">
+      <SectionHeader id="status-title" title={t('home.farmStatus')} extra={<DemoBadge />} action={t('common.seeAll')} to="/farm" />
+      <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 scrollbar-none sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 xl:grid-cols-3">
+        {demoCrops.slice(0, 2).map((c) => <CropCard key={c.id} crop={c} />)}
+        {demoAnimals.map((a) => <AnimalCard key={a.id} animal={a} />)}
+      </div>
+    </section>
+  );
+}
+
+function HelpCards() {
+  const { t } = useI18n();
+  return (
+    <section aria-labelledby="help-title">
+      <SectionHeader id="help-title" title={t('home.help')} />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+        <Link to="/officers">
+          <Card className="flex items-center gap-4 p-4 transition-shadow hover:shadow-lift">
+            <IconTile tone="green" size="lg"><Landmark size={26} /></IconTile>
+            <div className="min-w-0 flex-1"><p className="font-bold">{t('home.officersTitle')}</p><p className="text-sm text-ink-muted">{t('home.officersSub')}</p></div>
+            <ChevronRight className="text-ink-faint" aria-hidden />
+          </Card>
+        </Link>
+        <Link to="/report">
+          <Card className="flex items-center gap-4 border-alert-100 bg-alert-50 p-4 transition-shadow hover:shadow-lift">
+            <IconTile tone="red" size="lg" className="bg-alert-500 text-white"><Siren size={26} /></IconTile>
+            <div className="min-w-0 flex-1"><p className="font-bold text-alert-700">{t('home.reportTitle')}</p><p className="text-sm text-alert-700/80">{t('home.reportSub')}</p></div>
+            <ChevronRight className="text-alert-500" aria-hidden />
+          </Card>
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+function Tips() {
+  const { t, lang } = useI18n();
+  const tts = useTextToSpeech(lang);
+  return (
+    <section aria-labelledby="tips-title">
+      <SectionHeader id="tips-title" title={t('home.tips')} extra={<DemoBadge />} />
+      <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
+        {demoTips.map((tip) => (
+          <Card key={tip.id} className="flex flex-col p-4">
+            <div className="flex items-center justify-between gap-2">
+              <Badge tone={tip.tone}>{t(tip.catKey)}</Badge>
+              {tts.available && (
+                <button type="button" onClick={() => tts.speak(tip.id, `${t(tip.titleKey)}. ${t(tip.bodyKey)}`)} className="flex h-11 items-center gap-1 rounded-xl px-2 text-sm font-semibold text-leaf-700 hover:bg-leaf-50">
+                  {tts.speakingId === tip.id ? <VolumeX size={18} aria-hidden /> : <Volume2 size={18} aria-hidden />}
+                  {tts.speakingId === tip.id ? t('common.stop') : t('common.listen')}
+                </button>
+              )}
+            </div>
+            <p className="mt-3 font-bold leading-snug">{t(tip.titleKey)}</p>
+            <p className="mt-1 text-sm text-ink-muted">{t(tip.bodyKey)}</p>
+          </Card>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-ink-faint">{t('home.tipsNote')}</p>
+    </section>
+  );
+}
+
+export function HomePage() {
+  const { t } = useI18n();
+  return (
+    <Page wide>
+      <Greeting />
+      <div className="space-y-6 lg:grid lg:grid-cols-12 lg:gap-8 lg:space-y-0">
+        <div className="space-y-7 lg:col-span-8">
+          <DemoStrip />
+          <AskHero />
+          <QuickActions />
+          <section aria-labelledby="tasks-title">
+            <SectionHeader id="tasks-title" title={t('home.tasksToday')} extra={<DemoBadge />} action={t('common.seeAll')} to="/farm?tab=tasks" />
+            <TasksCard limit={4} />
+          </section>
+          <FarmStatus />
+        </div>
+        <aside className="space-y-7 lg:col-span-4">
+          <section aria-label={t('home.weather')}><WeatherCard /></section>
+          <HelpCards />
+        </aside>
+        <div className="lg:col-span-12"><Tips /></div>
+      </div>
+    </Page>
+  );
+}
