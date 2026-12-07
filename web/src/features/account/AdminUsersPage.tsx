@@ -76,7 +76,7 @@ export function AdminUsersPage() {
                       {u.isDemo && <DemoBadge />}
                       {u.status === 'suspended' && <Badge tone="red">{t('admin.suspended')}</Badge>}
                     </p>
-                    <p className="text-sm text-ink-muted">{u.phone}{prov ? ` · ${lang === 'km' ? prov.km : prov.en}` : ''}</p>
+                    <p className="text-sm text-ink-muted">{u.phone ?? u.email ?? '—'}{prov ? ` · ${lang === 'km' ? prov.km : prov.en}` : ''}</p>
                   </div>
                   <label className="flex items-center gap-2 text-sm">
                     <span className="sr-only">{t('admin.role')}: {u.displayName}</span>

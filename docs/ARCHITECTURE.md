@@ -58,6 +58,7 @@ lib/                  format (Khmer numerals/dates), storage (safe localStorage)
 AI suggestions and expert-verified information will live in separate tables (Phase 3/4), never mixed into `farmer_profiles`.
 
 ### Authentication
+0. **Google (primary)** – `POST /api/v1/auth/google` with the ID token from Google Identity Services; verified server-side (signature via Google JWKS, issuer, audience, expiry). Accounts keyed on `sub`; linked by email only where Google is authoritative.
 1. `POST /api/v1/auth/otp/request` – Cambodian numbers only (`012 345 678`, `+855…`); 60 s resend cooldown, 5 codes/hour per number, IP rate limits.
 2. `POST /api/v1/auth/otp/verify` – 6-digit code, 5 minutes, 5 attempts; creates the account on first sign-in.
 3. Access token: 15-minute JWT (HS256) held in memory by the app. Refresh token: opaque, httpOnly cookie scoped to `/api/v1/auth`, rotated on every use; replaying an old one revokes all of that user's sessions.

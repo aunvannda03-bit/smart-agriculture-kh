@@ -432,4 +432,13 @@ export const en: Record<MessageKey, string> = {
   'mod.admin.desc': "Users, roles and permissions",
   'home.farmStatusEmpty': "Detailed crop and livestock records arrive in Phase 3.",
   'settings.account': "Account",
+  'auth.or': "or",
+  'auth.usePhone': "Use a phone number instead",
+  'auth.googleHelp': "Use the Google (Gmail) account already on your Android phone",
+  'auth.googleNotConfigured': "Google sign-in is not configured (needs VITE_GOOGLE_CLIENT_ID)",
+  'auth.googleLoading': "Loading Google...",
+  'err.invalid_google_token': "Could not verify your Google account. Please try again",
+  'err.google_not_configured': "Google sign-in is not enabled on the server yet",
+  'err.google_unavailable': "Could not load Google. Check your connection or use a phone number",
+  'privacy.deleteConfirmEmail': "This cannot be undone. Type your Google email to confirm.",
 };

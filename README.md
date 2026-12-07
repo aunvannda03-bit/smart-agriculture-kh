@@ -5,7 +5,7 @@ Khmer-first, mobile-first AI agricultural assistant for Cambodian farmers.
 | Phase | Status |
 |---|---|
 | 1. Design system, navigation, Home, 5 tabs, km/en | ✅ |
-| 2. API, PostgreSQL, phone sign-in, roles, farmer profile & consent, privacy controls | ✅ |
+| 2. API, PostgreSQL, Google + phone sign-in, roles, farmer profile & consent, privacy controls | ✅ |
 | 3. Core farming modules | next |
 | 4. AI integration | planned |
 | 5. Admin dashboard, community | planned |
@@ -35,7 +35,8 @@ npm install
 npm run dev                     # http://localhost:5173
 ```
 
-Sign in with any Cambodian mobile number. In `SMS_PROVIDER=dev` the code is shown on screen, labelled "test mode".
+**Google sign-in** is the main option once you set a Google OAuth client ID (`GOOGLE_CLIENT_IDS` on the server, `VITE_GOOGLE_CLIENT_ID` in the web app; see `docs/DEPLOYMENT.md`).
+Phone sign-in works with any Cambodian mobile number; in `SMS_PROVIDER=dev` the code is shown on screen, labelled "test mode".
 Seeded demo accounts (development only): `010 000 001` super admin, `010 000 002` admin, `010 000 003` officer, `010 000 010` demo farmer.
 
 Leave `VITE_API_URL` empty to run the web app alone in demo mode.
@@ -43,8 +44,8 @@ Leave `VITE_API_URL` empty to run the web app alone in demo mode.
 ## Tests
 
 ```bash
-cd server && npm test   # 40 tests: auth, OTP limits, sessions, RBAC, ownership, uploads, export/delete, config guards
-cd web && npm test      # 21 tests: formatting, i18n parity, journeys incl. sign-in and onboarding
+cd server && npm test   # 50 tests (incl. Google token verification): auth, OTP limits, sessions, RBAC, ownership, uploads, export/delete, config guards
+cd web && npm test      # 22 tests: formatting, i18n parity, journeys incl. sign-in and onboarding
 ```
 
 ## What is real, demo, or waiting on credentials
@@ -53,6 +54,7 @@ cd web && npm test      # 21 tests: formatting, i18n parity, journeys incl. sign
 |---|---|
 | Accounts, phone sign-in, sessions, roles, farmer profile, consents, tasks, photo uploads, data export, account deletion | **Working** (PostgreSQL) |
 | SMS delivery of codes | **Needs an SMS gateway** – dev mode shows the code on screen; production refuses dev mode |
+| Google sign-in | **Working; needs your Google OAuth client ID** (free, ~10 minutes in Google Cloud Console) |
 | Crop/livestock records, weather, market prices, tips | Demo/sample data, labelled in the UI (real modules in Phase 3) |
 | AI answers, image analysis | Not connected – honest "not connected" state (Phase 4) |
 | Officer directory entries | None shown until verified by an admin (Phase 3) |

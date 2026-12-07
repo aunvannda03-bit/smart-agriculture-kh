@@ -190,8 +190,8 @@ describe('farmer profile, consent and privacy', () => {
     const s = await signIn(ctx, '012345678');
     await ctx.app.inject({ method: 'POST', url: api('/me/onboarding'), headers: s.auth, payload: onboarding });
     await ctx.app.inject({ method: 'POST', url: api('/me/tasks'), headers: s.auth, payload: { title: 'Feed chickens' } });
-    expect((await ctx.app.inject({ method: 'DELETE', url: api('/me'), headers: s.auth, payload: { confirmPhone: '099 999 999' } })).statusCode).toBe(400);
-    expect((await ctx.app.inject({ method: 'DELETE', url: api('/me'), headers: s.auth, payload: { confirmPhone: '012 345 678' } })).statusCode).toBe(200);
+    expect((await ctx.app.inject({ method: 'DELETE', url: api('/me'), headers: s.auth, payload: { confirm: '099 999 999' } })).statusCode).toBe(400);
+    expect((await ctx.app.inject({ method: 'DELETE', url: api('/me'), headers: s.auth, payload: { confirm: '012 345 678' } })).statusCode).toBe(200);
     expect(await ctx.handle.db.select().from(users).where(eq(users.id, s.userId))).toHaveLength(0);
     expect(await ctx.handle.db.select().from(farmTasks).where(eq(farmTasks.userId, s.userId))).toHaveLength(0);
     expect((await ctx.app.inject({ method: 'GET', url: api('/me'), headers: s.auth })).statusCode).toBe(401);

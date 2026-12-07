@@ -7,7 +7,7 @@ import { forbidden, unauthorized } from '../lib/core';
 import { can, type Permission } from '../lib/rbac';
 import type { Config } from '../config';
 
-export interface AuthContext { userId: string; sessionId: string; role: Role; phone: string }
+export interface AuthContext { userId: string; sessionId: string; role: Role; phone: string | null; email: string | null }
 
 declare module 'fastify' {
   interface FastifyRequest { auth: AuthContext | null }
@@ -63,7 +63,7 @@ export function makeGuard(db: Db, tokens: TokenService) {
         throw unauthorized('invalid_token');
       }
       const [row] = await db
-        .select({ id: users.id, role: users.role, status: users.status, phone: users.phone })
+        .select({ id: users.id, role: users.role, status: users.status, phone: users.phone, email: users.email })
         .from(users)
         .innerJoin(sessions, eq(sessions.userId, users.id))
         .where(and(eq(users.id, claims.userId), eq(sessions.id, claims.sessionId), isNull(sessions.revokedAt), gt(sessions.expiresAt, new Date())))
@@ -71,7 +71,7 @@ export function makeGuard(db: Db, tokens: TokenService) {
       if (!row) throw unauthorized('session_ended');
       if (row.status !== 'active') throw forbidden('account_suspended');
       if (permission && !can(row.role, permission)) throw forbidden('missing_permission');
-      req.auth = { userId: row.id, sessionId: claims.sessionId, role: row.role, phone: row.phone };
+      req.auth = { userId: row.id, sessionId: claims.sessionId, role: row.role, phone: row.phone, email: row.email };
     };
   };
 }

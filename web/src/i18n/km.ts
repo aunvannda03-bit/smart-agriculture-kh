@@ -431,6 +431,15 @@ export const km = {
   'mod.admin.desc': "អ្នកប្រើប្រាស់ តួនាទី និងសិទ្ធិ",
   'home.farmStatusEmpty': "ការកត់ត្រាដំណាំ និងសត្វលម្អិត នឹងមកដល់ដំណាក់កាលទី ៣។",
   'settings.account': "គណនី",
+  'auth.or': "ឬ",
+  'auth.usePhone': "ប្រើលេខទូរស័ព្ទជំនួស",
+  'auth.googleHelp': "ប្រើគណនី Google (Gmail) ដែលមាននៅលើទូរស័ព្ទ Android របស់អ្នក",
+  'auth.googleNotConfigured': "Google sign-in មិនទាន់បានកំណត់ (ត្រូវការ VITE_GOOGLE_CLIENT_ID)",
+  'auth.googleLoading': "កំពុងផ្ទុក Google...",
+  'err.invalid_google_token': "មិនអាចផ្ទៀងផ្ទាត់គណនី Google បានទេ សូមព្យាយាមម្ដងទៀត",
+  'err.google_not_configured': "ការចូលដោយ Google មិនទាន់ដំណើរការលើម៉ាស៊ីនមេ",
+  'err.google_unavailable': "មិនអាចផ្ទុក Google បានទេ សូមពិនិត្យអ៊ីនធឺណិត ឬប្រើលេខទូរស័ព្ទ",
+  'privacy.deleteConfirmEmail': "សកម្មភាពនេះមិនអាចត្រឡប់វិញបានទេ។ សូមវាយអ៊ីមែល Google របស់អ្នក ដើម្បីបញ្ជាក់។",
 } as const;
 
 export type MessageKey = keyof typeof km;

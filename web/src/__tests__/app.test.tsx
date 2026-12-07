@@ -20,7 +20,7 @@ function renderAt(path: string, lang: 'km' | 'en' = 'en', auth: { status: AuthSt
 }
 
 const realMe = (over: Partial<Me> = {}): Me => ({
-  user: { id: 'u1', phone: '+85512345678', displayName: 'Chan Sopheap', lang: 'en', role: 'farmer', isDemo: false, createdAt: '2026-12-01T00:00:00Z' },
+  user: { id: 'u1', phone: '+85512345678', email: null, displayName: 'Chan Sopheap', lang: 'en', role: 'farmer', isDemo: false, createdAt: '2026-12-01T00:00:00Z' },
   profile: { provinceCode: 'BTB', district: 'Sangkae', commune: null, village: null, landAreaHa: 1.5, soilType: null, waterSources: [], farmingTypes: ['rice', 'poultry'], latitude: null, longitude: null },
   consents: { terms_privacy: { granted: true, version: 'v1', at: '2026-12-01T00:00:00Z' }, ai_personalization: { granted: false, version: 'v1', at: '2026-12-01T00:00:00Z' }, location: null },
   permissions: ['self:read', 'self:write'],

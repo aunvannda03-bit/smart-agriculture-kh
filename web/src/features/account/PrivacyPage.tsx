@@ -36,7 +36,10 @@ export function PrivacyPage() {
   }
 
   const { me } = auth;
-  const phoneShown = lang === 'km' ? toKhmerDigits(prettyPhone(me.user.phone)) : prettyPhone(me.user.phone);
+  const identity = me.user.phone
+    ? (lang === 'km' ? toKhmerDigits(prettyPhone(me.user.phone)) : prettyPhone(me.user.phone))
+    : me.user.email ?? 'Google';
+  const confirmsByEmail = !me.user.phone;
   const terms = me.consents.terms_privacy;
   const location = !!me.consents.location?.granted;
 
@@ -86,7 +89,7 @@ export function PrivacyPage() {
             <IconTile tone="green"><UserRound size={24} /></IconTile>
             <div className="min-w-0 flex-1">
               <p className="font-bold">{me.user.displayName}</p>
-              <p className="text-sm text-ink-muted">{t('privacy.signedInAs', { phone: phoneShown })}</p>
+              <p className="text-sm text-ink-muted">{t('privacy.signedInAs', { phone: identity })}</p>
               <Badge tone="green" className="mt-1">{t(`role.${me.user.role}` as MessageKey)}</Badge>
             </div>
             <Button variant="secondary" aria-label={t('privacy.signOut')} onClick={async () => { await auth.signOut(); navigate('/welcome', { replace: true }); }}>
@@ -142,12 +145,12 @@ export function PrivacyPage() {
           ) : (
             <div className="mt-4 space-y-3 rounded-2xl bg-alert-50 p-4" role="group" aria-labelledby="del-title">
               <p id="del-title" className="font-bold text-alert-700">{t('privacy.deleteConfirmTitle')}</p>
-              <p className="text-sm text-alert-700">{t('privacy.deleteConfirmBody')}</p>
-              <label htmlFor="confirm-phone" className="sr-only">{t('auth.phoneLabel')}</label>
-              <input id="confirm-phone" type="tel" inputMode="tel" value={confirmPhone} onChange={(e) => setConfirmPhone(e.target.value)} placeholder="012 345 678" className="h-12 w-full rounded-2xl border border-alert-100 bg-white px-4 text-base focus:border-alert-500 focus:outline-none" />
+              <p className="text-sm text-alert-700">{confirmsByEmail ? t('privacy.deleteConfirmEmail') : t('privacy.deleteConfirmBody')}</p>
+              <label htmlFor="confirm-phone" className="sr-only">{confirmsByEmail ? 'Email' : t('auth.phoneLabel')}</label>
+              <input id="confirm-phone" type={confirmsByEmail ? 'email' : 'tel'} inputMode={confirmsByEmail ? 'email' : 'tel'} autoCapitalize="none" value={confirmPhone} onChange={(e) => setConfirmPhone(e.target.value)} placeholder={confirmsByEmail ? 'name@gmail.com' : '012 345 678'} className="h-12 w-full rounded-2xl border border-alert-100 bg-white px-4 text-base focus:border-alert-500 focus:outline-none" />
               <div className="flex gap-2">
                 <Button variant="secondary" block onClick={() => { setDeleting(false); setConfirmPhone(''); }}>{t('common.cancel')}</Button>
-                <Button variant="danger" block disabled={busy || confirmPhone.replace(/\D/g, '').length < 8} onClick={deleteAccount}>{t('privacy.delete')}</Button>
+                <Button variant="danger" block disabled={busy || (confirmsByEmail ? !confirmPhone.includes('@') : confirmPhone.replace(/\D/g, '').length < 8)} onClick={deleteAccount}>{t('privacy.delete')}</Button>
               </div>
             </div>
           )}

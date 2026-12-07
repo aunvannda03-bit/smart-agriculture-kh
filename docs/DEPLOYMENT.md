@@ -42,7 +42,16 @@ Recommended layout: `app.example.kh` (web) and `api.example.kh` (API) on the sam
 
 The web app has one variable: `VITE_API_URL` (public). No secret ever goes into the web build.
 
-## SMS gateway (required before real farmers can sign in)
+## Google sign-in (the main way farmers sign in)
+Most Android phones already have a Google (Gmail) account, so this is the primary sign-in; phone OTP is the fallback.
+1. In [Google Cloud Console](https://console.cloud.google.com/) create a project → **APIs & Services → OAuth consent screen**: app name "Smart Agriculture", support email, privacy-policy URL; scopes `openid`, `email`, `profile` only. Publish the app (no Google review is needed for these basic scopes).
+2. **Credentials → Create credentials → OAuth client ID → Web application.** Under *Authorized JavaScript origins* add every web origin, e.g. `https://app.example.kh` and `http://localhost:5173` for development. No redirect URI is needed (popup flow).
+3. Put the client ID in **both** places: `GOOGLE_CLIENT_IDS` (server) and `VITE_GOOGLE_CLIENT_ID` (web build). It is public; there is no client secret in this flow.
+4. Check `GET /health` reports `"google": true`.
+
+How it works: Google's button returns an ID token; the server verifies its signature against Google's published keys, the issuer, the audience (your client ID) and expiry. Accounts are keyed on Google's stable `sub`. An existing account is linked by email only when Google is authoritative for that address (`@gmail.com` or a verified Workspace domain).
+
+## SMS gateway (fallback sign-in)
 Codes are generated, hashed and rate-limited server-side; only delivery is missing. To connect a provider:
 1. Choose a gateway with reliable delivery to Cambodian networks (Cellcard, Smart, Metfone) and Khmer Unicode SMS support.
 2. Implement `SmsProvider.send(phone, message)` in `server/src/lib/services.ts` (a small HTTPS call), add its credentials as env vars, and add a value to `SMS_PROVIDER` in `server/src/config.ts`.

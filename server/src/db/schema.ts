@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  boolean, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid,
+  boolean, check, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid,
 } from 'drizzle-orm/pg-core';
 
 export const roleEnum = pgEnum('user_role', ['farmer', 'officer', 'moderator', 'admin', 'super_admin']);
@@ -16,7 +16,9 @@ const timestamps = {
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
-  phone: text('phone').notNull(), // E.164, e.g. +85512345678
+  phone: text('phone'), // E.164, e.g. +85512345678 — set for phone sign-in
+  email: text('email'), // from Google; stored lower-case
+  googleSub: text('google_sub'), // Google's stable account id (the identifier — not the email)
   displayName: text('display_name'),
   lang: text('lang').notNull().default('km'),
   role: roleEnum('role').notNull().default('farmer'),
@@ -24,7 +26,13 @@ export const users = pgTable('users', {
   isDemo: boolean('is_demo').notNull().default(false), // seeded demo accounts are flagged
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
   ...timestamps,
-}, (t) => [uniqueIndex('users_phone_uq').on(t.phone), index('users_role_idx').on(t.role)]);
+}, (t) => [
+  uniqueIndex('users_phone_uq').on(t.phone),
+  uniqueIndex('users_email_uq').on(t.email),
+  uniqueIndex('users_google_sub_uq').on(t.googleSub),
+  index('users_role_idx').on(t.role),
+  check('users_has_identity', sql`${t.phone} is not null or ${t.googleSub} is not null`),
+]);
 
 export const otpChallenges = pgTable('otp_challenges', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),

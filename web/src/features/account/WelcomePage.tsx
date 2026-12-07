@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, FlaskConical, KeyRound, Lock, Phone } from 'lucide-react';
+import { ArrowLeft, FlaskConical, KeyRound, Lock, Phone, Sprout } from 'lucide-react';
+import { GoogleButton, googleConfigured } from './GoogleButton';
 import { FarmScene } from '../../components/illustrations/FarmScene';
 import { BrandMark, LanguageSwitch } from '../../components/layout/AppShell';
 import { Button } from '../../components/ui/primitives';
@@ -21,7 +22,7 @@ export function WelcomePage() {
   const { t, lang } = useI18n();
   const auth = useAuth();
   const navigate = useNavigate();
-  const [step, setStep] = useState<'phone' | 'code'>('phone');
+  const [step, setStep] = useState<'choose' | 'phone' | 'code'>(googleConfigured ? 'choose' : 'phone');
   const [phone, setPhone] = useState('');
   const [e164, setE164] = useState('');
   const [code, setCode] = useState('');
@@ -48,6 +49,19 @@ export function WelcomePage() {
       setError(errorMessage(lang, err));
     } finally { setBusy(false); }
   };
+
+  const onGoogle = useCallback(async (credential: string) => {
+    setBusy(true); setError(null);
+    try {
+      const r = await api.googleSignIn(credential);
+      await auth.completeSignIn();
+      navigate(r.needsOnboarding ? '/onboarding' : '/', { replace: true });
+    } catch (err) {
+      setError(errorMessage(lang, err));
+      setBusy(false);
+    }
+  }, [auth, lang, navigate]);
+  const onGoogleError = useCallback((code: string) => setError(errorMessage(lang, { code } as never)), [lang]);
 
   const verify = async (e: FormEvent) => {
     e.preventDefault();
@@ -79,8 +93,30 @@ export function WelcomePage() {
           <span className="ml-auto"><LanguageSwitch /></span>
         </div>
         <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-10">
-          {step === 'phone' ? (
+          {step === 'choose' && (
+            <div className="animate-rise space-y-6">
+              <div>
+                <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-leaf-100 text-leaf-700"><Sprout size={28} aria-hidden /></span>
+                <h1 className="text-2xl font-bold sm:text-3xl">{t('auth.welcomeTitle')}</h1>
+                <p className="mt-1 text-ink-muted">{t('auth.welcomeSub')}</p>
+              </div>
+              <div className="space-y-2">
+                <GoogleButton onCredential={onGoogle} onError={onGoogleError} />
+                <p className="text-center text-xs text-ink-muted">{t('auth.googleHelp')}</p>
+              </div>
+              {error && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
+              <div className="flex items-center gap-3 text-sm text-ink-faint" aria-hidden><span className="h-px flex-1 bg-line" />{t('auth.or')}<span className="h-px flex-1 bg-line" /></div>
+              <Button variant="secondary" size="lg" block onClick={() => { setStep('phone'); setError(null); }}><Phone size={20} aria-hidden />{t('auth.usePhone')}</Button>
+              <p className="flex items-start gap-2 text-xs text-ink-muted"><Lock size={14} className="mt-0.5 shrink-0" aria-hidden />{t('auth.privacyNote')}</p>
+            </div>
+          )}
+          {step === 'phone' && (
             <form onSubmit={requestCode} className="animate-rise space-y-5" noValidate>
+              {googleConfigured && (
+                <button type="button" onClick={() => { setStep('choose'); setError(null); }} className="-ml-2 flex min-h-[44px] items-center gap-1 rounded-xl px-2 text-sm font-semibold text-leaf-700 hover:bg-leaf-50">
+                  <ArrowLeft size={18} aria-hidden />{t('common.back')}
+                </button>
+              )}
               <div>
                 <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-leaf-100 text-leaf-700"><Phone size={28} aria-hidden /></span>
                 <h1 className="text-2xl font-bold sm:text-3xl">{t('auth.welcomeTitle')}</h1>
@@ -97,8 +133,10 @@ export function WelcomePage() {
               {error && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
               <Button type="submit" size="lg" block disabled={busy || phone.replace(/\D/g, '').length < 8}>{busy ? t('common.loading') : t('auth.sendCode')}</Button>
               <p className="flex items-start gap-2 text-xs text-ink-muted"><Lock size={14} className="mt-0.5 shrink-0" aria-hidden />{t('auth.privacyNote')}</p>
+              {!googleConfigured && import.meta.env.DEV && <p className="text-xs text-ink-faint">{t('auth.googleNotConfigured')}</p>}
             </form>
-          ) : (
+          )}
+          {step === 'code' && (
             <form onSubmit={verify} className="animate-rise space-y-5" noValidate>
               <button type="button" onClick={() => { setStep('phone'); setError(null); }} className="-ml-2 flex min-h-[44px] items-center gap-1 rounded-xl px-2 text-sm font-semibold text-leaf-700 hover:bg-leaf-50">
                 <ArrowLeft size={18} aria-hidden />{t('auth.changePhone')}

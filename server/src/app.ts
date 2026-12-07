@@ -10,6 +10,7 @@ import type { Config } from './config';
 import type { Db } from './db/client';
 import { AppError } from './lib/core';
 import type { FileStorage, SmsProvider } from './lib/services';
+import type { GoogleVerifier } from './lib/google';
 import { makeGuard, TokenService, type RequireAuth } from './plugins/auth';
 import { authRoutes } from './modules/auth/routes';
 import { meRoutes } from './modules/me/routes';
@@ -20,11 +21,12 @@ export interface AppDeps {
   db: Db;
   sms: SmsProvider;
   storage: FileStorage;
+  google: GoogleVerifier | null;
   tokens: TokenService;
   requireAuth: RequireAuth;
 }
 
-export async function buildApp(opts: { config: Config; db: Db; sms: SmsProvider; storage: FileStorage }): Promise<FastifyInstance> {
+export async function buildApp(opts: { config: Config; db: Db; sms: SmsProvider; storage: FileStorage; google?: GoogleVerifier | null }): Promise<FastifyInstance> {
   const { config } = opts;
   const app = Fastify({
     trustProxy: config.TRUST_PROXY,
@@ -37,7 +39,7 @@ export async function buildApp(opts: { config: Config; db: Db; sms: SmsProvider;
   });
 
   const tokens = new TokenService(config);
-  const deps: AppDeps = { ...opts, tokens, requireAuth: makeGuard(opts.db, tokens) };
+  const deps: AppDeps = { ...opts, google: opts.google ?? null, tokens, requireAuth: makeGuard(opts.db, tokens) };
 
   app.decorateRequest('auth', null);
   await app.register(helmet);
@@ -62,7 +64,7 @@ export async function buildApp(opts: { config: Config; db: Db; sms: SmsProvider;
 
   app.get('/health', { config: { rateLimit: false } }, async () => {
     await opts.db.execute(sql`select 1`);
-    return { status: 'ok', sms: opts.sms.name };
+    return { status: 'ok', sms: opts.sms.name, google: !!opts.google };
   });
 
   await app.register(async (api) => {

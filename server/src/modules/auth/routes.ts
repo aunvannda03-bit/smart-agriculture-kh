@@ -1,9 +1,10 @@
 import { and, desc, eq, gt, gte, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import { farmerProfiles, otpChallenges, sessions, users } from '../../db/schema';
+import { farmerProfiles, otpChallenges, sessions, users, type User } from '../../db/schema';
 import { AppError, badRequest, generateOtp, hashOtp, newRefreshToken, normalizeCambodianPhone, safeEqualHex, sha256, tooMany } from '../../lib/core';
 import { audit, smsMessage } from '../../lib/services';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { REFRESH_COOKIE } from '../../plugins/auth';
 import type { AppDeps } from '../../app';
 
@@ -35,6 +36,55 @@ export async function authRoutes(app: FastifyInstance, deps: AppDeps) {
     }).returning({ id: sessions.id });
     return { sessionId: session.id, refresh };
   }
+
+  /** Shared by every sign-in method: checks status, opens a session, sets the refresh cookie. */
+  async function completeLogin(user: User, req: FastifyRequest, reply: FastifyReply, isNewUser: boolean) {
+    if (user.status !== 'active') throw new AppError(403, 'account_suspended');
+    await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
+    const { sessionId, refresh } = await startSession(user.id, req.headers['user-agent']);
+    const [profile] = await db.select({ userId: farmerProfiles.userId }).from(farmerProfiles).where(eq(farmerProfiles.userId, user.id)).limit(1);
+    reply.setCookie(REFRESH_COOKIE, refresh, tokens.refreshCookieOptions(refreshTtlSec));
+    return {
+      accessToken: await tokens.signAccess(user.id, sessionId, user.role),
+      expiresInSec: config.ACCESS_TOKEN_TTL_SEC,
+      isNewUser,
+      needsOnboarding: !profile,
+    };
+  }
+
+  /* Sign in with Google (ID token from Google Identity Services) */
+  app.post('/google', { config: { rateLimit: { max: 30, timeWindow: '10 minutes' } } }, async (req, reply) => {
+    const { credential } = z.object({ credential: z.string().min(20).max(4096) }).parse(req.body);
+    if (!deps.google) throw new AppError(503, 'google_not_configured', 'Google sign-in is not configured on the server');
+    let id;
+    try {
+      id = await deps.google(credential);
+    } catch {
+      throw new AppError(401, 'invalid_google_token');
+    }
+
+    let [user] = await db.select().from(users).where(eq(users.googleSub, id.sub)).limit(1);
+    let isNewUser = false;
+    if (!user && id.emailAuthoritative && id.email) {
+      // Link to an existing account with the same Google-authoritative email.
+      const [byEmail] = await db.select().from(users).where(eq(users.email, id.email)).limit(1);
+      if (byEmail && !byEmail.googleSub) {
+        [user] = await db.update(users).set({ googleSub: id.sub, updatedAt: new Date() }).where(eq(users.id, byEmail.id)).returning();
+        await audit(db, { actorId: user.id, action: 'user.google_linked', targetType: 'user', targetId: user.id });
+      }
+    }
+    if (!user) {
+      const [taken] = id.email ? await db.select({ id: users.id }).from(users).where(eq(users.email, id.email)).limit(1) : [];
+      [user] = await db.insert(users).values({
+        googleSub: id.sub,
+        email: id.emailVerified && !taken ? id.email : null, // never store an unverified or conflicting address
+        displayName: id.name,
+      }).returning();
+      isNewUser = true;
+      await audit(db, { actorId: user.id, action: 'user.registered', targetType: 'user', targetId: user.id, metadata: { method: 'google' } });
+    }
+    return completeLogin(user, req, reply, isNewUser);
+  });
 
   /* Request a one-time code */
   app.post('/otp/request', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req) => {
@@ -88,20 +138,9 @@ export async function authRoutes(app: FastifyInstance, deps: AppDeps) {
     if (!user) {
       [user] = await db.insert(users).values({ phone }).returning();
       isNewUser = true;
-      await audit(db, { actorId: user.id, action: 'user.registered', targetType: 'user', targetId: user.id });
+      await audit(db, { actorId: user.id, action: 'user.registered', targetType: 'user', targetId: user.id, metadata: { method: 'phone' } });
     }
-    if (user.status !== 'active') throw new AppError(403, 'account_suspended');
-    await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
-
-    const { sessionId, refresh } = await startSession(user.id, req.headers['user-agent']);
-    const [profile] = await db.select({ userId: farmerProfiles.userId }).from(farmerProfiles).where(eq(farmerProfiles.userId, user.id)).limit(1);
-    reply.setCookie(REFRESH_COOKIE, refresh, tokens.refreshCookieOptions(refreshTtlSec));
-    return {
-      accessToken: await tokens.signAccess(user.id, sessionId, user.role),
-      expiresInSec: config.ACCESS_TOKEN_TTL_SEC,
-      isNewUser,
-      needsOnboarding: !profile,
-    };
+    return completeLogin(user, req, reply, isNewUser);
   });
 
   /* Rotate the refresh token and issue a new access token */

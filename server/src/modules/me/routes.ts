@@ -61,7 +61,7 @@ export async function meRoutes(app: FastifyInstance, deps: AppDeps) {
 
   async function loadMe(userId: string) {
     const [user] = await db.select({
-      id: users.id, phone: users.phone, displayName: users.displayName, lang: users.lang,
+      id: users.id, phone: users.phone, email: users.email, displayName: users.displayName, lang: users.lang,
       role: users.role, isDemo: users.isDemo, createdAt: users.createdAt,
     }).from(users).where(eq(users.id, userId)).limit(1);
     const [profile] = await db.select().from(farmerProfiles).where(eq(farmerProfiles.userId, userId)).limit(1);
@@ -198,9 +198,12 @@ export async function meRoutes(app: FastifyInstance, deps: AppDeps) {
   });
 
   app.delete('/', { preHandler: write }, async (req, reply) => {
-    const { confirmPhone } = z.object({ confirmPhone: z.string() }).parse(req.body);
+    // Confirm by typing the phone number or email the account signs in with.
+    const { confirm } = z.object({ confirm: z.string().trim().min(3).max(254) }).parse(req.body);
     const userId = req.auth!.userId;
-    if (normalizeCambodianPhone(confirmPhone) !== req.auth!.phone) throw badRequest('confirmation_mismatch', 'Type your phone number to confirm');
+    const { phone, email } = req.auth!;
+    const ok = (phone && normalizeCambodianPhone(confirm) === phone) || (email && confirm.toLowerCase() === email);
+    if (!ok) throw badRequest('confirmation_mismatch', 'Type your phone number or email to confirm');
     const files = await db.select({ key: uploads.storageKey }).from(uploads).where(eq(uploads.userId, userId));
     await db.delete(users).where(eq(users.id, userId)); // cascades to profile, consents, tasks, uploads, sessions
     await Promise.all(files.map((f) => storage.remove(f.key)));

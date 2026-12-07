@@ -37,6 +37,12 @@ export function maskPhone(e164: string): string {
   return `+855 ${nsn.slice(0, 2)} *** ${nsn.slice(-3)}`;
 }
 
+/** "sopheap.chan@gmail.com" -> "so***@gmail.com" */
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  return `${local.slice(0, 2)}***@${domain ?? ''}`;
+}
+
 /* ---------------- Crypto helpers ---------------- */
 export function generateOtp(): string {
   return crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');

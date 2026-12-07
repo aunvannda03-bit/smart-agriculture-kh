@@ -19,6 +19,8 @@ const schema = z
     ACCESS_TOKEN_TTL_SEC: z.coerce.number().int().positive().default(900),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
     SMS_PROVIDER: z.enum(['dev', 'none']).default('none'),
+    // OAuth client ID(s) from Google Cloud Console; comma-separated (web, later Android). Empty = Google sign-in off.
+    GOOGLE_CLIENT_IDS: z.string().default(''),
     CORS_ORIGINS: z.string().default('http://localhost:5173'),
     COOKIE_SECURE: bool.default('true'),
     TRUST_PROXY: bool.default('false'),
@@ -39,7 +41,7 @@ const schema = z
     }
   });
 
-export type Config = z.infer<typeof schema> & { corsOrigins: string[] };
+export type Config = z.infer<typeof schema> & { corsOrigins: string[]; googleClientIds: string[] };
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const parsed = schema.safeParse(env);
@@ -47,5 +49,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     const msg = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid configuration:\n${msg}`);
   }
-  return { ...parsed.data, corsOrigins: parsed.data.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean) };
+  const list = (v: string) => v.split(',').map((s) => s.trim()).filter(Boolean);
+  return { ...parsed.data, corsOrigins: list(parsed.data.CORS_ORIGINS), googleClientIds: list(parsed.data.GOOGLE_CLIENT_IDS) };
 }

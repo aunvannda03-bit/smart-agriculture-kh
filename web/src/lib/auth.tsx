@@ -88,7 +88,7 @@ export function useAuth(): AuthValue {
 
 /** Human message for an API error code, in the current language. */
 export function errorMessage(lang: Lang, err: unknown): string {
-  const code = err instanceof ApiError ? err.code : 'generic';
+  const code = err instanceof ApiError ? err.code : (err as { code?: string } | null)?.code ?? 'generic';
   const key = `err.${code}` as MessageKey;
   const text = translate(lang, key);
   return text === key ? translate(lang, 'err.generic') : text;

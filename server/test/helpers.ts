@@ -8,6 +8,7 @@ import { migrateDb, openDb, type DbHandle } from '../src/db/client';
 import { users, type Role } from '../src/db/schema';
 import { LocalDiskStorage, type SmsProvider } from '../src/lib/services';
 import { buildApp } from '../src/app';
+import type { GoogleVerifier } from '../src/lib/google';
 
 /** Captures codes instead of sending SMS, like a real gateway would deliver them to the phone. */
 export class CaptureSms implements SmsProvider {
@@ -25,7 +26,7 @@ export class CaptureSms implements SmsProvider {
 
 export interface TestCtx { app: FastifyInstance; handle: DbHandle; sms: CaptureSms; uploadDir: string; close: () => Promise<void> }
 
-export async function createTestApp(): Promise<TestCtx> {
+export async function createTestApp(opts: { google?: GoogleVerifier | null } = {}): Promise<TestCtx> {
   const uploadDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sa-uploads-'));
   const config = loadConfig({
     NODE_ENV: 'test', DB_DRIVER: 'pglite', JWT_SECRET: 'test-secret-test-secret-test-secret!!',
@@ -34,7 +35,7 @@ export async function createTestApp(): Promise<TestCtx> {
   const handle = await openDb(config);
   await migrateDb(handle, 'pglite');
   const sms = new CaptureSms();
-  const app = await buildApp({ config, db: handle.db, sms, storage: new LocalDiskStorage(uploadDir) });
+  const app = await buildApp({ config, db: handle.db, sms, storage: new LocalDiskStorage(uploadDir), google: opts.google ?? null });
   return {
     app, handle, sms, uploadDir,
     close: async () => { await app.close(); await handle.close(); await fs.rm(uploadDir, { recursive: true, force: true }); },

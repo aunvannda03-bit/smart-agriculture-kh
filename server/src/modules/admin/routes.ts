@@ -2,7 +2,7 @@ import { and, count, desc, eq, ilike, isNull, or, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import { auditLogs, farmerProfiles, roleEnum, sessions, users } from '../../db/schema';
-import { forbidden, maskPhone, notFound } from '../../lib/core';
+import { forbidden, maskEmail, maskPhone, notFound } from '../../lib/core';
 import { canChangeRole, canManageUser } from '../../lib/rbac';
 import { audit } from '../../lib/services';
 import type { AppDeps } from '../../app';
@@ -31,17 +31,18 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     if (q) {
       const digits = q.replace(/\D/g, '');
       const byName = ilike(users.displayName, `%${q}%`);
-      conds.push(digits.length >= 3 ? or(byName, ilike(users.phone, `%${digits}%`))! : byName);
+      const byEmail = ilike(users.email, `%${q.toLowerCase()}%`);
+      conds.push(digits.length >= 3 ? or(byName, byEmail, ilike(users.phone, `%${digits}%`))! : or(byName, byEmail)!);
     }
     const where = conds.length ? and(...conds) : undefined;
     const rows = await db.select({
-      id: users.id, phone: users.phone, displayName: users.displayName, role: users.role, status: users.status,
+      id: users.id, phone: users.phone, email: users.email, displayName: users.displayName, role: users.role, status: users.status,
       isDemo: users.isDemo, createdAt: users.createdAt, lastLoginAt: users.lastLoginAt, provinceCode: farmerProfiles.provinceCode,
     }).from(users).leftJoin(farmerProfiles, eq(farmerProfiles.userId, users.id)).where(where)
       .orderBy(desc(users.createdAt)).limit(limit).offset(offset);
     const [{ total }] = await db.select({ total: count() }).from(users).where(where);
     // Phone numbers are masked in lists; admins don't need full numbers to manage roles.
-    return { total, users: rows.map((r) => ({ ...r, phone: maskPhone(r.phone) })) };
+    return { total, users: rows.map((r) => ({ ...r, phone: r.phone ? maskPhone(r.phone) : null, email: r.email ? maskEmail(r.email) : null })) };
   });
 
   app.patch('/users/:id/role', { preHandler: requireAuth('users:manage') }, async (req) => {

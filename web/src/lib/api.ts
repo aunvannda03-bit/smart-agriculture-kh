@@ -4,6 +4,7 @@
 
 export const API_URL: string = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 export const apiEnabled = API_URL.length > 0;
+export const GOOGLE_CLIENT_ID: string = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
 
 export type Role = 'farmer' | 'officer' | 'moderator' | 'admin' | 'super_admin';
 export type ConsentType = 'terms_privacy' | 'ai_personalization' | 'location';
@@ -14,13 +15,13 @@ export interface Profile {
   latitude: number | null; longitude: number | null;
 }
 export interface Me {
-  user: { id: string; phone: string; displayName: string | null; lang: 'km' | 'en'; role: Role; isDemo: boolean; createdAt: string };
+  user: { id: string; phone: string | null; email: string | null; displayName: string | null; lang: 'km' | 'en'; role: Role; isDemo: boolean; createdAt: string };
   profile: Profile | null;
   consents: Record<ConsentType, ConsentState | null>;
   permissions: string[];
 }
 export interface ApiTask { id: string; title: string; category: 'crop' | 'livestock' | 'water' | 'fish' | 'custom'; dueDate: string | null; dueTime: string | null; done: boolean }
-export interface AdminUser { id: string; phone: string; displayName: string | null; role: Role; status: 'active' | 'suspended'; isDemo: boolean; provinceCode: string | null; createdAt: string }
+export interface AdminUser { id: string; phone: string | null; email: string | null; displayName: string | null; role: Role; status: 'active' | 'suspended'; isDemo: boolean; provinceCode: string | null; createdAt: string }
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message?: string) { super(message ?? code); }
@@ -77,6 +78,11 @@ export const api = {
     accessToken = r.accessToken;
     return r;
   },
+  async googleSignIn(credential: string) {
+    const r = await request<{ accessToken: string; isNewUser: boolean; needsOnboarding: boolean }>('/auth/google', json('POST', { credential }));
+    accessToken = r.accessToken;
+    return r;
+  },
   async logout() {
     try { await request('/auth/logout', json('POST')); } finally { accessToken = null; }
   },
@@ -95,8 +101,8 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, 'export_failed');
     return res.blob();
   },
-  async deleteAccount(confirmPhone: string) {
-    await request('/me', json('DELETE', { confirmPhone }));
+  async deleteAccount(confirm: string) {
+    await request('/me', json('DELETE', { confirm }));
     accessToken = null;
   },
   adminUsers: (q = '') => request<{ total: number; users: AdminUser[] }>(`/admin/users?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`),
