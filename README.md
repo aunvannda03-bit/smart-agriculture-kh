@@ -1,29 +1,60 @@
 # Smart Agriculture – Cambodia (កសិកម្មឆ្លាតវៃ)
 
 Khmer-first, mobile-first AI agricultural assistant for Cambodian farmers.
-**Status: Phase 1 complete** – design system, navigation, Home dashboard, five main tabs, Khmer/English switching, clearly-labelled demo content.
 
-## Quick start
-```bash
-cd web
-npm install
-npm run dev          # http://localhost:5173
-npm test             # 15 tests (formatting, i18n parity, provinces, core journeys)
-npm run build        # production build -> web/dist (static, deploy to any CDN)
-npm run build:single # one self-contained HTML file -> web/dist-single (shareable preview)
+| Phase | Status |
+|---|---|
+| 1. Design system, navigation, Home, 5 tabs, km/en | ✅ |
+| 2. API, PostgreSQL, phone sign-in, roles, farmer profile & consent, privacy controls | ✅ |
+| 3. Core farming modules | next |
+| 4. AI integration | planned |
+| 5. Admin dashboard, community | planned |
+
 ```
-Requires Node 20+.
+web/      React + TypeScript + Vite + Tailwind (PWA-ready)
+server/   Fastify + Drizzle ORM + PostgreSQL API
+docs/     ARCHITECTURE.md, DEPLOYMENT.md
+```
 
-## What is real vs demo (Phase 1)
+## Run locally
+
+```bash
+# 1. API  (needs Node 20+; PostgreSQL optional – see below)
+cd server
+cp .env.example .env            # edit secrets; SMS_PROVIDER=dev for local sign-in
+npm install
+npm run db:migrate && npm run db:seed   # PostgreSQL. Seed = flagged demo accounts only
+npm run dev                     # http://localhost:8080/health
+
+# No PostgreSQL? Set DB_DRIVER=pglite and PGLITE_DIR=./.pglite in .env (embedded Postgres, auto-migrates).
+
+# 2. Web app
+cd ../web
+cp .env.example .env            # VITE_API_URL=http://localhost:8080
+npm install
+npm run dev                     # http://localhost:5173
+```
+
+Sign in with any Cambodian mobile number. In `SMS_PROVIDER=dev` the code is shown on screen, labelled "test mode".
+Seeded demo accounts (development only): `010 000 001` super admin, `010 000 002` admin, `010 000 003` officer, `010 000 010` demo farmer.
+
+Leave `VITE_API_URL` empty to run the web app alone in demo mode.
+
+## Tests
+
+```bash
+cd server && npm test   # 40 tests: auth, OTP limits, sessions, RBAC, ownership, uploads, export/delete, config guards
+cd web && npm test      # 21 tests: formatting, i18n parity, journeys incl. sign-in and onboarding
+```
+
+## What is real, demo, or waiting on credentials
+
 | Area | Status |
 |---|---|
-| Navigation, layouts, language switch, text size, task checklist, add/delete tasks, AI consent toggle, chat UI, photo capture, symptom intake, officers province browser, urgent-report guidance | **Working** (state stored on the device) |
-| Farmer profile, crops, livestock, tasks, tips | **Demo data** – labelled "ទិន្នន័យសាកល្បង" in the UI |
-| Weather figures | **Demo** – no provider connected; UI says so |
-| Market prices | **Sample data** – labelled, with a "do not trade" warning |
-| AI answers, image analysis | **Not connected** – UI shows an honest "not connected" state; arrives in Phase 4 via a server-side provider |
-| Officer names/phone numbers | **None shown** – only after admin verification (Phase 3) |
+| Accounts, phone sign-in, sessions, roles, farmer profile, consents, tasks, photo uploads, data export, account deletion | **Working** (PostgreSQL) |
+| SMS delivery of codes | **Needs an SMS gateway** – dev mode shows the code on screen; production refuses dev mode |
+| Crop/livestock records, weather, market prices, tips | Demo/sample data, labelled in the UI (real modules in Phase 3) |
+| AI answers, image analysis | Not connected – honest "not connected" state (Phase 4) |
+| Officer directory entries | None shown until verified by an admin (Phase 3) |
 
-No API keys exist in this frontend. All future secrets live on the server (see `.env.example`).
-
-See `docs/ARCHITECTURE.md` for the architecture assessment, screen map and phase plan.
+See `docs/DEPLOYMENT.md` for production setup, environment variables and backups.

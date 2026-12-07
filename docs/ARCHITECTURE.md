@@ -10,8 +10,8 @@ No existing Smart Agriculture codebase was found (empty workspace; no matching G
 | Frontend | React 18 + TypeScript + Vite, Tailwind CSS, lucide icons | Small bundle (~92 KB gzip JS) for low-end Android and slow networks; installable PWA |
 | Fonts | Kantumruy Pro (self-hosted via @fontsource) | Readable Khmer, no Google Fonts dependency, works offline; browser fetches only needed subsets |
 | i18n | Typed dictionaries (`km` source of truth, `en` must match – enforced by TypeScript + tests); Khmer numerals and dates | Khmer-first by default |
-| Backend (Phase 2) | Node.js + Fastify + Prisma + PostgreSQL (pgvector for RAG) | Relational schema with migrations, RBAC, audit logs, vector search in one DB |
-| Files (Phase 2) | S3-compatible object storage, signed uploads, server-side image resizing | Scalable photo uploads |
+| Backend | Node.js + Fastify 5 + Drizzle ORM + PostgreSQL (pgvector for RAG later) | Relational schema with SQL migrations, RBAC, audit logs; Drizzle is pure TypeScript (no native engine), and the same schema runs on PGlite for tests |
+| Files | `FileStorage` interface; local-disk driver now, S3-compatible driver when scaling out | Photos are sniffed by magic bytes, size-limited, owner-only |
 | AI (Phase 4) | Server-side provider abstraction (`AiProvider` interface), RAG over approved documents | Keys never reach the browser; sources cited |
 | Offline (Phase 3) | Service worker + IndexedDB for guides and farmer records, queued sync | Rural connectivity |
 
@@ -41,3 +41,43 @@ lib/                  format (Khmer numerals/dates), storage (safe localStorage)
 3. Core modules: calendar, water, soil, calculators, livestock/aquaculture, finance, library (offline), officers directory + verification workflow, market listings + moderation, notifications, weather provider
 4. AI integration: provider abstraction, RAG with cited sources, crop/livestock/identification image analysis, escalation rules
 5. Admin dashboard, community & moderation, analytics, audit logs, hardening, deployment & backups
+
+## Phase 2: API, accounts and privacy
+
+### Data model (`server/src/db/schema.ts`, migration `server/drizzle/0000_init.sql`)
+| Table | Purpose |
+|---|---|
+| `users` | phone (E.164, unique), name, language, role, status, `is_demo` flag |
+| `otp_challenges` | HMAC of the code (never the code), expiry, attempt counter |
+| `sessions` | SHA-256 of the refresh token, expiry, revocation |
+| `farmer_profiles` | **farmer-provided facts only**: province, district, commune, land area, farming types, water sources, GPS (only with consent) |
+| `consents` | append-only history per consent type and policy version |
+| `farm_tasks`, `uploads` | owned by a user; every query filters by owner |
+| `audit_logs` | admin and security actions; actor set to NULL on account deletion so history survives without personal data |
+
+AI suggestions and expert-verified information will live in separate tables (Phase 3/4), never mixed into `farmer_profiles`.
+
+### Authentication
+1. `POST /api/v1/auth/otp/request` – Cambodian numbers only (`012 345 678`, `+855…`); 60 s resend cooldown, 5 codes/hour per number, IP rate limits.
+2. `POST /api/v1/auth/otp/verify` – 6-digit code, 5 minutes, 5 attempts; creates the account on first sign-in.
+3. Access token: 15-minute JWT (HS256) held in memory by the app. Refresh token: opaque, httpOnly cookie scoped to `/api/v1/auth`, rotated on every use; replaying an old one revokes all of that user's sessions.
+4. Every authenticated request re-reads role, status and session from the database, so suspension, role changes and sign-out apply immediately.
+
+### Roles and permissions (`server/src/lib/rbac.ts`)
+| Role | Permissions |
+|---|---|
+| farmer | `self:read`, `self:write` |
+| officer | + `cases:respond` |
+| moderator | + `content:moderate` |
+| admin | + `users:read`, `users:manage`, `audit:read`, `directory:verify`, `knowledge:manage` |
+| super_admin | all |
+
+Admins can only manage users and assign roles strictly below their own; nobody can change their own role. Every change is audited.
+
+### API surface (`/api/v1`)
+`auth/otp/request`, `auth/otp/verify`, `auth/refresh`, `auth/logout` ·
+`GET/PATCH/DELETE me`, `POST me/onboarding`, `PUT me/profile`, `POST me/consents`, `GET me/export`, `me/tasks` (CRUD), `me/uploads` (POST/GET/DELETE) ·
+`GET admin/users`, `PATCH admin/users/:id/role`, `PATCH admin/users/:id/status`, `GET admin/audit-logs` · `GET /health`
+
+### Web app
+`AuthProvider` decides between **demo** (no account, device-only data, always used when `VITE_API_URL` is empty) and **signed in** (API data). Routes: `/welcome` → `/onboarding` (farmers without a profile; everyone must accept terms) → app. Data & Privacy (`/privacy`): consents, download my data, delete account (type phone to confirm), sign out. Users & roles (`/admin/users`) appears only with `users:read`.
