@@ -109,7 +109,7 @@ export default function DisasterMap({ reports, selectedId, onSelect, height = 38
   }, []);
 
   return (
-    <div className="relative overflow-hidden rounded-3xl border border-line shadow-card" style={{ height }}>
+    <div className="relative isolate overflow-hidden rounded-3xl border border-line shadow-card" style={{ height }}>
       <div ref={box} className="h-full w-full" role="region" aria-label={t('dis.mapTitle')} />
       <div className="absolute left-3 top-3 z-[500] flex flex-col gap-2">
         <button type="button" aria-label={t('dis.cambodia')} onClick={() => map.current?.fitBounds(CAMBODIA)} className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-leaf-800 shadow-card"><LocateFixed size={20} aria-hidden /></button>

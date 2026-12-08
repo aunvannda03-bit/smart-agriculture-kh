@@ -1,5 +1,5 @@
 // About the app and its creator — the same card as the owner's other apps (Digital Care).
-import { Mail, Phone, Send, Sprout } from 'lucide-react';
+import { Mail, Phone, Send } from 'lucide-react';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Card } from '../../components/ui/primitives';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -30,7 +30,7 @@ export function AboutPage() {
       <PageHeader back title={t('about.title')} />
       <Page className="space-y-4 pb-10 pt-5">
         <Card className="flex flex-col items-center gap-3 p-6 text-center">
-          <span className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-leaf-500 to-leaf-800 text-white shadow-lift"><Sprout size={40} aria-hidden /></span>
+          <img src="/icon-192.png" alt="" className="h-20 w-20 rounded-3xl shadow-lift" />
           <h2 className="text-2xl font-bold">{t('app.name')}</h2>
           <p className="text-ink-muted">{t('about.tagline')}</p>
           <p className="text-xs text-ink-faint">{t('about.version', { v: VERSION })}</p>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, FlaskConical, KeyRound, Lock, Phone, Sprout, UserRound } from 'lucide-react';
+import { ArrowLeft, FlaskConical, KeyRound, Lock, Phone, UserRound } from 'lucide-react';
 import { GoogleButton, googleConfigured as gisConfigured } from './GoogleButton';
 import { FirebaseGoogleButton } from './FirebaseGoogleButton';
 import { FarmScene } from '../../components/illustrations/FarmScene';
@@ -139,7 +139,7 @@ export function WelcomePage() {
           {step === 'choose' && (
             <div className="animate-rise space-y-6">
               <div>
-                <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-leaf-100 text-leaf-700"><Sprout size={28} aria-hidden /></span>
+                <img src="/icon-192.png" alt="" className="mb-4 h-16 w-16 rounded-2xl shadow-card" />
                 <h1 className="text-2xl font-bold sm:text-3xl">{t('auth.welcomeTitle')}</h1>
                 <p className="mt-1 text-ink-muted">{t('auth.welcomeSub')}</p>
               </div>
