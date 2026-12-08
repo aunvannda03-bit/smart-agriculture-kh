@@ -59,6 +59,21 @@ export interface FinanceSummary {
   byCategory: { currency: Currency; kind: 'income' | 'expense'; category: TxCategory; total: number; count: number }[];
 }
 
+export type DocCategory = 'crops' | 'livestock' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'aquaculture' | 'post_harvest' | 'water' | 'other';
+export type ReviewStatus = 'draft' | 'in_review' | 'approved' | 'archived';
+export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null }
+export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null }
+export interface Officer { id: string; name: string; title: string; organization: string; provinceCode: string; district: string | null; commune: string | null; expertise: string[]; phone: string | null; email: string | null; officeAddress: string | null; verifiedAt: string | null; status?: 'pending' | 'verified' | 'rejected'; createdBy?: string | null; verificationSource?: string }
+export type CaseType = 'crop_problem' | 'animal_health' | 'outbreak' | 'poisoning' | 'mass_deaths' | 'other';
+export type CaseStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+export interface FarmCase { id: string; farmerId: string; provinceCode: string; type: CaseType; title: string; description: string; urgent: boolean; status: CaseStatus; createdAt: string; updatedAt: string }
+export interface CaseMessage { id: string; authorRole: 'farmer' | 'officer'; body: string; createdAt: string }
+export interface MarketPrice { id: string; product: string; productKm: string; productEn: string | null; market: string; provinceCode: string | null; unit: string; price: number; currency: Currency; observedOn: string; source: string; sourceKind: 'official' | 'market_survey' | 'other'; sourceUrl: string | null; isDemo: boolean }
+export type ListingStatus = 'pending' | 'active' | 'rejected' | 'sold' | 'removed';
+export interface Listing { id: string; title: string; description: string | null; quantity: number; unit: string; price: number | null; currency: Currency; provinceCode: string; district: string | null; status: ListingStatus; moderationNote: string | null; reportCount: number; createdAt: string; sellerName?: string | null; sellerPhone?: string | null; mine?: boolean; reports?: { reason: string; details: string | null }[] }
+export interface AppNotification { id: string; kind: string; titleKey: string; params: Record<string, string>; link: string | null; readAt: string | null; createdAt: string }
+export interface NotificationPrefs { tasks: boolean; weather: boolean; cases: boolean; market: boolean; quietStart: string | null; quietEnd: string | null }
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message?: string) { super(message ?? code); }
 }
@@ -174,6 +189,39 @@ export const api = {
   soilTests: () => request<{ tests: SoilTest[] }>('/me/soil-tests'),
   addSoilTest: (d: Record<string, unknown>) => request<{ test: SoilTest }>('/me/soil-tests', json('POST', d)),
   deleteSoilTest: (id: string) => request<{ ok: true }>(`/me/soil-tests/${id}`, json('DELETE')),
+  library: (q = '') => request<{ documents: DocSummary[] }>(`/library${q}`),
+  doc: (id: string) => request<{ document: Doc; bookmarked: boolean }>(`/library/${id}`),
+  bookmarks: () => request<{ documents: DocSummary[] }>('/library/bookmarks'),
+  setBookmark: (id: string, on: boolean) => request<{ bookmarked: boolean }>(`/library/${id}/bookmark`, json(on ? 'PUT' : 'DELETE')),
+  officers: (province?: string) => request<{ officers: Officer[] }>(`/officers${province ? `?province=${province}` : ''}`),
+  cases: () => request<{ cases: FarmCase[] }>('/cases'),
+  caseDetail: (id: string) => request<{ case: FarmCase; messages: CaseMessage[]; viewerRole: 'farmer' | 'officer'; farmer?: { name: string | null; phone: string | null } }>(`/cases/${id}`),
+  createCase: (d: { type: CaseType; title: string; description: string }) => request<{ case: FarmCase }>('/cases', json('POST', d)),
+  caseMessage: (id: string, body: string) => request<{ message: CaseMessage }>(`/cases/${id}/messages`, json('POST', { body })),
+  caseStatus: (id: string, status: CaseStatus) => request<{ case: FarmCase }>(`/cases/${id}/status`, json('PATCH', { status })),
+  officerCases: () => request<{ cases: FarmCase[] }>('/officer/cases'),
+  prices: (province?: string) => request<{ prices: MarketPrice[] }>(`/market/prices${province ? `?province=${province}` : ''}`),
+  listings: (q = '') => request<{ listings: Listing[] }>(`/market/listings${q}`),
+  myListings: () => request<{ listings: Listing[] }>('/market/listings/mine'),
+  createListing: (d: Record<string, unknown>) => request<{ listing: Listing }>('/market/listings', json('POST', d)),
+  setListingStatus: (id: string, status: 'sold' | 'removed') => request<{ listing: Listing }>(`/market/listings/${id}`, json('PATCH', { status })),
+  reportListing: (id: string, reason: string) => request<{ ok: true }>(`/market/listings/${id}/report`, json('POST', { reason })),
+  notifications: () => request<{ notifications: AppNotification[]; unread: number }>('/me/notifications'),
+  markRead: (ids?: string[]) => request<{ ok: true }>('/me/notifications/read', json('POST', ids ? { ids } : {})),
+  notificationPrefs: () => request<{ prefs: NotificationPrefs }>('/me/notifications/prefs'),
+  setNotificationPrefs: (d: Partial<NotificationPrefs>) => request<{ prefs: NotificationPrefs }>('/me/notifications/prefs', json('PUT', d)),
+  admin: {
+    library: (status = '') => request<{ documents: DocSummary[] }>(`/admin/library${status ? `?status=${status}` : ''}`),
+    createDoc: (d: Record<string, unknown>) => request<{ document: Doc }>('/admin/library', json('POST', d)),
+    docAction: (id: string, action: 'submit' | 'approve' | 'archive' | 'return', note?: string) => request<{ document: Doc }>(`/admin/library/${id}/${action}`, json('POST', note ? { note } : {})),
+    officers: (status = '') => request<{ officers: Officer[] }>(`/admin/officers${status ? `?status=${status}` : ''}`),
+    createOfficer: (d: Record<string, unknown>) => request<{ officer: Officer }>('/admin/officers', json('POST', d)),
+    verifyOfficer: (id: string) => request<{ officer: Officer }>(`/admin/officers/${id}/verify`, json('POST', {})),
+    rejectOfficer: (id: string, reason: string) => request<{ officer: Officer }>(`/admin/officers/${id}/reject`, json('POST', { reason })),
+    listings: (status = 'pending') => request<{ listings: Listing[] }>(`/admin/market/listings?status=${status}`),
+    moderate: (id: string, decision: 'approve' | 'reject', note?: string) => request<{ listing: Listing }>(`/admin/market/listings/${id}/moderate`, json('POST', { decision, note })),
+    addPrice: (d: Record<string, unknown>) => request<{ price: MarketPrice }>('/admin/market/prices', json('POST', d)),
+  },
   adminUsers: (q = '') => request<{ total: number; users: AdminUser[] }>(`/admin/users?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   setRole: (id: string, role: Role) => request<{ id: string; role: Role }>(`/admin/users/${id}/role`, json('PATCH', { role })),
 };

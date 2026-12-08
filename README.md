@@ -8,8 +8,9 @@ Khmer-first, mobile-first AI agricultural assistant for Cambodian farmers.
 | 2. API, PostgreSQL, Google + phone sign-in, roles, farmer profile & consent, privacy controls | ✅ |
 | 3A. Crop & livestock records, farm finance, calculators | ✅ |
 | 3B. Live weather, farm calendar with repeating tasks & reminders, water management, soil tests | ✅ |
-| 3C. Agriculture library (offline), officer directory + verification, market listings + moderation, notifications | next |
-| 4. AI integration | planned |
+| 3C. Library (offline), officer directory + verification, farmer cases, market prices & listings with moderation, notifications | ✅ |
+| Android test APK (GitHub Actions → Releases) | ✅ |
+| 4. AI integration | next |
 | 5. Admin dashboard, community | planned |
 
 ```
@@ -46,8 +47,8 @@ Leave `VITE_API_URL` empty to run the web app alone in demo mode.
 ## Tests
 
 ```bash
-cd server && npm test   # 81 tests (incl. Google tokens, farm records, finance, weather adapter, soil classes): auth, OTP limits, sessions, RBAC, ownership, uploads, export/delete, config guards
-cd web && npm test      # 45 tests (incl. calculator formulas, weather states, calendar): formatting, i18n parity, journeys incl. sign-in and onboarding
+cd server && npm test   # 91 tests: auth, OTP limits, sessions, RBAC, ownership, uploads, export/delete, config guards
+cd web && npm test      # 54 tests: formatting, i18n parity, journeys incl. sign-in and onboarding
 ```
 
 ## What is real, demo, or waiting on credentials
@@ -60,8 +61,16 @@ cd web && npm test      # 45 tests (incl. calculator formulas, weather states, c
 | Crop cycles, animal groups & health events, farm finance (CSV export), calculators | **Working** (Phase 3A) |
 | Weather | **Working with Open-Meteo** when `WEATHER_PROVIDER=open-meteo`; otherwise shows "not connected" (never invented). Demo mode shows labelled example figures |
 | Farm calendar, repeating tasks, overdue reminders, water sources/pumps/irrigation log, soil tests | **Working** (Phase 3B) |
-| Market prices, tips | Sample/demo data, labelled in the UI (Phase 3C) |
+| Library, officer directory, farmer cases, market prices & listings, in-app notifications | **Working** (Phase 3C). Content appears only after staff review; nothing is pre-filled |
+| Push notifications to phones | **Needs Firebase Cloud Messaging credentials** (in-app notifications work now) |
+| Tips on Home | Demo content, labelled |
 | AI answers, image analysis | Not connected – honest "not connected" state (Phase 4) |
 | Officer directory entries | None shown until verified by an admin (Phase 3) |
 
 See `docs/DEPLOYMENT.md` for production setup, environment variables and backups.
+
+## Android test APK
+Every push to `main`, `android` or a `phase-*` branch runs `.github/workflows/android-apk.yml`: tests → web build → Capacitor sync → debug APK → **GitHub pre-release** with the `.apk` attached (Releases page). Install on Android 8+ after allowing "install unknown apps".
+- With no repository variable set, the APK runs in **demo mode** (no server).
+- Set repository variables `APK_API_URL` (your hosted API) and optionally `APK_GOOGLE_CLIENT_ID` to make test builds sign in for real. The API's `CORS_ORIGINS` must then include `https://localhost` (Capacitor's origin), and Google sign-in inside the Android app needs a native Google Sign-In plugin (Phase 5).
+- Debug-signed builds are for testing only; Play Store builds need a release keystore (stored as GitHub secrets).

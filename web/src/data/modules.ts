@@ -1,7 +1,7 @@
 // Registry of every module in the product. `status` is honest: only `available` modules have working screens.
 // Planned modules open an explanatory screen (never a dead button).
 import type { LucideIcon } from 'lucide-react';
-import { BookOpen, Calculator, CalendarDays, CloudSun, Droplets, Landmark, Bell, Settings, ShieldCheck, UserCog, Siren, Store, UsersRound, Wallet, Layers } from 'lucide-react';
+import { BookOpen, Calculator, CalendarDays, CloudSun, Droplets, Landmark, Bell, Settings, ShieldCheck, UserCog, MessagesSquare, Inbox, Siren, Store, UsersRound, Wallet, Layers } from 'lucide-react';
 import type { MessageKey } from '../i18n/km';
 import type { Tone } from '../components/ui/primitives';
 
@@ -22,14 +22,16 @@ export const MODULES: AppModule[] = [
   { id: 'calc', titleKey: 'mod.calc', descKey: 'mod.calc.desc', icon: Calculator, tone: 'amber', route: '/calculators', status: 'available', group: 'farming' },
   { id: 'herd', titleKey: 'mod.herd', descKey: 'mod.herd.desc', icon: UsersRound, tone: 'green', route: '/farm?tab=livestock', status: 'available', group: 'farming' },
   { id: 'finance', titleKey: 'mod.finance', descKey: 'mod.finance.desc', icon: Wallet, tone: 'amber', route: '/finance', status: 'available', group: 'farming' },
-  { id: 'market', titleKey: 'mod.market', descKey: 'mod.market.desc', icon: Store, tone: 'amber', route: '/market', status: 'sample', group: 'knowledge' },
+  { id: 'market', titleKey: 'mod.market', descKey: 'mod.market.desc', icon: Store, tone: 'amber', route: '/market', status: 'available', group: 'knowledge' },
   { id: 'officers', titleKey: 'mod.officers', descKey: 'mod.officers.desc', icon: Landmark, tone: 'green', route: '/officers', status: 'available', group: 'knowledge' },
   { id: 'report', titleKey: 'mod.report', descKey: 'mod.report.desc', icon: Siren, tone: 'red', route: '/report', status: 'available', group: 'knowledge' },
-  { id: 'library', titleKey: 'mod.library', descKey: 'mod.library.desc', icon: BookOpen, tone: 'green', route: '/planned/library', status: 'planned', phase: 3, group: 'knowledge' },
+  { id: 'cases', titleKey: 'mod.cases', descKey: 'mod.cases.desc', icon: MessagesSquare, tone: 'green', route: '/cases', status: 'available', group: 'knowledge' },
+  { id: 'officerInbox', titleKey: 'mod.officerInbox', descKey: 'mod.officerInbox.desc', icon: Inbox, tone: 'blue', route: '/officer/cases', status: 'available', group: 'knowledge', permission: 'cases:respond' },
+  { id: 'library', titleKey: 'mod.library', descKey: 'mod.library.desc', icon: BookOpen, tone: 'green', route: '/library', status: 'available', group: 'knowledge' },
   { id: 'community', titleKey: 'mod.community', descKey: 'mod.community.desc', icon: UsersRound, tone: 'blue', route: '/planned/community', status: 'planned', phase: 5, group: 'knowledge' },
-  { id: 'notifications', titleKey: 'mod.notifications', descKey: 'mod.notifications.desc', icon: Bell, tone: 'amber', route: '/planned/notifications', status: 'planned', phase: 3, group: 'account' },
+  { id: 'notifications', titleKey: 'mod.notifications', descKey: 'mod.notifications.desc', icon: Bell, tone: 'amber', route: '/notifications', status: 'available', group: 'account' },
   { id: 'privacy', titleKey: 'mod.privacy', descKey: 'mod.privacy.desc', icon: ShieldCheck, tone: 'green', route: '/privacy', status: 'available', group: 'account' },
-  { id: 'admin', titleKey: 'mod.admin', descKey: 'mod.admin.desc', icon: UserCog, tone: 'gray', route: '/admin/users', status: 'available', group: 'account', permission: 'users:read' },
+  { id: 'admin', titleKey: 'mod.admin', descKey: 'mod.admin.desc', icon: UserCog, tone: 'gray', route: '/admin', status: 'available', group: 'account', permission: 'content:moderate' },
   { id: 'settings', titleKey: 'mod.settings', descKey: 'mod.settings.desc', icon: Settings, tone: 'gray', route: '/settings', status: 'available', group: 'account' },
 ];
 

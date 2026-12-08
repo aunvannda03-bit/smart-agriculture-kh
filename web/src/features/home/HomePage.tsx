@@ -15,6 +15,8 @@ import { useAuth } from '../../lib/auth';
 import { useFarmer } from '../../lib/useFarmer';
 import { AnimalCard, CropCard, TasksCard, WeatherCard } from '../farm/widgets';
 import { LiveWeatherCard } from '../weather/weather';
+import { ErrorBoundary } from '../../components/ErrorBoundary';
+import { localPrefs, useUnreadCount } from '../notifications/NotificationsPage';
 import { AlarmClock } from 'lucide-react';
 
 interface QuickAction { key: MessageKey; to: string; icon: JSX.Element; tone: Tone }
@@ -62,6 +64,7 @@ function DemoStrip() {
 function Greeting() {
   const { t, lang } = useI18n();
   const farmer = useFarmer();
+  const unread = useUnreadCount();
   const now = new Date();
   return (
     <div className="flex items-center gap-3 pb-4 pt-5">
@@ -77,8 +80,9 @@ function Greeting() {
       </div>
       <div className="flex items-center gap-2">
         <span className="hidden sm:block lg:hidden"><LanguageSwitch /></span>
-        <Link to="/planned/notifications" aria-label={t('mod.notifications')} className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-white text-ink-soft">
+        <Link to="/notifications" aria-label={unread ? `${t('mod.notifications')} (${unread})` : t('mod.notifications')} className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-white text-ink-soft">
           <Bell size={22} aria-hidden />
+          {unread > 0 && <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-alert-500 px-1 text-xs font-bold text-white" aria-hidden>{unread > 9 ? '9+' : unread}</span>}
         </Link>
       </div>
     </div>
@@ -231,6 +235,7 @@ function Tips() {
 export function HomePage() {
   const { t } = useI18n();
   const { status } = useAuth();
+  const prefs = localPrefs.get();
   return (
     <Page wide>
       <Greeting />
@@ -239,7 +244,7 @@ export function HomePage() {
           <DemoStrip />
           <AskHero />
           <QuickActions />
-          <OverdueReminder />
+          {prefs.tasks && <OverdueReminder />}
           <section aria-labelledby="tasks-title">
             <SectionHeader id="tasks-title" title={t('home.tasksToday')} extra={status === 'demo' ? <DemoBadge /> : undefined} action={t('common.seeAll')} to="/farm?tab=tasks" />
             <TasksCard limit={4} />
@@ -247,7 +252,7 @@ export function HomePage() {
           <FarmStatus />
         </div>
         <aside className="space-y-7 lg:col-span-4">
-          <section aria-label={t('home.weather')}>{status === 'signedIn' ? <LiveWeatherCard /> : <WeatherCard />}</section>
+          {prefs.weather && <section aria-label={t('home.weather')}><ErrorBoundary inline>{status === 'signedIn' ? <LiveWeatherCard /> : <WeatherCard />}</ErrorBoundary></section>}
           <HelpCards />
         </aside>
         <div className="lg:col-span-12"><Tips /></div>

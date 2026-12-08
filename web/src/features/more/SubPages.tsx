@@ -1,7 +1,7 @@
 import clsx from 'clsx';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Biohazard, Bug, ChevronDown, ShieldCheck, CircleCheck, Construction, FlaskConical, House, Landmark, Phone, Search, Siren, Skull, TrendingDown, TrendingUp, Minus, Type } from 'lucide-react';
+import { Biohazard, Bug, ChevronDown, MessagesSquare, ShieldCheck, CircleCheck, Construction, FlaskConical, House, Landmark, Phone, Search, Siren, Skull, TrendingDown, TrendingUp, Minus, Type } from 'lucide-react';
 import { LanguageSwitch, Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, DemoBadge, IconTile, ListRow, Segmented, type Tone } from '../../components/ui/primitives';
 import { ConfirmDialog, EmptyState, Notice } from '../../components/ui/states';
@@ -9,7 +9,8 @@ import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { useAppState } from '../../lib/AppState';
 import { useAuth } from '../../lib/auth';
-import { formatTime } from '../../lib/format';
+import { api, type Officer } from '../../lib/api';
+import { formatLongDate, formatTime } from '../../lib/format';
 import { PROVINCES } from '../../data/provinces';
 import { demoWeather, samplePrices, type SamplePrice } from '../../data/demo';
 import { moduleById } from '../../data/modules';
@@ -62,7 +63,10 @@ export function SettingsPage() {
 
 /* ---------------- Officers directory ---------------- */
 export function OfficersPage() {
-  const { t, lang } = useI18n();
+  const { t, n, lang } = useI18n();
+  const live = useAuth().status === 'signedIn';
+  const [verified, setVerified] = useState<Officer[]>([]);
+  useEffect(() => { if (live) api.officers().then((r) => setVerified(r.officers)).catch(() => undefined); }, [live]);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const list = useMemo(() => {
@@ -92,12 +96,24 @@ export function OfficersPage() {
                     <span className="block font-semibold">{name}</span>
                     <span className="block text-xs text-ink-muted">{p.capital ? t('officers.capital') : t('officers.province')} · {lang === 'km' ? p.en : p.km}</span>
                   </span>
-                  <Badge tone="gray">{t('officers.verified')}</Badge>
+                  <Badge tone={verified.some((o) => o.provinceCode === p.code) ? 'green' : 'gray'}>{n(verified.filter((o) => o.provinceCode === p.code).length)} ✓</Badge>
                   <ChevronDown size={20} className={clsx('shrink-0 text-ink-faint transition-transform', isOpen && 'rotate-180')} aria-hidden />
                 </button>
                 {isOpen && (
-                  <div className="bg-cream px-4">
-                    <EmptyState icon={<Landmark size={28} />} title={t('officers.noEntries')} body={t('officers.noEntriesSub', { p: name })} />
+                  <div className="space-y-3 bg-cream p-4">
+                    {verified.filter((o) => o.provinceCode === p.code).map((o) => (
+                      <Card key={o.id} className="p-4">
+                        <p className="font-bold">{o.name}</p>
+                        <p className="text-sm text-ink-muted">{o.title} · {o.organization}{o.district ? ` · ${o.district}` : ''}</p>
+                        {o.verifiedAt && <p className="mt-1 text-xs text-leaf-700">✓ {t('off.verifiedOn')} {formatLongDate(new Date(o.verifiedAt), lang)}</p>}
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {o.phone && <a href={`tel:${o.phone.replace(/\s/g, '')}`} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-leaf-700 px-4 text-sm font-semibold text-white"><Phone size={16} aria-hidden />{o.phone}</a>}
+                          {o.email && <a href={`mailto:${o.email}`} className="inline-flex h-11 items-center rounded-2xl bg-leaf-50 px-4 text-sm font-semibold text-leaf-800">{t('off.email')}</a>}
+                        </div>
+                      </Card>
+                    ))}
+                    {!verified.some((o) => o.provinceCode === p.code) && <EmptyState icon={<Landmark size={28} />} title={t('officers.noEntries')} body={t('officers.noEntriesSub', { p: name })} />}
+                    {live && <Link to="/cases/new" className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-white font-semibold text-leaf-800 shadow-card"><MessagesSquare size={18} aria-hidden />{t('off.sendCase')}</Link>}
                   </div>
                 )}
               </div>
@@ -222,10 +238,11 @@ export function ReportPage() {
                 </li>
               ))}
             </ol>
-            <Link to="/officers" className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-leaf-700 font-semibold text-white hover:bg-leaf-800"><Landmark size={20} aria-hidden />{t('report.findOfficer')}</Link>
+            <Link to={`/cases/new?type=${issue === 'deaths' ? 'mass_deaths' : issue === 'contagious' ? 'animal_health' : issue}`} className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-leaf-700 font-semibold text-white hover:bg-leaf-800"><Siren size={20} aria-hidden />{t('report.sendCase')}</Link>
+            <Link to="/officers" className="mt-2 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-leaf-50 font-semibold text-leaf-800"><Landmark size={20} aria-hidden />{t('report.findOfficer')}</Link>
           </Card>
         )}
-        <Notice tone="integration">{t('report.submitSoon')}</Notice>
+        <Notice tone="info">{t('report.submitSoon')}</Notice>
       </Page>
     </>
   );

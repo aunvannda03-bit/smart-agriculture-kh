@@ -35,7 +35,9 @@ export function useLiveWeather() {
   const load = useCallback(() => {
     setState({ status: 'loading' });
     api.weather()
-      .then((data) => setState({ status: 'ok', data }))
+      // Never render a forecast we can't fully read: a malformed answer counts as "unavailable".
+      .then((data) => setState(data && data.current && typeof data.current.tempC === 'number' && Array.isArray(data.daily) && Array.isArray(data.hourly) && Array.isArray(data.advice)
+        ? { status: 'ok', data } : { status: 'error' }))
       .catch((e) => setState(e instanceof ApiError && e.code === 'weather_not_configured' ? { status: 'off' }
         : e instanceof ApiError && e.code === 'location_required' ? { status: 'needProvince' } : { status: 'error' }));
   }, []);
