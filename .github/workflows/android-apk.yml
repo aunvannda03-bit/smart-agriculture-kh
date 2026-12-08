@@ -81,11 +81,8 @@ jobs:
           echo "name=$name" >> "$GITHUB_OUTPUT"
           ls -la "$name"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.apk.outputs.name }}
-          path: ${{ steps.apk.outputs.path }}
-          retention-days: 14
+      # The APK is published as a GitHub Release (below) rather than an Actions artifact:
+      # releases don't count against the account's Actions artifact storage quota.
 
       - name: Publish as a pre-release
         env:
