@@ -49,7 +49,7 @@ number and a 6-digit SMS code that **Firebase sends** (so no separate SMS gatewa
 The app only receives a Firebase ID token; the API verifies it against Google's published Firebase keys
 (signature, issuer, audience = project ID, expiry) and opens its own session. Data stays in PostgreSQL.
 
-1. **Firebase project.** Use the existing one (shared by KhmerWrite and Digital Care) or create a new one.
+1. **Firebase project.** `smart-agriculture-463bb` (project number 768385249362; Android app ID `1:768385249362:android:3435b33424edce2348af8b`). It is separate from KhmerWrite and Digital Care.
 2. **Android app.** Project settings → *Add app* → Android, package name `kh.smartagri.app`.
    Add the signing fingerprints of `web/android/keystore/smartagri-dev.jks` (every test APK is signed with it):
    - SHA-1 `E9:23:9E:35:00:4B:26:45:7E:68:AA:83:BD:21:DB:7F:C5:3C:6F:19`
@@ -60,7 +60,7 @@ The app only receives a Firebase ID token; the API verifies it against Google's 
 4. **GitHub secret.** Repository → Settings → Secrets and variables → Actions → *New repository secret*
    `GOOGLE_SERVICES_JSON` = the whole file content. CI writes it into the build; it is never committed
    (`web/android/.gitignore`). CI refuses a file without the `kh.smartagri.app` app.
-5. **API.** Set `FIREBASE_PROJECT_ID` (e.g. `khmerwrite-12345`). For the Android app also set
+5. **API.** Set `FIREBASE_PROJECT_ID=smart-agriculture-463bb`. For the Android app also set
    `COOKIE_SAMESITE=none`, `COOKIE_SECURE=true` and add `https://localhost` to `CORS_ORIGINS`.
 6. **Web (optional).** Project settings → *Add app* → Web, then set `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`,
    `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` and add the site's domain under Authentication → Settings →

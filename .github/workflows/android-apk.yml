@@ -69,6 +69,10 @@ jobs:
               console.log("::error title=Firebase::google-services.json has no Android app kh.smartagri.app (found: " + pkgs.join(", ") + "). Add the app in Firebase and download the file again.");
               process.exit(1);
             }
+            if (j.project_info.project_id !== "smart-agriculture-463bb") {
+              console.log("::error title=Firebase::google-services.json is from project " + j.project_info.project_id + ", expected smart-agriculture-463bb.");
+              process.exit(1);
+            }
             console.log("project=" + j.project_info.project_id);
           ' >> "$GITHUB_OUTPUT"
           echo "enabled=true" >> "$GITHUB_OUTPUT"
