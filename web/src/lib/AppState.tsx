@@ -10,8 +10,8 @@ interface AppState {
   tasksLoading: boolean;
   tasksError: boolean;
   reloadTasks: () => void;
-  toggleTask: (id: string) => void;
-  addTask: (label: string) => void;
+  toggleTask: (id: string) => Promise<void>;
+  addTask: (label: string, extra?: Partial<ApiTask>) => void;
   removeTask: (id: string) => void;
   aiConsent: boolean;
   setAiConsent: (v: boolean) => void;
@@ -30,7 +30,7 @@ function usePersisted<T>(key: string, initial: T) {
   return [value, setValue] as const;
 }
 
-const fromApi = (t: ApiTask): FarmTask => ({ id: t.id, label: t.title, time: t.dueTime ?? undefined, done: t.done, category: t.category });
+export const fromApi = (t: ApiTask): FarmTask => ({ id: t.id, label: t.title, time: t.dueTime ?? undefined, date: t.dueDate ?? undefined, recurrence: t.recurrence, done: t.done, category: t.category });
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const auth = useAuth();
@@ -58,19 +58,21 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [live]);
   useEffect(() => { if (live) reloadTasks(); else setRemoteTasks([]); }, [live, reloadTasks]);
 
-  const toggleTask = useCallback((id: string) => {
+  const toggleTask = useCallback(async (id: string) => {
     if (!live) { setLocalTasks((ts) => ts.map((t) => (t.id === id ? { ...t, done: !t.done } : t))); return; }
     const current = remoteTasks.find((t) => t.id === id);
-    if (!current) return;
+    if (!current) { reloadTasks(); return; }
     setRemoteTasks((ts) => ts.map((t) => (t.id === id ? { ...t, done: !t.done } : t))); // optimistic
-    api.updateTask(id, { done: !current.done }).catch(reloadTasks);
+    await api.updateTask(id, { done: !current.done })
+      .then((r) => { if (r.next) setRemoteTasks((ts) => [...ts, fromApi(r.next!)]); }) // a repeating task scheduled its next copy
+      .catch(reloadTasks);
   }, [live, remoteTasks, setLocalTasks, reloadTasks]);
 
-  const addTask = useCallback((label: string) => {
+  const addTask = useCallback((label: string, extra: Partial<ApiTask> = {}) => {
     const clean = label.trim().slice(0, 120);
     if (!clean) return;
     if (!live) { setLocalTasks((ts) => [...ts, { id: `u${Date.now()}`, label: clean, done: false, category: 'custom' }]); return; }
-    api.addTask({ title: clean, category: 'custom' }).then((r) => setRemoteTasks((ts) => [...ts, fromApi(r.task)])).catch(reloadTasks);
+    api.addTask({ title: clean, category: 'custom', ...extra }).then((r) => setRemoteTasks((ts) => [...ts, fromApi(r.task)])).catch(reloadTasks);
   }, [live, setLocalTasks, reloadTasks]);
 
   const removeTask = useCallback((id: string) => {

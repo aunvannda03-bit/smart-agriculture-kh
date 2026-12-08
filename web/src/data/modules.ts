@@ -15,10 +15,10 @@ export interface AppModule {
 }
 
 export const MODULES: AppModule[] = [
-  { id: 'weather', titleKey: 'mod.weather', descKey: 'mod.weather.desc', icon: CloudSun, tone: 'blue', route: '/weather', status: 'demo', group: 'farming' },
-  { id: 'water', titleKey: 'mod.water', descKey: 'mod.water.desc', icon: Droplets, tone: 'blue', route: '/planned/water', status: 'planned', phase: 3, group: 'farming' },
-  { id: 'calendar', titleKey: 'mod.calendar', descKey: 'mod.calendar.desc', icon: CalendarDays, tone: 'green', route: '/planned/calendar', status: 'planned', phase: 3, group: 'farming' },
-  { id: 'soil', titleKey: 'mod.soil', descKey: 'mod.soil.desc', icon: Layers, tone: 'brown', route: '/planned/soil', status: 'planned', phase: 3, group: 'farming' },
+  { id: 'weather', titleKey: 'mod.weather', descKey: 'mod.weather.desc', icon: CloudSun, tone: 'blue', route: '/weather', status: 'available', group: 'farming' },
+  { id: 'water', titleKey: 'mod.water', descKey: 'mod.water.desc', icon: Droplets, tone: 'blue', route: '/water', status: 'available', group: 'farming' },
+  { id: 'calendar', titleKey: 'mod.calendar', descKey: 'mod.calendar.desc', icon: CalendarDays, tone: 'green', route: '/calendar', status: 'available', group: 'farming' },
+  { id: 'soil', titleKey: 'mod.soil', descKey: 'mod.soil.desc', icon: Layers, tone: 'brown', route: '/soil', status: 'available', group: 'farming' },
   { id: 'calc', titleKey: 'mod.calc', descKey: 'mod.calc.desc', icon: Calculator, tone: 'amber', route: '/calculators', status: 'available', group: 'farming' },
   { id: 'herd', titleKey: 'mod.herd', descKey: 'mod.herd.desc', icon: UsersRound, tone: 'green', route: '/farm?tab=livestock', status: 'available', group: 'farming' },
   { id: 'finance', titleKey: 'mod.finance', descKey: 'mod.finance.desc', icon: Wallet, tone: 'amber', route: '/finance', status: 'available', group: 'farming' },

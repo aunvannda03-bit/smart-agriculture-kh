@@ -21,6 +21,10 @@ const schema = z
     SMS_PROVIDER: z.enum(['dev', 'none']).default('none'),
     // OAuth client ID(s) from Google Cloud Console; comma-separated (web, later Android). Empty = Google sign-in off.
     GOOGLE_CLIENT_IDS: z.string().default(''),
+    // Weather: 'none' keeps the "not connected" state; 'open-meteo' calls Open-Meteo (key only for commercial use).
+    WEATHER_PROVIDER: z.enum(['none', 'open-meteo']).default('none'),
+    WEATHER_API_KEY: z.string().optional(),
+    WEATHER_BASE_URL: z.string().url().optional(), // self-hosted Open-Meteo; empty = Open-Meteo's public API
     CORS_ORIGINS: z.string().default('http://localhost:5173'),
     COOKIE_SECURE: bool.default('true'),
     TRUST_PROXY: bool.default('false'),

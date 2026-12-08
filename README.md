@@ -7,8 +7,8 @@ Khmer-first, mobile-first AI agricultural assistant for Cambodian farmers.
 | 1. Design system, navigation, Home, 5 tabs, km/en | ✅ |
 | 2. API, PostgreSQL, Google + phone sign-in, roles, farmer profile & consent, privacy controls | ✅ |
 | 3A. Crop & livestock records, farm finance, calculators | ✅ |
-| 3B. Weather provider, crop calendar & reminders, water, soil | next |
-| 3C. Agriculture library (offline), officer directory + verification, market listings + moderation | planned |
+| 3B. Live weather, farm calendar with repeating tasks & reminders, water management, soil tests | ✅ |
+| 3C. Agriculture library (offline), officer directory + verification, market listings + moderation, notifications | next |
 | 4. AI integration | planned |
 | 5. Admin dashboard, community | planned |
 
@@ -46,8 +46,8 @@ Leave `VITE_API_URL` empty to run the web app alone in demo mode.
 ## Tests
 
 ```bash
-cd server && npm test   # 63 tests (incl. Google token verification, farm records, finance): auth, OTP limits, sessions, RBAC, ownership, uploads, export/delete, config guards
-cd web && npm test      # 38 tests (incl. calculator formulas): formatting, i18n parity, journeys incl. sign-in and onboarding
+cd server && npm test   # 81 tests (incl. Google tokens, farm records, finance, weather adapter, soil classes): auth, OTP limits, sessions, RBAC, ownership, uploads, export/delete, config guards
+cd web && npm test      # 45 tests (incl. calculator formulas, weather states, calendar): formatting, i18n parity, journeys incl. sign-in and onboarding
 ```
 
 ## What is real, demo, or waiting on credentials
@@ -58,7 +58,9 @@ cd web && npm test      # 38 tests (incl. calculator formulas): formatting, i18n
 | SMS delivery of codes | **Needs an SMS gateway** – dev mode shows the code on screen; production refuses dev mode |
 | Google sign-in | **Working; needs your Google OAuth client ID** (free, ~10 minutes in Google Cloud Console) |
 | Crop cycles, animal groups & health events, farm finance (CSV export), calculators | **Working** (Phase 3A) |
-| Weather, market prices, tips | Demo/sample data, labelled in the UI (Phase 3B/3C) |
+| Weather | **Working with Open-Meteo** when `WEATHER_PROVIDER=open-meteo`; otherwise shows "not connected" (never invented). Demo mode shows labelled example figures |
+| Farm calendar, repeating tasks, overdue reminders, water sources/pumps/irrigation log, soil tests | **Working** (Phase 3B) |
+| Market prices, tips | Sample/demo data, labelled in the UI (Phase 3C) |
 | AI answers, image analysis | Not connected – honest "not connected" state (Phase 4) |
 | Officer directory entries | None shown until verified by an admin (Phase 3) |
 

@@ -20,7 +20,29 @@ export interface Me {
   consents: Record<ConsentType, ConsentState | null>;
   permissions: string[];
 }
-export interface ApiTask { id: string; title: string; category: 'crop' | 'livestock' | 'water' | 'fish' | 'custom'; dueDate: string | null; dueTime: string | null; done: boolean }
+export type Recurrence = 'none' | 'daily' | 'weekly';
+export interface ApiTask { id: string; title: string; category: 'crop' | 'livestock' | 'water' | 'fish' | 'custom'; dueDate: string | null; dueTime: string | null; recurrence: Recurrence; cropCycleId: string | null; done: boolean }
+export type AdviceCode = 'rain_no_spray' | 'wind_no_spray' | 'heat' | 'heavy_rain' | 'dry_spell';
+export interface Weather {
+  source: string; sourceUrl: string; fetchedAt: string;
+  current: { time: string; tempC: number; feelsC: number | null; humidity: number | null; precipMm: number | null; windKmh: number | null; code: number | null };
+  hourly: { time: string; tempC: number; rainProb: number | null; precipMm: number | null }[];
+  daily: { date: string; code: number | null; maxC: number; minC: number; rainMm: number | null; rainProb: number | null; windMaxKmh: number | null }[];
+  past7dRainMm: number | null;
+  location: { basis: 'farm_gps' | 'province'; provinceCode: string | null };
+  advice: AdviceCode[];
+}
+export type WaterSourceType = 'pond' | 'well' | 'canal' | 'reservoir' | 'river' | 'rain_tank' | 'other';
+export type EquipmentType = 'pump' | 'drip' | 'sprinkler' | 'hose' | 'other';
+export interface WaterSource { id: string; type: WaterSourceType; name: string; capacityM3: number | null; notes: string | null }
+export interface Equipment { id: string; type: EquipmentType; name: string; flowM3PerHour: number | null; power: string | null }
+export interface IrrigationLog { id: string; irrigatedOn: string; cropCycleId: string | null; sourceId: string | null; equipmentId: string | null; hours: number | null; volumeM3: number | null; volumeEstimated: boolean; notes: string | null }
+export type EcMethod = 'saturated_paste' | '1:5' | '1:2.5' | 'other';
+export interface SoilTest {
+  id: string; sampledOn: string; lab: string | null; ph: number | null; phMethod: string | null; ecDsM: number | null; ecMethod: EcMethod | null;
+  nitrogen: string | null; phosphorus: string | null; potassium: string | null; organicMatterPct: number | null; texture: string | null; notes: string | null;
+  interpretation: { phClass: string | null; lowNutrientAvailability: boolean; ecClass: string | null; ecNotClassified: boolean };
+}
 export interface AdminUser { id: string; phone: string | null; email: string | null; displayName: string | null; role: Role; status: 'active' | 'suspended'; isDemo: boolean; provinceCode: string | null; createdAt: string }
 
 export type CycleStatus = 'planned' | 'growing' | 'harvested' | 'failed';
@@ -105,9 +127,9 @@ export const api = {
   onboarding: (data: Record<string, unknown>) => request<Me>('/me/onboarding', json('POST', data)),
   updateProfile: (data: Record<string, unknown>) => request<Me>('/me/profile', json('PUT', data)),
   setConsent: (type: ConsentType, granted: boolean) => request<{ consents: Me['consents'] }>('/me/consents', json('POST', { type, granted })),
-  tasks: () => request<{ tasks: ApiTask[] }>('/me/tasks'),
+  tasks: (q = '') => request<{ tasks: ApiTask[] }>(`/me/tasks${q}`),
   addTask: (data: Partial<ApiTask> & { title: string }) => request<{ task: ApiTask }>('/me/tasks', json('POST', data)),
-  updateTask: (id: string, data: Partial<ApiTask>) => request<{ task: ApiTask }>(`/me/tasks/${id}`, json('PATCH', data)),
+  updateTask: (id: string, data: Partial<ApiTask>) => request<{ task: ApiTask; next: ApiTask | null }>(`/me/tasks/${id}`, json('PATCH', data)),
   deleteTask: (id: string) => request<{ ok: true }>(`/me/tasks/${id}`, json('DELETE')),
   async exportData(): Promise<Blob> {
     const res = await raw('/me/export');
@@ -139,6 +161,19 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, 'export_failed');
     return res.blob();
   },
+  weather: () => request<Weather>('/me/weather'),
+  waterSources: () => request<{ sources: WaterSource[] }>('/me/water-sources'),
+  addWaterSource: (d: Omit<WaterSource, 'id' | 'notes'> & { notes?: string | null }) => request<{ source: WaterSource }>('/me/water-sources', json('POST', d)),
+  deleteWaterSource: (id: string) => request<{ ok: true }>(`/me/water-sources/${id}`, json('DELETE')),
+  equipment: () => request<{ equipment: Equipment[] }>('/me/irrigation-equipment'),
+  addEquipment: (d: Omit<Equipment, 'id'>) => request<{ equipment: Equipment }>('/me/irrigation-equipment', json('POST', d)),
+  deleteEquipment: (id: string) => request<{ ok: true }>(`/me/irrigation-equipment/${id}`, json('DELETE')),
+  irrigationLogs: () => request<{ logs: IrrigationLog[]; last30Days: { volumeM3: number; hours: number; count: number } }>('/me/irrigation-logs'),
+  addIrrigationLog: (d: Partial<IrrigationLog> & { irrigatedOn: string }) => request<{ log: IrrigationLog }>('/me/irrigation-logs', json('POST', d)),
+  deleteIrrigationLog: (id: string) => request<{ ok: true }>(`/me/irrigation-logs/${id}`, json('DELETE')),
+  soilTests: () => request<{ tests: SoilTest[] }>('/me/soil-tests'),
+  addSoilTest: (d: Record<string, unknown>) => request<{ test: SoilTest }>('/me/soil-tests', json('POST', d)),
+  deleteSoilTest: (id: string) => request<{ ok: true }>(`/me/soil-tests/${id}`, json('DELETE')),
   adminUsers: (q = '') => request<{ total: number; users: AdminUser[] }>(`/admin/users?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   setRole: (id: string, role: Role) => request<{ id: string; role: Role }>(`/admin/users/${id}/role`, json('PATCH', { role })),
 };

@@ -16,6 +16,10 @@ import { AdminUsersPage } from './features/account/AdminUsersPage';
 import { CalculatorsPage } from './features/tools/CalculatorsPage';
 import { FinancePage } from './features/finance/FinancePage';
 import { AnimalGroupPage } from './features/farm/records';
+import { LiveWeatherPage } from './features/weather/weather';
+import { CalendarPage } from './features/calendar/CalendarPage';
+import { WaterPage } from './features/water/WaterPage';
+import { SoilPage } from './features/soil/SoilPage';
 
 // Single-file previews have no server rewrites, so they use hash routing; production uses clean URLs.
 const Router = import.meta.env.MODE === 'single' ? HashRouter : BrowserRouter;
@@ -29,6 +33,11 @@ function Splash() {
 }
 
 /** Signed out -> welcome; signed in without a profile -> onboarding; demo and signed-in farmers -> app. */
+/** Live forecast for signed-in farmers; the clearly labelled demo page in demo mode. */
+function WeatherRoute() {
+  return useAuth().status === 'signedIn' ? <LiveWeatherPage /> : <WeatherPage />;
+}
+
 function SessionGate() {
   const { status, needsOnboarding } = useAuth();
   if (status === 'loading') return <Splash />;
@@ -67,7 +76,10 @@ export function AppRoutes() {
         <Route path="calculators" element={<CalculatorsPage />} />
         <Route path="finance" element={<FinancePage />} />
         <Route path="more" element={<MorePage />} />
-        <Route path="weather" element={<WeatherPage />} />
+        <Route path="weather" element={<WeatherRoute />} />
+        <Route path="calendar" element={<CalendarPage />} />
+        <Route path="water" element={<WaterPage />} />
+        <Route path="soil" element={<SoilPage />} />
         <Route path="market" element={<MarketPage />} />
         <Route path="officers" element={<OfficersPage />} />
         <Route path="report" element={<ReportPage />} />

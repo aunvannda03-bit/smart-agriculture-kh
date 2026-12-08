@@ -1,7 +1,7 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import { animalEvents, animalGroups, auditLogs, consents, cropCycles, farmerProfiles, farmTasks, plots, sessions, transactions, uploads, users, type ConsentType } from '../../db/schema';
+import { animalEvents, animalGroups, auditLogs, consents, cropCycles, farmerProfiles, farmTasks, irrigationEquipment, irrigationLogs, plots, sessions, soilTests, transactions, uploads, users, waterSources, type ConsentType } from '../../db/schema';
 import type { Db } from '../../db/client';
 import { badRequest, forbidden, normalizeCambodianPhone, notFound } from '../../lib/core';
 import { ROLE_PERMISSIONS } from '../../lib/rbac';
@@ -43,8 +43,18 @@ const taskBody = z.object({
   category: z.enum(['crop', 'livestock', 'water', 'fish', 'custom']).default('custom'),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   dueTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullish(),
+  recurrence: z.enum(['none', 'daily', 'weekly']).default('none'),
+  cropCycleId: z.string().uuid().nullish(),
+  notes: z.string().trim().max(1000).nullish(),
   done: z.boolean().optional(),
-});
+}).refine((t) => t.recurrence === 'none' || !!t.dueDate, { message: 'A repeating task needs a date', path: ['dueDate'] });
+
+/** Next date for a repeating task (calendar arithmetic on YYYY-MM-DD, timezone-free). */
+export function nextOccurrence(date: string, recurrence: 'daily' | 'weekly'): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + (recurrence === 'daily' ? 1 : 7));
+  return d.toISOString().slice(0, 10);
+}
 const idParam = z.object({ id: z.string().uuid() });
 
 export async function currentConsents(db: Db, userId: string) {
@@ -115,11 +125,20 @@ export async function meRoutes(app: FastifyInstance, deps: AppDeps) {
   });
 
   /* ---------------- Tasks ---------------- */
-  app.get('/tasks', { preHandler: read }, async (req) =>
-    ({ tasks: await db.select().from(farmTasks).where(eq(farmTasks.userId, req.auth!.userId)).orderBy(asc(farmTasks.dueTime), asc(farmTasks.createdAt)) }));
+  app.get('/tasks', { preHandler: read }, async (req) => {
+    const q = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.query);
+    const conds = [eq(farmTasks.userId, req.auth!.userId)];
+    if (q.from) conds.push(gte(farmTasks.dueDate, q.from));
+    if (q.to) conds.push(lte(farmTasks.dueDate, q.to));
+    return { tasks: await db.select().from(farmTasks).where(and(...conds)).orderBy(asc(farmTasks.dueDate), asc(farmTasks.dueTime), asc(farmTasks.createdAt)) };
+  });
 
   app.post('/tasks', { preHandler: write }, async (req, reply) => {
     const body = taskBody.parse(req.body);
+    if (body.cropCycleId) {
+      const [c] = await db.select({ id: cropCycles.id }).from(cropCycles).where(and(eq(cropCycles.id, body.cropCycleId), eq(cropCycles.userId, req.auth!.userId))).limit(1);
+      if (!c) throw badRequest('invalid_reference');
+    }
     const [task] = await db.insert(farmTasks).values({ ...body, userId: req.auth!.userId }).returning();
     reply.code(201);
     return { task };
@@ -127,12 +146,22 @@ export async function meRoutes(app: FastifyInstance, deps: AppDeps) {
 
   app.patch('/tasks/:id', { preHandler: write }, async (req) => {
     const { id } = idParam.parse(req.params);
-    const body = taskBody.partial().parse(req.body);
+    const body = taskBody.innerType().partial().parse(req.body);
     // Ownership is part of the WHERE clause: another user's task is indistinguishable from a missing one.
-    const [task] = await db.update(farmTasks).set({ ...body, updatedAt: new Date() })
-      .where(and(eq(farmTasks.id, id), eq(farmTasks.userId, req.auth!.userId))).returning();
-    if (!task) throw notFound();
-    return { task };
+    const [before] = await db.select().from(farmTasks).where(and(eq(farmTasks.id, id), eq(farmTasks.userId, req.auth!.userId))).limit(1);
+    if (!before) throw notFound();
+    const [task] = await db.update(farmTasks).set({ ...body, updatedAt: new Date() }).where(eq(farmTasks.id, id)).returning();
+    // Completing a repeating task schedules the next one; the completed one stays as history.
+    let next = null;
+    if (body.done === true && !before.done && task.recurrence !== 'none' && task.dueDate) {
+      [next] = await db.insert(farmTasks).values({
+        userId: task.userId, title: task.title, category: task.category, dueTime: task.dueTime, recurrence: task.recurrence,
+        cropCycleId: task.cropCycleId, notes: task.notes, dueDate: nextOccurrence(task.dueDate, task.recurrence),
+      }).returning();
+      await db.update(farmTasks).set({ recurrence: 'none' }).where(eq(farmTasks.id, id)); // only the newest copy repeats
+      task.recurrence = 'none';
+    }
+    return { task, next };
   });
 
   app.delete('/tasks/:id', { preHandler: write }, async (req) => {
@@ -190,6 +219,10 @@ export async function meRoutes(app: FastifyInstance, deps: AppDeps) {
       cropCycles: await db.select().from(cropCycles).where(eq(cropCycles.userId, userId)),
       animalGroups: await db.select().from(animalGroups).where(eq(animalGroups.userId, userId)),
       animalEvents: await db.select().from(animalEvents).where(eq(animalEvents.userId, userId)),
+      waterSources: await db.select().from(waterSources).where(eq(waterSources.userId, userId)),
+      irrigationEquipment: await db.select().from(irrigationEquipment).where(eq(irrigationEquipment.userId, userId)),
+      irrigationLogs: await db.select().from(irrigationLogs).where(eq(irrigationLogs.userId, userId)),
+      soilTests: await db.select().from(soilTests).where(eq(soilTests.userId, userId)),
       transactions: (await db.select().from(transactions).where(eq(transactions.userId, userId)))
         .map(({ amountMinor, ...t }) => ({ ...t, amount: t.currency === 'USD' ? amountMinor / 100 : amountMinor })),
       uploads: await db.select({ id: uploads.id, mimeType: uploads.mimeType, sizeBytes: uploads.sizeBytes, purpose: uploads.purpose, createdAt: uploads.createdAt })
