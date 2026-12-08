@@ -697,6 +697,14 @@ route('POST', '/admin/library/:id/(submit|approve|archive|return)', 'knowledge:m
 });
 
 /** Editing text sends it back to draft: whoever wrote the current text can't also approve it. */
+// Cover image only (made in the app from page 1 of the PDF): no new review needed, the text is unchanged.
+route('PUT', '/admin/library/:id/thumbnail', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const { thumbnail } = z.object({ thumbnail: z.string().max(200_000).regex(/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/) }).parse(c.body);
+  if (!(await c.ctx.store.get(`library/${id}`))) throw notFound();
+  await c.ctx.store.commit([{ type: 'update', path: `library/${id}`, data: { thumbnail } }]);
+  return { ok: true };
+});
 route('PATCH', '/admin/library/:id', 'knowledge:manage', async (c) => {
   const id = c.params[0];
   const b = docBody.partial().parse(c.body);

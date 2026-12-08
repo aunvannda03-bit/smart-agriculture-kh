@@ -1382,4 +1382,7 @@ export const en: Record<MessageKey, string> = {
   'notif.disasterStatus': "Your disaster report: the status changed",
   'err.report_daily_limit': "You have sent many reports today. Please try again tomorrow.",
   'err.already_reviewed': "An admin has already checked this report.",
+  'dis.homeSub': "Heavy rain, flood, landslide, storm, drought, and the map",
+  'dis.credits': "Map credits",
+  'dis.mapData': "Map data",
 };

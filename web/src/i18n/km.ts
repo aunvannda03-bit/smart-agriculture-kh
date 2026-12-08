@@ -1381,6 +1381,9 @@ export const km = {
   'notif.disasterStatus': "របាយការណ៍គ្រោះមហន្តរាយរបស់អ្នក៖ ស្ថានភាពបានប្ដូរ",
   'err.report_daily_limit': "អ្នកបានរាយការណ៍ច្រើនពេកថ្ងៃនេះ។ សូមសាកម្ដងទៀតនៅថ្ងៃស្អែក។",
   'err.already_reviewed': "Admin បានពិនិត្យរបាយការណ៍នេះរួចហើយ។",
+  'dis.homeSub': "ភ្លៀងខ្លាំង ទឹកជំនន់ បាក់ដី ព្យុះ រាំងស្ងួត និងផែនទី",
+  'dis.credits': "ប្រភពផែនទី",
+  'dis.mapData': "ទិន្នន័យផែនទី",
 } as const;
 
 export type MessageKey = keyof typeof km;

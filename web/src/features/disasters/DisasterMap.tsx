@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Layers, LocateFixed } from 'lucide-react';
+import { Info, Layers, LocateFixed } from 'lucide-react';
 import type { DisasterReport, DisasterStatus, DisasterType } from '../../lib/api';
 import { PROVINCE_CENTRES } from '../../data/provinceCentres';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -39,9 +39,11 @@ function pin(r: DisasterReport, selected: boolean) {
   });
 }
 
+// Map tiles that need no API key. If the street map fails to load, the map switches to OpenStreetMap.
 const BASES = {
-  map: { url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', attribution: '© OpenStreetMap contributors © CARTO', subdomains: 'abcd' },
-  satellite: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attribution: 'Imagery © Esri, Maxar, Earthstar Geographics', subdomains: '' },
+  map: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', credit: 'Esri, HERE, Garmin, OpenStreetMap contributors' },
+  satellite: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', credit: 'Esri, Maxar, Earthstar Geographics' },
+  osm: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', credit: 'OpenStreetMap contributors' },
 };
 
 export default function DisasterMap({ reports, selectedId, onSelect, height = 380, me }: {
@@ -53,12 +55,13 @@ export default function DisasterMap({ reports, selectedId, onSelect, height = 38
   const layer = useRef<L.LayerGroup | null>(null);
   const base = useRef<L.TileLayer | null>(null);
   const [kind, setKind] = useState<keyof typeof BASES>('map');
+  const [credits, setCredits] = useState(false);
 
   useEffect(() => {
     if (!box.current || map.current) return;
-    const m = L.map(box.current, { zoomControl: false, attributionControl: true, maxBounds: [[8.5, 100.5], [16.5, 109.5]], minZoom: 6 });
+    // The map credits sit behind the ⓘ button instead of a line of text over the map.
+    const m = L.map(box.current, { zoomControl: false, attributionControl: false, maxBounds: [[8.5, 100.5], [16.5, 109.5]], minZoom: 6 });
     L.control.zoom({ position: 'topright' }).addTo(m);
-    m.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
     m.fitBounds(CAMBODIA);
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
@@ -70,7 +73,10 @@ export default function DisasterMap({ reports, selectedId, onSelect, height = 38
     if (!m) return;
     base.current?.remove();
     const b = BASES[kind];
-    base.current = L.tileLayer(b.url, { attribution: b.attribution, maxZoom: 18, ...(b.subdomains ? { subdomains: b.subdomains } : {}) }).addTo(m);
+    let errors = 0;
+    base.current = L.tileLayer(b.url, { maxZoom: 18 })
+      .on('tileerror', () => { errors += 1; if (errors === 4 && kind === 'map') setKind('osm'); })
+      .addTo(m);
   }, [kind]);
 
   useEffect(() => {
@@ -107,9 +113,12 @@ export default function DisasterMap({ reports, selectedId, onSelect, height = 38
       <div ref={box} className="h-full w-full" role="region" aria-label={t('dis.mapTitle')} />
       <div className="absolute left-3 top-3 z-[500] flex flex-col gap-2">
         <button type="button" aria-label={t('dis.cambodia')} onClick={() => map.current?.fitBounds(CAMBODIA)} className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-leaf-800 shadow-card"><LocateFixed size={20} aria-hidden /></button>
-        <button type="button" aria-label={t('dis.layer')} aria-pressed={kind === 'satellite'} onClick={() => setKind((k) => (k === 'map' ? 'satellite' : 'map'))} className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-leaf-800 shadow-card"><Layers size={20} aria-hidden /></button>
+        <button type="button" aria-label={t('dis.layer')} aria-pressed={kind === 'satellite'} onClick={() => setKind((k) => (k === 'satellite' ? 'map' : 'satellite'))} className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-leaf-800 shadow-card"><Layers size={20} aria-hidden /></button>
       </div>
-      <div className="absolute bottom-6 left-3 z-[500] flex flex-wrap gap-x-3 gap-y-1 rounded-full bg-white/95 px-3 py-1.5 text-xs font-semibold shadow-card">
+      <button type="button" aria-label={t('dis.credits')} aria-expanded={credits} onClick={() => setCredits((v) => !v)}
+        className="absolute bottom-3 right-3 z-[500] flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-ink-muted shadow-card"><Info size={16} aria-hidden /></button>
+      {credits && <p className="absolute bottom-12 right-3 z-[500] max-w-[75%] rounded-xl bg-white/95 px-3 py-2 text-[11px] text-ink-muted shadow-card">{t('dis.mapData')}: {BASES[kind].credit}</p>}
+      <div className="absolute bottom-3 left-3 z-[500] flex flex-wrap gap-x-3 gap-y-1 rounded-full bg-white/95 px-3 py-1.5 text-xs font-semibold shadow-card">
         {(['verified', 'resolved', 'reviewing'] as const).map((s) => (
           <span key={s} className="flex items-center gap-1"><span className="h-3 w-3 rounded-full" style={{ background: STATUS_COLOR[s] }} aria-hidden />{t(`dis.legend.${s}`)}</span>
         ))}

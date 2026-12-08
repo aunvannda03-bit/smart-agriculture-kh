@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BarChart3, Bell, BookOpen, BookOpenText, Building2, ChevronRight, Handshake, MessagesSquare, Store, Tractor, Wallet, CloudSun, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, SendHorizonal, Siren, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { BarChart3, Bell, CloudRain, BookOpen, BookOpenText, Building2, ChevronRight, Handshake, MessagesSquare, Store, Tractor, Wallet, CloudSun, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, SendHorizonal, Siren, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { Badge, Card, DemoBadge, IconTile, SectionHeader, type Tone } from '../../components/ui/primitives';
 import { FarmScene } from '../../components/illustrations/FarmScene';
 import { LanguageSwitch, Page } from '../../components/layout/AppShell';
@@ -211,6 +211,15 @@ function HelpCards() {
             <ChevronRight className="text-alert-500" aria-hidden />
           </Card>
         </Link>
+        {cloudMode && (
+          <Link to="/disasters/report">
+            <Card className="flex items-center gap-4 border-sky-100 bg-sky-50 p-4 transition-shadow hover:shadow-lift">
+              <IconTile tone="blue" size="lg" className="bg-sky-700 text-white"><CloudRain size={26} /></IconTile>
+              <div className="min-w-0 flex-1"><p className="font-bold text-sky-800">{t('dis.title')}</p><p className="text-sm text-sky-800/80">{t('dis.homeSub')}</p></div>
+              <ChevronRight className="text-sky-700" aria-hidden />
+            </Card>
+          </Link>
+        )}
       </div>
     </section>
   );

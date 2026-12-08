@@ -17,7 +17,6 @@ import { demoWeather, samplePrices, type SamplePrice } from '../../data/demo';
 import { moduleById } from '../../data/modules';
 import { WeatherCard } from '../farm/widgets';
 import { expertiseLabel } from '../../data/officers';
-import { DisasterReportSection } from '../disasters/DisasterPages';
 
 /* ---------------- Settings ---------------- */
 export function SettingsPage() {
@@ -267,7 +266,6 @@ export function ReportPage() {
           </Card>
         )}
         <Notice tone="info">{t('report.submitSoon')}</Notice>
-        <DisasterReportSection />
       </Page>
     </>
   );

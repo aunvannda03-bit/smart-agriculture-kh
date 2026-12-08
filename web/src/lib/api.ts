@@ -240,6 +240,7 @@ export const api = {
   library: (q = '') => request<{ documents: DocSummary[] }>(`/library${q}`),
   doc: (id: string) => request<{ document: Doc; bookmarked: boolean }>(`/library/${id}`),
   bookmarks: () => request<{ documents: DocSummary[] }>('/library/bookmarks'),
+  setDocThumbnail: (id: string, thumbnail: string) => request<{ ok: true }>(`/admin/library/${id}/thumbnail`, json('PUT', { thumbnail })),
   setBookmark: (id: string, on: boolean) => request<{ bookmarked: boolean }>(`/library/${id}/bookmark`, json(on ? 'PUT' : 'DELETE')),
   officers: (province?: string, district?: string) => request<{ officers: Officer[] }>(`/officers?${new URLSearchParams(Object.entries({ province, district }).filter(([, v]) => v) as [string, string][]).toString()}`),
   cases: () => request<{ cases: FarmCase[] }>('/cases'),

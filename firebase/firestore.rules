@@ -112,6 +112,8 @@ service cloud.firestore {
             && data().reviewedBy == uid() && changedOnly(['status', 'updatedAt', 'reviewedBy', 'reviewedAt']))
         || (resource.data.status == 'in_review' && data().status == 'draft' && changedOnly(['status', 'updatedAt']))
         || (resource.data.status != 'archived' && data().status == 'archived' && changedOnly(['status', 'updatedAt']))
+        // The cover image made from page 1 of the PDF: no text changes, so no new review.
+        || changedOnly(['thumbnail'])
         // Editing: back to draft, with the editor as author, so a different person must approve the new text.
         || (resource.data.status != 'archived' && data().status == 'draft' && data().createdBy == uid()
             && data().reviewedBy == null && data().reviewedAt == null

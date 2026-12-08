@@ -503,3 +503,14 @@ export function usePendingDisasters(enabled: boolean) {
   }, [enabled]);
   return count;
 }
+
+/** Page for "Report a disaster" (from Home → expert help): the five types and the map. */
+export function DisasterReportPage() {
+  const { t } = useI18n();
+  return (
+    <>
+      <PageHeader back title={t('dis.title')} subtitle={t('dis.banner')} />
+      <Page className="space-y-5 pb-10 pt-5"><DisasterReportSection /></Page>
+    </>
+  );
+}

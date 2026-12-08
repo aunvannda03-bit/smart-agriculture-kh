@@ -9,12 +9,13 @@ import { Button, Card, Segmented, Skeleton } from '../../components/ui/primitive
 import { EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
-import { api, apiEnabled, type Doc, type DocCategory, type DocSummary } from '../../lib/api';
+import { api, apiEnabled, cloudMode, type Doc, type DocCategory, type DocSummary } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { readStore, writeStore } from '../../lib/storage';
 import { useApi, useDebounced } from '../../lib/useApi';
 import { formatLongDate, formatNumericDate } from '../../lib/format';
 import { readerLink } from './PdfReaderPage';
+import { useDocThumb } from './docThumbs';
 
 const CATS = DOC_CATS as readonly DocCategory[];
 
@@ -50,12 +51,23 @@ function DocCard({ d, offline }: { d: DocSummary; offline?: boolean }) {
   const { t, lang } = useI18n();
   const look = CAT_LOOK[d.category] ?? CAT_LOOK.other;
   const date = d.publishedOn ? new Date(`${d.publishedOn}T00:00:00`) : new Date(d.updatedAt);
+  const auth = useAuth();
+  const ref = useRef<HTMLAnchorElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !d.pdfUrl || d.thumbnail) return;
+    const io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { setVisible(true); io.disconnect(); } });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [d.pdfUrl, d.thumbnail]);
+  const thumb = useDocThumb(d, visible, cloudMode && auth.can('knowledge:manage'));
   return (
-    <Link to={docLink(d, lang)} className="block min-w-0">
+    <Link ref={ref} to={docLink(d, lang)} className="block min-w-0">
       <Card className="flex h-full gap-2 p-2 transition-shadow hover:shadow-lift">
-        <div className="relative aspect-[3/4] w-[34%] shrink-0 overflow-hidden rounded-xl">
-          {d.thumbnail
-            ? <img src={d.thumbnail} alt="" loading="lazy" className="h-full w-full object-cover" />
+        <div className="relative aspect-[12/19] w-[40%] shrink-0 overflow-hidden rounded-xl border border-line/60 bg-white">
+          {thumb
+            ? <img src={thumb} alt="" loading="lazy" className="h-full w-full object-contain" />
             : <span className={clsx('flex h-full w-full items-center justify-center', look.tint)}><look.Icon size={30} aria-hidden /></span>}
           {d.pdfUrl && <span className="absolute bottom-1 left-1 rounded bg-alert-600 px-1 text-[9px] font-bold leading-4 text-white">PDF</span>}
         </div>
@@ -63,7 +75,7 @@ function DocCard({ d, offline }: { d: DocSummary; offline?: boolean }) {
           <span className={clsx('inline-flex max-w-full items-center gap-1 self-start truncate rounded-full px-2 py-0.5 text-[11px] font-semibold', look.tint)}>
             <look.Icon size={11} className="shrink-0" aria-hidden /><span className="truncate">{docCategoryLabel(d, t, lang)}</span>
           </span>
-          <p className="line-clamp-2 text-sm font-bold leading-snug">{title(d, lang)}</p>
+          <p className="line-clamp-4 text-sm font-bold leading-snug">{title(d, lang)}</p>
           <div className="mt-auto flex items-center gap-1 text-ink-muted">
             <CalendarDays size={11} className="hidden shrink-0 min-[400px]:block" aria-hidden />
             <span className="whitespace-nowrap text-[10.5px] tabular-nums">{formatNumericDate(date, lang)}</span>

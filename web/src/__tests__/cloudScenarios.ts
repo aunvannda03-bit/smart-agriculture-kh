@@ -607,6 +607,10 @@ export function scenarios(env: Env) {
       expect((await a.post('/admin/coops', { name: 'Mango Group', provinceCode: 'KPT', type: 'mango', memberCount: 5 })).status).toBe(201);
       const doc = await a.post('/admin/library', { titleKm: 'Annual report 2025', bodyKm: 'Summary of the year for the province farmers.', category: 'report', publisher: 'PDA', thumbnail: 'data:image/webp;base64,AAAA' });
       expect(doc.status).toBe(201);
+      // Saving a cover made from the PDF needs no new review and only admins can do it.
+      const id = doc.body.document.id;
+      expect((await f.put(`/admin/library/${id}/thumbnail`, { thumbnail: 'data:image/jpeg;base64,BBBB' })).status).toBe(403);
+      expect((await a.put(`/admin/library/${id}/thumbnail`, { thumbnail: 'data:image/jpeg;base64,BBBB' })).status).toBe(200);
       expect((await a.post('/admin/library', { titleKm: 'Odd one', bodyKm: 'Text that is long enough for a document.', category: 'other', categoryOther: 'ធូរេន', publisher: 'PDA' })).status).toBe(201);
     });
 
