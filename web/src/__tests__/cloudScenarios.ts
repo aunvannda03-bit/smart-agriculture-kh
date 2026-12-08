@@ -398,6 +398,7 @@ export function scenarios(env: Env) {
       expect(p).toMatchObject({ topic: 'crops', provinceCode: 'TKO', authorName: 'Farmer f1', authorRole: 'farmer', status: 'active', mine: true });
       expect((await b.post('/community/posts', { topic: 'crops', text: 'hi' })).body.error).toBe('validation_error');
       await b.post(`/community/posts/${p.id}/comments`, { text: 'Same here after the rain.' });
+      env.advance(60_000);
       await as(person('off')).post(`/community/posts/${p.id}/comments`, { text: 'Bring a sample to the district office.' });
       const d = (await b.get(`/community/posts/${p.id}`)).body;
       expect(d.post.commentCount).toBe(2);
