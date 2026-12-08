@@ -73,7 +73,11 @@ jobs:
               console.log("::error title=Firebase::google-services.json is from project " + j.project_info.project_id + ", expected smart-agriculture-463bb.");
               process.exit(1);
             }
+            const app = j.client.find((c) => c.client_info.android_client_info.package_name === "kh.smartagri.app");
+            // Public web config for the Firebase JS SDK inside the app (Auth + Firestore). Not secrets.
             console.log("project=" + j.project_info.project_id);
+            console.log("api_key=" + app.api_key[0].current_key);
+            console.log("app_id=" + app.client_info.mobilesdk_app_id);
           ' >> "$GITHUB_OUTPUT"
           echo "enabled=true" >> "$GITHUB_OUTPUT"
 
@@ -82,6 +86,11 @@ jobs:
           VITE_API_URL: ${{ vars.APK_API_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.APK_GOOGLE_CLIENT_ID }}
           VITE_FIREBASE_NATIVE: ${{ steps.firebase.outputs.enabled }}
+          # A Firebase *Web* app's config (repository variables) is preferred; otherwise the Android app's.
+          VITE_FIREBASE_API_KEY: ${{ steps.firebase.outputs.enabled == 'true' && (vars.FIREBASE_WEB_API_KEY || steps.firebase.outputs.api_key) || '' }}
+          VITE_FIREBASE_PROJECT_ID: ${{ steps.firebase.outputs.project }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ steps.firebase.outputs.project && format('{0}.firebaseapp.com', steps.firebase.outputs.project) || '' }}
+          VITE_FIREBASE_APP_ID: ${{ steps.firebase.outputs.enabled == 'true' && (vars.FIREBASE_WEB_APP_ID || steps.firebase.outputs.app_id) || '' }}
         run: set -o pipefail; npm run build 2>&1 | tee ../logs/web.log
 
       - name: Sync into Android project
@@ -117,8 +126,8 @@ jobs:
       - name: Publish as a pre-release
         env:
           GH_TOKEN: ${{ github.token }}
-          MODE: ${{ vars.APK_API_URL != '' && 'Connected to the API configured in APK_API_URL' || 'Demo mode (no server, sample data clearly labelled)' }}
-          FIREBASE: ${{ steps.firebase.outputs.enabled == 'true' && format('On, project {0} - Google and phone sign-in', steps.firebase.outputs.project) || 'Off (no GOOGLE_SERVICES_JSON secret yet)' }}
+          MODE: ${{ vars.APK_API_URL != '' && 'Connected to the API configured in APK_API_URL' || steps.firebase.outputs.enabled == 'true' && 'Firebase (Google sign-in, data in Cloud Firestore, no server)' || 'Demo mode (no server, sample data clearly labelled)' }}
+          FIREBASE: ${{ steps.firebase.outputs.enabled == 'true' && format('On, project {0} - Google sign-in', steps.firebase.outputs.project) || 'Off (no GOOGLE_SERVICES_JSON secret yet)' }}
         run: |
           sha1=$(keytool -list -v -keystore android/keystore/smartagri-dev.jks -storepass smartagri-dev 2>/dev/null | awk '/SHA1:/{print $2}')
           cat > notes.md <<NOTES
@@ -170,7 +179,7 @@ jobs:
           JSON
           set -o pipefail
           npm ci > ../logs/install.log 2>&1
-          VITE_FIREBASE_NATIVE=true npm run build > ../logs/web.log 2>&1
+          VITE_FIREBASE_NATIVE=true VITE_FIREBASE_API_KEY=placeholder VITE_FIREBASE_AUTH_DOMAIN=placeholder-check.firebaseapp.com VITE_FIREBASE_PROJECT_ID=placeholder-check VITE_FIREBASE_APP_ID=1:000000000000:android:0000000000000000 npm run build > ../logs/web.log 2>&1
           npx cap sync android 2>&1 | tee ../logs/sync.log
           grep -q "@capacitor-firebase/authentication" ../logs/sync.log
           (cd android && ./gradlew assembleDebug --no-daemon --stacktrace) > ../logs/gradle.log 2>&1

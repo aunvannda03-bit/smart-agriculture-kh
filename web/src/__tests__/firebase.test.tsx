@@ -3,17 +3,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 // Stand in for the Firebase SDK: what matters here is what the app does with the ID token it returns.
-const fb = vi.hoisted(() => ({
-  google: vi.fn<() => Promise<string>>(),
-  send: vi.fn<(phone: string, host?: HTMLElement | null) => Promise<{ verificationId: string } | { idToken: string }>>(),
-  confirm: vi.fn<(id: string, code: string) => Promise<string>>(),
-}));
+vi.hoisted(() => { vi.stubEnv('VITE_API_URL', 'http://api.test'); }); // server mode
+const fb = vi.hoisted(() => ({ google: vi.fn<(o: { keepSession: boolean }) => Promise<string>>() }));
 vi.mock('../lib/firebase', async (orig) => ({
   ...(await orig<typeof import('../lib/firebase')>()),
   firebaseEnabled: true,
   firebaseGoogleSignIn: fb.google,
-  firebaseSendCode: fb.send,
-  firebaseConfirmCode: fb.confirm,
 }));
 
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -31,7 +26,7 @@ const meBody = (over: Record<string, unknown>) => ({
 
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
-  fb.google.mockReset(); fb.send.mockReset(); fb.confirm.mockReset();
+  fb.google.mockReset();
   fetchMock = vi.fn(async (url: string) => {
     if (url.endsWith('/auth/firebase')) return json({ accessToken: 'tok', isNewUser: true, needsOnboarding: true });
     if (url.endsWith('/me')) return json(meBody({ phone: '+85512345678' }));
@@ -51,7 +46,7 @@ const sentToken = () => {
   return call ? JSON.parse((call[1] as RequestInit).body as string) : null;
 };
 
-describe('Firebase sign-in (as in Digital Care)', () => {
+describe('Firebase sign-in with a server', () => {
   it('signs in with Google through Firebase and sends only the Firebase ID token to the server', async () => {
     fb.google.mockResolvedValue('firebase-google-token');
     renderWelcome();
@@ -59,6 +54,7 @@ describe('Firebase sign-in (as in Digital Care)', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Set up your farm' })).toBeInTheDocument());
     expect(sentToken()).toEqual({ idToken: 'firebase-google-token' });
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/auth/google'))).toBe(false);
+    expect(fb.google).toHaveBeenCalledWith({ keepSession: false }); // server mode: the server's session is the one that counts
   });
 
   it('stays quiet when the person closes the Google account picker', async () => {
@@ -70,50 +66,10 @@ describe('Firebase sign-in (as in Digital Care)', () => {
     expect(sentToken()).toBeNull();
   });
 
-  it('texts a code through Firebase (not our SMS provider) and confirms it', async () => {
-    fb.send.mockResolvedValue({ verificationId: 'ver-1' });
-    fb.confirm.mockResolvedValue('firebase-phone-token');
-    renderWelcome();
-    fireEvent.click(screen.getByRole('button', { name: 'Use a phone number instead' }));
-    fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '012 345 678' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
-    await waitFor(() => expect(screen.getByLabelText('6-digit code')).toBeInTheDocument());
-    expect(fb.send.mock.calls[0][0]).toBe('+85512345678');
-    expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/auth/otp'))).toBe(false);
-    fireEvent.change(screen.getByLabelText('6-digit code'), { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Set up your farm' })).toBeInTheDocument());
-    expect(fb.confirm).toHaveBeenCalledWith('ver-1', '123456');
-    expect(sentToken()).toEqual({ idToken: 'firebase-phone-token' });
-  });
-
-  it('shows a clear message for a wrong code', async () => {
-    fb.send.mockResolvedValue({ verificationId: 'ver-1' });
-    fb.confirm.mockRejectedValue(mapFirebaseError({ code: 'auth/invalid-verification-code' }));
-    renderWelcome();
-    fireEvent.click(screen.getByRole('button', { name: 'Use a phone number instead' }));
-    fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '012345678' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
-    await waitFor(() => expect(screen.getByLabelText('6-digit code')).toBeInTheDocument());
-    fireEvent.change(screen.getByLabelText('6-digit code'), { target: { value: '000000' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('That code is not correct');
-  });
-
-  it('rejects a non-Cambodian number before calling Firebase', async () => {
-    renderWelcome();
-    fireEvent.click(screen.getByRole('button', { name: 'Use a phone number instead' }));
-    fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '4155550100' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a Cambodian mobile number');
-    expect(fb.send).not.toHaveBeenCalled();
-  });
 });
 
 describe('Firebase helpers', () => {
   it.each([
-    [{ code: 'auth/invalid-verification-code' }, 'invalid_code'],
-    [{ code: 'auth/code-expired' }, 'code_expired'],
     [{ code: 'auth/too-many-requests' }, 'otp_hourly_limit'],
     [{ code: 'auth/popup-closed-by-user' }, 'firebase_cancelled'],
     [{ code: 'auth/network-request-failed' }, 'network_error'],

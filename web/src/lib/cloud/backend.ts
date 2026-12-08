@@ -1,0 +1,962 @@
+// Firebase mode: the same API the server offers (server/src/modules/*), answered inside the app from
+// Cloud Firestore, as in the Digital Care app — no server to host. Every screen keeps calling `api.*`;
+// lib/api.ts sends those requests here instead of over the network.
+// Firestore security rules (firebase/firestore.rules) are what actually protect the data: this code
+// validates input and keeps records consistent, the rules decide who may read or write what.
+import { z, ZodError } from 'zod';
+import type { Data, Row, Store, Write } from './store';
+import type { Role } from '../api';
+import { ROLE_PERMISSIONS, can, canChangeRole, type Permission } from '../../shared/rbac';
+import { interpretSoil } from '../../shared/soil';
+import { fieldAdvice, openMeteoUrl, parseOpenMeteo, PROVINCE_CENTROIDS } from '../../shared/weather';
+import { normalizeCambodianPhone } from '../phone';
+import { PROVINCES } from '../../data/provinces';
+
+export const CONSENT_VERSION = '2026-12-v1';
+const PROVINCE_CODES = PROVINCES.map((p) => p.code) as [string, ...string[]];
+
+export interface CloudUser { uid: string; email: string | null; emailVerified: boolean; phone: string | null; displayName: string | null }
+export interface Ctx {
+  store: Store;
+  user: CloudUser | null;
+  /** The owner's Google address: the first sign-in with it becomes super admin (as in Digital Care). */
+  ownerEmail: string;
+  now?: () => Date;
+  fetch?: typeof fetch;
+}
+export interface Reply { status: number; body: unknown; headers?: Record<string, string> }
+
+export class HttpError extends Error {
+  constructor(public status: number, public code: string, message?: string) { super(message ?? code); }
+}
+const notFound = () => new HttpError(404, 'not_found');
+const badRequest = (code: string, msg?: string) => new HttpError(400, code, msg);
+const forbidden = (code = 'forbidden') => new HttpError(403, code);
+
+/* ---------------- Validation (same rules as the server) ---------------- */
+const text = (max: number) => z.string().trim().min(1).max(max);
+const optText = (max: number) => z.string().trim().max(max).nullish().transform((v) => (v ? v : null));
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const docId = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
+const FARMING_TYPES = ['rice', 'vegetables', 'fruit', 'cash_crops', 'cattle', 'pigs', 'poultry', 'fish', 'shrimp', 'other'] as const;
+const WATER = ['rain', 'canal', 'pond', 'well', 'river', 'reservoir', 'other'] as const;
+const profileFields = {
+  provinceCode: z.enum(PROVINCE_CODES),
+  district: text(80).nullish(), commune: text(80).nullish(), village: text(80).nullish(),
+  landAreaHa: z.number().min(0).max(100_000).nullish(), soilType: text(60).nullish(),
+  waterSources: z.array(z.enum(WATER)).max(WATER.length).optional(),
+  farmingTypes: z.array(z.enum(FARMING_TYPES)).max(FARMING_TYPES.length).optional(),
+};
+const profileBody = z.object({ ...profileFields, latitude: z.number().min(9).max(15).nullish(), longitude: z.number().min(102).max(108).nullish() });
+const onboardingBody = z.object({ displayName: text(80), lang: z.enum(['km', 'en']).default('km'), ...profileFields, acceptTerms: z.literal(true), aiPersonalization: z.boolean() });
+const taskBase = z.object({
+  title: text(120), category: z.enum(['crop', 'livestock', 'water', 'fish', 'custom']).default('custom'),
+  dueDate: isoDate.nullish(), dueTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullish(),
+  recurrence: z.enum(['none', 'daily', 'weekly']).default('none'), cropCycleId: docId.nullish(), notes: z.string().trim().max(1000).nullish(), done: z.boolean().optional(),
+});
+const taskBody = taskBase.refine((t) => t.recurrence === 'none' || !!t.dueDate, { message: 'A repeating task needs a date', path: ['dueDate'] });
+const area = z.number().min(0).max(100_000).nullish();
+const cycleBase = z.object({
+  plotId: docId.nullish(), crop: text(60), variety: optText(80), areaHa: area,
+  status: z.enum(['planned', 'growing', 'harvested', 'failed']).default('growing'),
+  plantedOn: isoDate.nullish(), expectedHarvestOn: isoDate.nullish(), harvestedOn: isoDate.nullish(),
+  yieldKg: z.number().min(0).max(100_000_000).nullish(), notes: optText(2000),
+});
+const cycleBody = cycleBase.refine((c) => !c.plantedOn || !c.expectedHarvestOn || c.expectedHarvestOn >= c.plantedOn, { message: 'Harvest date is before planting', path: ['expectedHarvestOn'] });
+const SPECIES = ['cattle', 'buffalo', 'pig', 'chicken', 'duck', 'goose', 'goat', 'sheep', 'fish', 'shrimp', 'other'] as const;
+const groupBody = z.object({
+  species: z.enum(SPECIES), name: text(80), breed: optText(80), headCount: z.number().int().min(0).max(10_000_000),
+  pondAreaM2: z.number().min(0).max(10_000_000).nullish(), startedOn: isoDate.nullish(), active: z.boolean().optional(), notes: optText(2000),
+});
+const EVENT_TYPES = ['vaccination', 'treatment', 'illness', 'mortality', 'birth', 'purchase', 'sale', 'weight', 'feed', 'water_quality', 'note'] as const;
+const eventBody = z.object({ type: z.enum(EVENT_TYPES), eventDate: isoDate, count: z.number().int().min(1).max(10_000_000).nullish(), quantity: z.number().min(0).max(10_000_000).nullish(), details: optText(2000) });
+export const COUNT_EFFECT: Partial<Record<(typeof EVENT_TYPES)[number], 1 | -1>> = { birth: 1, purchase: 1, mortality: -1, sale: -1 };
+const TX_CATEGORIES = ['seed', 'fertilizer', 'pesticide', 'labor', 'machinery', 'feed', 'veterinary', 'irrigation', 'transport', 'land', 'equipment', 'other_expense', 'harvest_sale', 'livestock_sale', 'other_income'] as const;
+const INCOME = ['harvest_sale', 'livestock_sale', 'other_income'];
+const txBody = z.object({
+  kind: z.enum(['income', 'expense']), category: z.enum(TX_CATEGORIES), amount: z.number().positive().max(10_000_000_000),
+  currency: z.enum(['KHR', 'USD']).default('KHR'), occurredOn: isoDate, cropCycleId: docId.nullish(), animalGroupId: docId.nullish(), note: optText(500),
+}).refine((t) => (t.kind === 'income') === INCOME.includes(t.category), { message: 'Category does not match income/expense', path: ['category'] });
+const pos = (max: number) => z.number().min(0).max(max).nullish();
+const sourceBody = z.object({ type: z.enum(['pond', 'well', 'canal', 'reservoir', 'river', 'rain_tank', 'other']), name: text(80), capacityM3: pos(100_000_000), notes: optText(1000) });
+const equipmentBody = z.object({ type: z.enum(['pump', 'drip', 'sprinkler', 'hose', 'other']), name: text(80), flowM3PerHour: pos(100_000), power: optText(80), purchasedOn: isoDate.nullish(), notes: optText(1000) });
+const logBody = z.object({ irrigatedOn: isoDate, cropCycleId: docId.nullish(), sourceId: docId.nullish(), equipmentId: docId.nullish(), hours: pos(240), volumeM3: pos(1_000_000), notes: optText(500) });
+const soilBody = z.object({
+  sampledOn: isoDate, plotId: docId.nullish(), cropCycleId: docId.nullish(), lab: optText(120),
+  ph: z.number().min(0).max(14).nullish(), phMethod: optText(40), ecDsM: z.number().min(0).max(200).nullish(),
+  ecMethod: z.enum(['saturated_paste', '1:5', '1:2.5', 'other']).nullish(), nitrogen: optText(60), phosphorus: optText(60), potassium: optText(60),
+  organicMatterPct: z.number().min(0).max(100).nullish(), texture: optText(60), notes: optText(2000),
+});
+const DOC_CATEGORIES = ['crops', 'livestock', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'aquaculture', 'post_harvest', 'water', 'other'] as const;
+const docBody = z.object({
+  titleKm: z.string().trim().min(3).max(200), titleEn: optText(200), summaryKm: optText(600), summaryEn: optText(600),
+  bodyKm: z.string().trim().min(20).max(50_000), bodyEn: optText(50_000), category: z.enum(DOC_CATEGORIES),
+  publisher: z.string().trim().min(2).max(120), sourceUrl: z.string().url().max(500).nullish(), publishedOn: isoDate.nullish(),
+});
+const officerBody = z.object({
+  name: z.string().trim().min(2).max(120), title: z.string().trim().min(2).max(120), organization: z.string().trim().min(2).max(160),
+  provinceCode: z.enum(PROVINCE_CODES), district: optText(80), commune: optText(80),
+  expertise: z.array(z.enum(['crops', 'livestock', 'veterinary', 'aquaculture', 'irrigation', 'soil', 'plant_protection', 'extension'])).max(8).default([]),
+  phone: optText(30), email: z.string().email().max(160).nullish(), officeAddress: optText(300),
+  verificationSource: z.string().trim().min(5).max(300),
+  /** Phone number or Google email the officer signs in with: links the entry to their account so they receive cases. */
+  accountPhone: z.string().max(160).nullish(),
+});
+const CASE_TYPES = ['crop_problem', 'animal_health', 'outbreak', 'poisoning', 'mass_deaths', 'other'] as const;
+const caseBody = z.object({ type: z.enum(CASE_TYPES), title: z.string().trim().min(3).max(140), description: z.string().trim().min(10).max(4000), provinceCode: z.enum(PROVINCE_CODES).optional(), officerId: docId.nullish() });
+const CASE_STATUS = ['open', 'in_progress', 'resolved', 'closed'] as const;
+const listingBody = z.object({
+  title: z.string().trim().min(3).max(120), description: z.string().trim().max(2000).nullish(), quantity: z.number().positive().max(10_000_000),
+  unit: z.enum(['kg', 'tonne', 'head', 'piece', 'bunch', 'sack']), price: z.number().positive().max(10_000_000_000).nullish(),
+  currency: z.enum(['KHR', 'USD']).default('KHR'), provinceCode: z.enum(PROVINCE_CODES).optional(), district: z.string().trim().max(80).nullish(), showPhone: z.boolean().default(false),
+});
+const priceBody = z.object({
+  product: z.string().trim().min(2).max(80), productKm: z.string().trim().min(1).max(120), productEn: z.string().trim().max(120).nullish(),
+  market: z.string().trim().min(2).max(120), provinceCode: z.enum(PROVINCE_CODES).nullish(), unit: z.enum(['kg', 'tonne', 'head']),
+  price: z.number().positive().max(10_000_000_000), currency: z.enum(['KHR', 'USD']).default('KHR'), observedOn: isoDate,
+  source: z.string().trim().min(3).max(200), sourceKind: z.enum(['official', 'market_survey', 'other']), sourceUrl: z.string().url().max(500).nullish(),
+});
+const prefsBody = z.object({
+  tasks: z.boolean(), weather: z.boolean(), cases: z.boolean(), market: z.boolean(),
+  quietStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), quietEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(),
+}).partial();
+
+export const REPORTS_TO_HIDE = 3;
+export const LISTINGS_PER_DAY = 5;
+export const LISTING_DAYS = 30;
+export const MAX_OPEN_CASES = 10;
+
+/* ---------------- Helpers ---------------- */
+export function nextOccurrence(date: string, recurrence: 'daily' | 'weekly'): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + (recurrence === 'daily' ? 1 : 7));
+  return d.toISOString().slice(0, 10);
+}
+export function csvCell(v: unknown): string {
+  let s = v == null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+const maskPhone = (e164: string) => { const n = e164.replace('+855', ''); return `+855 ${n.slice(0, 2)} *** ${n.slice(-3)}`; };
+const maskEmail = (email: string) => { const [l, d] = email.split('@'); return `${l.slice(0, 2)}***@${d ?? ''}`; };
+const byDesc = <T,>(key: (x: T) => string | number | boolean | null | undefined) => (a: T, b: T) => {
+  const x = key(a) ?? '', y = key(b) ?? '';
+  return x < y ? 1 : x > y ? -1 : 0;
+};
+const byAsc = <T,>(key: (x: T) => string | number | boolean | null | undefined) => (a: T, b: T) => -byDesc(key)(a, b);
+const withId = (r: Row) => ({ id: r.id, ...r.data }) as Data & { id: string };
+const DEFAULT_PREFS = { tasks: true, weather: true, cases: true, market: true, quietStart: '21:00', quietEnd: '05:30' };
+
+/* ---------------- Router ---------------- */
+type Handler = (c: Call) => Promise<unknown>;
+interface Call { ctx: Ctx; uid: string; role: Role; params: string[]; q: URLSearchParams; body: unknown; now: Date; setStatus: (s: number) => void; setHeaders: (h: Record<string, string>) => void }
+const routes: { method: string; re: RegExp; auth: Permission | null; fn: Handler }[] = [];
+const ID = '([A-Za-z0-9_-]{1,64})';
+function route(method: string, path: string, auth: Permission | null, fn: Handler) {
+  routes.push({ method, re: new RegExp(`^${path.replace(/:id/g, ID)}$`), auth, fn });
+}
+
+export async function handle(ctx: Ctx, method: string, url: string, body: unknown): Promise<Reply> {
+  const [path, qs = ''] = url.split('?');
+  const match = routes.map((r) => ({ r, m: r.method === method ? path.match(r.re) : null })).find((x) => x.m);
+  if (!match) return { status: 404, body: { error: 'not_found' } };
+  let status = 200;
+  let headers: Record<string, string> | undefined;
+  try {
+    let uid = '', role: Role = 'farmer';
+    if (match.r.auth) {
+      if (!ctx.user) throw new HttpError(401, 'unauthorized');
+      uid = ctx.user.uid;
+      const u = await ctx.store.get(`users/${uid}`);
+      if (!u) throw new HttpError(401, 'unauthorized');
+      if (u.status !== 'active') throw new HttpError(403, 'account_suspended');
+      role = u.role as Role;
+      if (!can(role, match.r.auth)) throw forbidden();
+    }
+    const out = await match.r.fn({
+      ctx, uid, role, params: match.m!.slice(1), q: new URLSearchParams(qs), body: body ?? {}, now: ctx.now?.() ?? new Date(),
+      setStatus: (s) => { status = s; }, setHeaders: (h) => { headers = h; },
+    });
+    return { status, body: out, headers };
+  } catch (err) {
+    if (err instanceof HttpError) return { status: err.status, body: { error: err.code, message: err.message } };
+    if (err instanceof ZodError) return { status: 400, body: { error: 'validation_error', message: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') } };
+    const code = (err as { code?: string } | null)?.code ?? '';
+    if (/permission-denied/.test(code)) return { status: 403, body: { error: 'forbidden' } };
+    if (/unavailable|failed-precondition|deadline/.test(code)) return { status: 0, body: { error: 'network_error' } };
+    console.error('[cloud]', err);
+    return { status: 500, body: { error: 'request_failed' } };
+  }
+}
+
+/* ---------------- Accounts ---------------- */
+const userPath = (uid: string) => `users/${uid}`;
+const sub = (uid: string, name: string) => `users/${uid}/${name}`;
+
+async function currentConsents(store: Store, uid: string) {
+  const rows = (await store.query(sub(uid, 'consents'))).map((r) => r.data).sort(byDesc((r) => r.createdAt as string));
+  const out: Record<string, { granted: boolean; version: string; at: string } | null> = { terms_privacy: null, ai_personalization: null, location: null };
+  for (const r of rows) {
+    const t = r.type as string;
+    if (t in out && !out[t]) out[t] = { granted: r.granted as boolean, version: r.version as string, at: r.createdAt as string };
+  }
+  return out;
+}
+
+async function loadMe(store: Store, uid: string) {
+  const u = (await store.get(userPath(uid)))!;
+  const p = await store.get(`profiles/${uid}`);
+  const role = u.role as Role;
+  return {
+    user: { id: uid, phone: u.phone ?? null, email: u.email ?? null, displayName: u.displayName ?? null, lang: u.lang ?? 'km', role, isDemo: false, createdAt: u.createdAt },
+    profile: p ? {
+      provinceCode: p.provinceCode ?? null, district: p.district ?? null, commune: p.commune ?? null, village: p.village ?? null,
+      landAreaHa: p.landAreaHa ?? null, soilType: p.soilType ?? null, waterSources: p.waterSources ?? [], farmingTypes: p.farmingTypes ?? [],
+      latitude: p.latitude ?? null, longitude: p.longitude ?? null,
+    } : null,
+    consents: await currentConsents(store, uid),
+    permissions: ROLE_PERMISSIONS[role],
+  };
+}
+
+/** First sign-in creates the account record. Only the owner's verified Google address becomes super admin. */
+export async function ensureUser(ctx: Ctx): Promise<{ isNewUser: boolean; needsOnboarding: boolean }> {
+  const me = ctx.user;
+  if (!me) throw new HttpError(401, 'unauthorized');
+  const now = (ctx.now?.() ?? new Date()).toISOString();
+  const existing = await ctx.store.get(userPath(me.uid));
+  if (existing && existing.status !== 'active') throw new HttpError(403, 'account_suspended');
+  const isOwner = !!me.email && me.emailVerified && me.email.toLowerCase() === ctx.ownerEmail.toLowerCase();
+  if (!existing) {
+    await ctx.store.commit([{ type: 'set', path: userPath(me.uid), data: {
+      email: me.emailVerified && me.email ? me.email.toLowerCase() : null, phone: me.phone, displayName: me.displayName?.slice(0, 80) ?? null,
+      lang: 'km', role: isOwner ? 'super_admin' : 'farmer', status: 'active', officerProvinces: [], createdAt: now, updatedAt: now, lastLoginAt: now,
+    } }]);
+  } else {
+    await ctx.store.commit([{ type: 'update', path: userPath(me.uid), data: { lastLoginAt: now } }]);
+  }
+  const m = await loadMe(ctx.store, me.uid);
+  return { isNewUser: !existing, needsOnboarding: !m.profile };
+}
+
+route('POST', '/auth/firebase', null, async ({ ctx }) => ({ accessToken: '', ...(await ensureUser(ctx)) }));
+route('POST', '/auth/logout', null, async () => ({ ok: true }));
+
+route('GET', '/me', 'self:read', async ({ ctx, uid }) => loadMe(ctx.store, uid));
+route('PATCH', '/me', 'self:write', async ({ ctx, uid, body, now }) => {
+  const b = z.object({ displayName: text(80).optional(), lang: z.enum(['km', 'en']).optional() }).parse(body);
+  await ctx.store.commit([{ type: 'update', path: userPath(uid), data: { ...b, updatedAt: now.toISOString() } }]);
+  return loadMe(ctx.store, uid);
+});
+route('POST', '/me/onboarding', 'self:write', async ({ ctx, uid, body, now }) => {
+  const { displayName, lang, acceptTerms: _t, aiPersonalization, ...profile } = onboardingBody.parse(body);
+  const at = now.toISOString();
+  const prev = await ctx.store.get(`profiles/${uid}`);
+  await ctx.store.commit([
+    { type: 'update', path: userPath(uid), data: { displayName, lang, provinceCode: profile.provinceCode, updatedAt: at } },
+    { type: 'set', path: `profiles/${uid}`, merge: true, data: { latitude: null, longitude: null, ...prev, ...nulls(profile), waterSources: profile.waterSources ?? prev?.waterSources ?? [], farmingTypes: profile.farmingTypes ?? prev?.farmingTypes ?? [], updatedAt: at } },
+    { type: 'set', path: `${sub(uid, 'consents')}/${ctx.store.newId(sub(uid, 'consents'))}`, data: { type: 'terms_privacy', granted: true, version: CONSENT_VERSION, createdAt: at } },
+    { type: 'set', path: `${sub(uid, 'consents')}/${ctx.store.newId(sub(uid, 'consents'))}`, data: { type: 'ai_personalization', granted: aiPersonalization, version: CONSENT_VERSION, createdAt: at } },
+  ]);
+  return loadMe(ctx.store, uid);
+});
+/** Firestore can't store `undefined`; optional fields that were left out stay unchanged. */
+function nulls<T extends Record<string, unknown>>(o: T): Data {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v ?? null]));
+}
+route('PUT', '/me/profile', 'self:write', async ({ ctx, uid, body, now }) => {
+  const b = profileBody.parse(body);
+  if (b.latitude != null || b.longitude != null) {
+    if (!(await currentConsents(ctx.store, uid)).location?.granted) throw forbidden('location_consent_required');
+  }
+  const prev = await ctx.store.get(`profiles/${uid}`);
+  await ctx.store.commit([
+    { type: 'set', path: `profiles/${uid}`, merge: true, data: { latitude: null, longitude: null, ...prev, ...nulls(b), waterSources: b.waterSources ?? prev?.waterSources ?? [], farmingTypes: b.farmingTypes ?? prev?.farmingTypes ?? [], updatedAt: now.toISOString() } },
+    { type: 'update', path: userPath(uid), data: { provinceCode: b.provinceCode, updatedAt: now.toISOString() } },
+  ]);
+  return loadMe(ctx.store, uid);
+});
+route('POST', '/me/consents', 'self:write', async ({ ctx, uid, body, now }) => {
+  const { type, granted } = z.object({ type: z.enum(['terms_privacy', 'ai_personalization', 'location']), granted: z.boolean() }).parse(body);
+  if (type === 'terms_privacy' && !granted) throw badRequest('terms_required', 'To withdraw from the terms, delete your account');
+  const writes: Write[] = [{ type: 'set', path: `${sub(uid, 'consents')}/${ctx.store.newId(sub(uid, 'consents'))}`, data: { type, granted, version: CONSENT_VERSION, createdAt: now.toISOString() } }];
+  // Withdrawing location consent erases the stored coordinates immediately.
+  if (type === 'location' && !granted && (await ctx.store.get(`profiles/${uid}`))) writes.push({ type: 'update', path: `profiles/${uid}`, data: { latitude: null, longitude: null } });
+  await ctx.store.commit(writes);
+  return { consents: await currentConsents(ctx.store, uid) };
+});
+
+const OWN_COLLECTIONS = ['consents', 'tasks', 'cycles', 'groups', 'events', 'transactions', 'waterSources', 'equipment', 'irrigationLogs', 'soilTests', 'bookmarks', 'notifications', 'settings'];
+
+route('GET', '/me/export', 'self:read', async ({ ctx, uid, now, setHeaders }) => {
+  const data: Record<string, unknown> = {
+    exportedAt: now.toISOString(),
+    notice: 'All personal data Smart Agriculture holds about you.',
+    ...(await loadMe(ctx.store, uid)),
+  };
+  for (const c of OWN_COLLECTIONS) data[c] = (await ctx.store.query(sub(uid, c))).map(withId);
+  data.cases = (await ctx.store.query('cases', [['farmerId', '==', uid]])).map(withId);
+  data.listings = (await ctx.store.query('listings', [['sellerId', '==', uid]])).map(withId);
+  setHeaders({ 'Content-Disposition': `attachment; filename="smart-agriculture-data-${now.toISOString().slice(0, 10)}.json"` });
+  return data;
+});
+
+route('DELETE', '/me', 'self:write', async ({ ctx, uid, body }) => {
+  const { confirm } = z.object({ confirm: z.string().trim().min(3).max(254) }).parse(body);
+  const u = (await ctx.store.get(userPath(uid)))!;
+  const ok = (u.phone && normalizeCambodianPhone(confirm) === u.phone) || (u.email && confirm.toLowerCase() === u.email);
+  if (!ok) throw badRequest('confirmation_mismatch', 'Type your phone number or email to confirm');
+  const writes: Write[] = [];
+  for (const c of OWN_COLLECTIONS) for (const r of await ctx.store.query(sub(uid, c))) writes.push({ type: 'delete', path: `${sub(uid, c)}/${r.id}` });
+  // Listings are taken down; cases stay with the officers but lose the farmer's name and phone.
+  for (const r of await ctx.store.query('listings', [['sellerId', '==', uid]])) writes.push({ type: 'delete', path: `listings/${r.id}` });
+  for (const r of await ctx.store.query('cases', [['farmerId', '==', uid]])) writes.push({ type: 'update', path: `cases/${r.id}`, data: { farmerName: null, farmerPhone: null, status: 'closed' } });
+  writes.push({ type: 'delete', path: `profiles/${uid}` }, { type: 'delete', path: userPath(uid) });
+  for (let i = 0; i < writes.length; i += 400) await ctx.store.commit(writes.slice(i, i + 400));
+  return { ok: true };
+});
+
+/* ---------------- Owned records (tasks, crops, animals, money, water, soil) ---------------- */
+async function owned(store: Store, uid: string, coll: string, id: string | null | undefined) {
+  if (!id) return null;
+  const d = await store.get(`${sub(uid, coll)}/${id}`);
+  if (!d) throw badRequest('invalid_reference', 'Linked record not found');
+  return d;
+}
+async function getOwn(store: Store, uid: string, coll: string, id: string) {
+  const d = await store.get(`${sub(uid, coll)}/${id}`);
+  if (!d) throw notFound();
+  return d;
+}
+async function create(c: Call, coll: string, data: Data) {
+  const id = c.ctx.store.newId(sub(c.uid, coll));
+  const at = c.now.toISOString();
+  const row = { ...nulls(data), createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `${sub(c.uid, coll)}/${id}`, data: row }]);
+  c.setStatus(201);
+  return { id, ...row };
+}
+async function remove(c: Call, coll: string) {
+  await getOwn(c.ctx.store, c.uid, coll, c.params[0]);
+  await c.ctx.store.commit([{ type: 'delete', path: `${sub(c.uid, coll)}/${c.params[0]}` }]);
+  return { ok: true };
+}
+const list = async (c: Call, coll: string) => (await c.ctx.store.query(sub(c.uid, coll))).map(withId) as (Data & { id: string })[];
+
+route('GET', '/me/tasks', 'self:read', async (c) => {
+  const from = c.q.get('from'), to = c.q.get('to');
+  const tasks = (await list(c, 'tasks'))
+    .filter((t) => (!from || (t.dueDate as string) >= from) && (!to || (t.dueDate as string) <= to))
+    .sort((a, b) => String(a.dueDate ?? '9999').localeCompare(String(b.dueDate ?? '9999')) || String(a.dueTime ?? '').localeCompare(String(b.dueTime ?? '')) || String(a.createdAt).localeCompare(String(b.createdAt)));
+  return { tasks };
+});
+route('POST', '/me/tasks', 'self:write', async (c) => {
+  const b = taskBody.parse(c.body);
+  await owned(c.ctx.store, c.uid, 'cycles', b.cropCycleId);
+  return { task: await create(c, 'tasks', { done: false, ...b }) };
+});
+route('PATCH', '/me/tasks/:id', 'self:write', async (c) => {
+  const b = taskBase.partial().parse(c.body);
+  const store = c.ctx.store;
+  const before = await getOwn(store, c.uid, 'tasks', c.params[0]);
+  const at = c.now.toISOString();
+  const task: Data & { id: string } = { ...before, ...nulls(b), updatedAt: at, id: c.params[0] };
+  const writes: Write[] = [];
+  let next = null;
+  // Completing a repeating task schedules the next one; the completed one stays as history.
+  if (b.done === true && !before.done && task.recurrence !== 'none' && task.dueDate) {
+    const id = store.newId(sub(c.uid, 'tasks'));
+    next = { id, title: task.title, category: task.category, dueTime: task.dueTime ?? null, recurrence: task.recurrence, cropCycleId: task.cropCycleId ?? null, notes: task.notes ?? null,
+      dueDate: nextOccurrence(task.dueDate as string, task.recurrence as 'daily' | 'weekly'), done: false, createdAt: at, updatedAt: at };
+    const { id: _i, ...data } = next;
+    writes.push({ type: 'set', path: `${sub(c.uid, 'tasks')}/${id}`, data });
+    task.recurrence = 'none';
+  }
+  const { id: _id, ...data } = task;
+  writes.unshift({ type: 'set', path: `${sub(c.uid, 'tasks')}/${c.params[0]}`, data });
+  await store.commit(writes);
+  return { task, next };
+});
+route('DELETE', '/me/tasks/:id', 'self:write', (c) => remove(c, 'tasks'));
+
+const STATUS_ORDER: Record<string, number> = { growing: 0, planned: 1 };
+route('GET', '/me/crop-cycles', 'self:read', async (c) => ({
+  cycles: (await list(c, 'cycles')).sort((a, b) => (STATUS_ORDER[a.status as string] ?? 2) - (STATUS_ORDER[b.status as string] ?? 2) || byDesc((x: Data) => x.plantedOn as string)(a, b)),
+}));
+route('POST', '/me/crop-cycles', 'self:write', async (c) => ({ cycle: await create(c, 'cycles', cycleBody.parse(c.body)) }));
+route('PATCH', '/me/crop-cycles/:id', 'self:write', async (c) => {
+  const b = cycleBase.partial().parse(c.body);
+  const before = await getOwn(c.ctx.store, c.uid, 'cycles', c.params[0]);
+  if (b.status === 'harvested' && !b.harvestedOn) b.harvestedOn = c.now.toISOString().slice(0, 10);
+  const cycle = { ...before, ...nulls(b), updatedAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'set', path: `${sub(c.uid, 'cycles')}/${c.params[0]}`, data: cycle }]);
+  return { cycle: { id: c.params[0], ...cycle } };
+});
+route('DELETE', '/me/crop-cycles/:id', 'self:write', (c) => remove(c, 'cycles'));
+
+route('GET', '/me/animal-groups', 'self:read', async (c) => ({
+  groups: (await list(c, 'groups')).sort((a, b) => Number(b.active !== false) - Number(a.active !== false) || String(a.name).localeCompare(String(b.name))),
+}));
+route('POST', '/me/animal-groups', 'self:write', async (c) => ({ group: await create(c, 'groups', { active: true, ...groupBody.parse(c.body) }) }));
+route('DELETE', '/me/animal-groups/:id', 'self:write', async (c) => {
+  await getOwn(c.ctx.store, c.uid, 'groups', c.params[0]);
+  const events = await c.ctx.store.query(sub(c.uid, 'events'), [['groupId', '==', c.params[0]]]);
+  await c.ctx.store.commit([{ type: 'delete', path: `${sub(c.uid, 'groups')}/${c.params[0]}` }, ...events.map((e): Write => ({ type: 'delete', path: `${sub(c.uid, 'events')}/${e.id}` }))]);
+  return { ok: true };
+});
+route('GET', '/me/animal-groups/:id/events', 'self:read', async (c) => {
+  await getOwn(c.ctx.store, c.uid, 'groups', c.params[0]);
+  const rows = (await c.ctx.store.query(sub(c.uid, 'events'), [['groupId', '==', c.params[0]]])).map(withId) as (Data & { id: string })[];
+  return { events: rows.sort((a, b) => byDesc((x: Data) => x.eventDate as string)(a, b) || byDesc((x: Data) => x.createdAt as string)(a, b)) };
+});
+/** Births/purchases add to the head count, deaths/sales subtract — in the same write. */
+route('POST', '/me/animal-groups/:id/events', 'self:write', async (c) => {
+  const b = eventBody.parse(c.body);
+  const effect = COUNT_EFFECT[b.type] ?? 0;
+  if (effect !== 0 && !b.count) throw badRequest('count_required', 'Enter how many animals');
+  const change = effect * (b.count ?? 0);
+  const group = await getOwn(c.ctx.store, c.uid, 'groups', c.params[0]);
+  const head = group.headCount as number;
+  if (head + change < 0) throw badRequest('count_exceeds_group', `The group has ${head}`);
+  const id = c.ctx.store.newId(sub(c.uid, 'events'));
+  const at = c.now.toISOString();
+  const event = { ...nulls(b), groupId: c.params[0], countChange: change, createdAt: at };
+  const updated = { ...group, ...(change ? { headCount: head + change, updatedAt: at } : {}) };
+  await c.ctx.store.commit([
+    { type: 'set', path: `${sub(c.uid, 'events')}/${id}`, data: event },
+    ...(change ? [{ type: 'update', path: `${sub(c.uid, 'groups')}/${c.params[0]}`, data: { headCount: head + change, updatedAt: at } } as Write] : []),
+  ]);
+  c.setStatus(201);
+  return { event: { id, ...event }, group: { id: c.params[0], ...updated } };
+});
+route('DELETE', '/me/animal-events/:id', 'self:write', async (c) => {
+  const event = await getOwn(c.ctx.store, c.uid, 'events', c.params[0]);
+  const writes: Write[] = [{ type: 'delete', path: `${sub(c.uid, 'events')}/${c.params[0]}` }];
+  const change = (event.countChange as number) ?? 0;
+  if (change) {
+    const g = await c.ctx.store.get(`${sub(c.uid, 'groups')}/${event.groupId}`);
+    if (g) {
+      if ((g.headCount as number) - change < 0) throw badRequest('count_exceeds_group');
+      writes.push({ type: 'update', path: `${sub(c.uid, 'groups')}/${event.groupId}`, data: { headCount: (g.headCount as number) - change, updatedAt: c.now.toISOString() } });
+    }
+  }
+  await c.ctx.store.commit(writes);
+  return { ok: true };
+});
+
+/* Money: riel are whole numbers, dollars kept as cents; never converted between currencies. */
+const toMinor = (amount: number, cur: string) => (cur === 'USD' ? Math.round(amount * 100) : Math.round(amount));
+const fromMinor = (minor: number, cur: string) => (cur === 'USD' ? minor / 100 : minor);
+const presentTx = (t: Data & { id: string }) => { const { amountMinor, ...rest } = t; return { cropCycleId: null, animalGroupId: null, note: null, ...rest, amount: fromMinor(amountMinor as number, t.currency as string) }; };
+async function txRows(c: Call) {
+  const from = c.q.get('from'), to = c.q.get('to'), cycle = c.q.get('cropCycleId');
+  return (await list(c, 'transactions')).filter((t) =>
+    (!from || (t.occurredOn as string) >= from) && (!to || (t.occurredOn as string) <= to) && (!cycle || t.cropCycleId === cycle));
+}
+route('GET', '/me/transactions', 'self:read', async (c) => ({
+  transactions: (await txRows(c)).sort((a, b) => byDesc((x: Data) => x.occurredOn as string)(a, b) || byDesc((x: Data) => x.createdAt as string)(a, b)).slice(0, 500).map(presentTx),
+}));
+route('POST', '/me/transactions', 'self:write', async (c) => {
+  const { amount, ...b } = txBody.parse(c.body);
+  await owned(c.ctx.store, c.uid, 'cycles', b.cropCycleId);
+  await owned(c.ctx.store, c.uid, 'groups', b.animalGroupId);
+  return { transaction: presentTx(await create(c, 'transactions', { ...b, amountMinor: toMinor(amount, b.currency) })) };
+});
+route('DELETE', '/me/transactions/:id', 'self:write', (c) => remove(c, 'transactions'));
+route('GET', '/me/finance/summary', 'self:read', async (c) => {
+  const rows = await txRows(c);
+  const cat = new Map<string, { currency: string; kind: string; category: string; total: number; count: number }>();
+  const cyc = new Map<string, { cropCycleId: string; currency: string; kind: string; total: number }>();
+  for (const t of rows) {
+    const k = `${t.currency}|${t.kind}|${t.category}`;
+    const e = cat.get(k) ?? { currency: t.currency as string, kind: t.kind as string, category: t.category as string, total: 0, count: 0 };
+    e.total += t.amountMinor as number; e.count += 1; cat.set(k, e);
+    if (t.cropCycleId) {
+      const ck = `${t.cropCycleId}|${t.currency}|${t.kind}`;
+      const ce = cyc.get(ck) ?? { cropCycleId: t.cropCycleId as string, currency: t.currency as string, kind: t.kind as string, total: 0 };
+      ce.total += t.amountMinor as number; cyc.set(ck, ce);
+    }
+  }
+  const totals: Record<string, { income: number; expense: number; profit: number }> = {};
+  for (const r of cat.values()) (totals[r.currency] ??= { income: 0, expense: 0, profit: 0 })[r.kind as 'income' | 'expense'] += fromMinor(r.total, r.currency);
+  for (const [cur, t] of Object.entries(totals)) t.profit = cur === 'USD' ? Math.round((t.income - t.expense) * 100) / 100 : t.income - t.expense;
+  return {
+    range: { from: c.q.get('from'), to: c.q.get('to') },
+    totals,
+    byCategory: [...cat.values()].map((r) => ({ ...r, total: fromMinor(r.total, r.currency) })),
+    byCycle: [...cyc.values()].map((r) => ({ ...r, total: fromMinor(r.total, r.currency) })),
+  };
+});
+route('GET', '/me/finance/export.csv', 'self:read', async (c) => {
+  const rows = (await txRows(c)).sort(byAsc((x: Data) => x.occurredOn as string));
+  const cycles = new Map((await list(c, 'cycles')).map((x) => [x.id, x.crop as string]));
+  const groups = new Map((await list(c, 'groups')).map((x) => [x.id, x.name as string]));
+  const header = ['date', 'type', 'category', 'amount', 'currency', 'crop_cycle', 'animal_group', 'note'];
+  const lines = rows.map((t) => [t.occurredOn, t.kind, t.category, fromMinor(t.amountMinor as number, t.currency as string), t.currency,
+    t.cropCycleId ? cycles.get(t.cropCycleId as string) : null, t.animalGroupId ? groups.get(t.animalGroupId as string) : null, t.note].map(csvCell).join(','));
+  c.setHeaders({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="farm-finance-${c.now.toISOString().slice(0, 10)}.csv"` });
+  return '﻿' + [header.join(','), ...lines].join('\r\n') + '\r\n'; // BOM so Excel reads Khmer correctly
+});
+
+/* ---------------- Weather (Open-Meteo, called directly from the phone) ---------------- */
+route('GET', '/me/weather', 'self:read', async (c) => {
+  const p = await c.ctx.store.get(`profiles/${c.uid}`);
+  const consents = await currentConsents(c.ctx.store, c.uid);
+  let lat: number, lng: number, basis: 'farm_gps' | 'province';
+  if (consents.location?.granted && p?.latitude != null && p.longitude != null) [lat, lng, basis] = [p.latitude as number, p.longitude as number, 'farm_gps'];
+  else if (p?.provinceCode && PROVINCE_CENTROIDS[p.provinceCode as string]) { [lat, lng] = PROVINCE_CENTROIDS[p.provinceCode as string]; basis = 'province'; }
+  else throw badRequest('location_required', 'Set your province in your farm profile');
+  const doFetch = c.ctx.fetch ?? fetch;
+  let data;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const res = await doFetch(openMeteoUrl(lat, lng), { signal: ctrl.signal }).finally(() => clearTimeout(timer));
+    if (!res.ok) throw new Error(`open-meteo ${res.status}`);
+    data = parseOpenMeteo(await res.json(), c.now);
+  } catch {
+    throw new HttpError(502, 'weather_unavailable', 'The weather provider did not respond');
+  }
+  return { ...data, location: { basis, provinceCode: p?.provinceCode ?? null }, advice: fieldAdvice(data) };
+});
+
+/* ---------------- Water and soil ---------------- */
+route('GET', '/me/water-sources', 'self:read', async (c) => ({ sources: (await list(c, 'waterSources')).sort(byAsc((x: Data) => x.name as string)) }));
+route('POST', '/me/water-sources', 'self:write', async (c) => ({ source: await create(c, 'waterSources', sourceBody.parse(c.body)) }));
+route('DELETE', '/me/water-sources/:id', 'self:write', (c) => remove(c, 'waterSources'));
+route('GET', '/me/irrigation-equipment', 'self:read', async (c) => ({ equipment: (await list(c, 'equipment')).sort(byAsc((x: Data) => x.name as string)) }));
+route('POST', '/me/irrigation-equipment', 'self:write', async (c) => ({ equipment: await create(c, 'equipment', equipmentBody.parse(c.body)) }));
+route('DELETE', '/me/irrigation-equipment/:id', 'self:write', (c) => remove(c, 'equipment'));
+route('GET', '/me/irrigation-logs', 'self:read', async (c) => {
+  const rows = (await list(c, 'irrigationLogs')).sort((a, b) => byDesc((x: Data) => x.irrigatedOn as string)(a, b) || byDesc((x: Data) => x.createdAt as string)(a, b));
+  const since = new Date(c.now.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const recent = rows.filter((r) => (r.irrigatedOn as string) >= since);
+  return {
+    logs: rows.slice(0, 200),
+    last30Days: { volumeM3: recent.reduce((s, r) => s + ((r.volumeM3 as number) ?? 0), 0), hours: recent.reduce((s, r) => s + ((r.hours as number) ?? 0), 0), count: recent.length },
+  };
+});
+route('POST', '/me/irrigation-logs', 'self:write', async (c) => {
+  const b = logBody.parse(c.body);
+  await owned(c.ctx.store, c.uid, 'cycles', b.cropCycleId);
+  await owned(c.ctx.store, c.uid, 'waterSources', b.sourceId);
+  const equipment = await owned(c.ctx.store, c.uid, 'equipment', b.equipmentId);
+  let volumeM3 = b.volumeM3 ?? null;
+  let volumeEstimated = false;
+  // Estimate only when the farmer gave hours and the pump has a known flow; never guess otherwise.
+  if (volumeM3 == null && b.hours != null && equipment?.flowM3PerHour) {
+    volumeM3 = Math.round(b.hours * (equipment.flowM3PerHour as number) * 10) / 10;
+    volumeEstimated = true;
+  }
+  return { log: await create(c, 'irrigationLogs', { ...b, volumeM3, volumeEstimated }) };
+});
+route('DELETE', '/me/irrigation-logs/:id', 'self:write', (c) => remove(c, 'irrigationLogs'));
+const withInterpretation = (t: Data & { id: string }) => ({ ...t, interpretation: interpretSoil(t as never) });
+route('GET', '/me/soil-tests', 'self:read', async (c) => ({ tests: (await list(c, 'soilTests')).sort(byDesc((x: Data) => x.sampledOn as string)).map(withInterpretation) }));
+route('POST', '/me/soil-tests', 'self:write', async (c) => {
+  const b = soilBody.parse(c.body);
+  await owned(c.ctx.store, c.uid, 'cycles', b.cropCycleId);
+  return { test: withInterpretation(await create(c, 'soilTests', b)) };
+});
+route('DELETE', '/me/soil-tests/:id', 'self:write', (c) => remove(c, 'soilTests'));
+
+/* ---------------- Notifications ---------------- */
+/** In-app notification for another user, unless they switched that kind off. */
+async function notify(c: Call, userId: string, pref: 'cases' | 'market', kind: string, titleKey: string, params: Record<string, string>, link: string) {
+  const prefs = await c.ctx.store.get(`${sub(userId, 'settings')}/notifications`);
+  if (prefs && prefs[pref] === false) return;
+  const id = c.ctx.store.newId(sub(userId, 'notifications'));
+  await c.ctx.store.commit([{ type: 'set', path: `${sub(userId, 'notifications')}/${id}`, data: { kind, titleKey, params, link, readAt: null, from: c.uid, createdAt: c.now.toISOString() } }]);
+}
+route('GET', '/me/notifications', 'self:read', async (c) => {
+  const rows = (await list(c, 'notifications')).sort(byDesc((x: Data) => x.createdAt as string));
+  return { notifications: rows.slice(0, 50).map(({ from: _f, ...n }) => n), unread: rows.filter((n) => !n.readAt).length };
+});
+route('POST', '/me/notifications/read', 'self:write', async (c) => {
+  const { ids } = z.object({ ids: z.array(docId).max(100).optional() }).parse(c.body);
+  const rows = (await list(c, 'notifications')).filter((n) => !n.readAt && (!ids?.length || ids.includes(n.id)));
+  if (rows.length) await c.ctx.store.commit(rows.map((n) => ({ type: 'update', path: `${sub(c.uid, 'notifications')}/${n.id}`, data: { readAt: c.now.toISOString() } })));
+  return { ok: true };
+});
+route('GET', '/me/notifications/prefs', 'self:read', async (c) => ({ prefs: { ...DEFAULT_PREFS, ...(await c.ctx.store.get(`${sub(c.uid, 'settings')}/notifications`)) } }));
+route('PUT', '/me/notifications/prefs', 'self:write', async (c) => {
+  const b = prefsBody.parse(c.body);
+  const prefs = { ...DEFAULT_PREFS, ...(await c.ctx.store.get(`${sub(c.uid, 'settings')}/notifications`)), ...b };
+  await c.ctx.store.commit([{ type: 'set', path: `${sub(c.uid, 'settings')}/notifications`, data: prefs }]);
+  return { prefs };
+});
+
+/* ---------------- Library (approved documents; staff review with four eyes) ---------------- */
+const summary = (d: Data & { id: string }) => {
+  const { bodyKm: _b, bodyEn: _e, ...s } = d;
+  return { isDemo: false, reviewedAt: null, ...s };
+};
+const docFilter = (c: Call) => (d: Data) => {
+  const cat = c.q.get('category'), q = c.q.get('q')?.trim().toLowerCase();
+  if (cat && d.category !== cat) return false;
+  if (q && ![d.titleKm, d.titleEn, d.summaryKm, d.summaryEn].some((v) => typeof v === 'string' && v.toLowerCase().includes(q))) return false;
+  return true;
+};
+route('GET', '/library', 'self:read', async (c) => ({
+  documents: (await c.ctx.store.query('library', [['status', '==', 'approved']])).map(withId).filter(docFilter(c))
+    .sort((a, b) => byDesc((x: Data) => x.publishedOn as string)(a, b) || byDesc((x: Data) => x.updatedAt as string)(a, b)).slice(0, 100).map(summary),
+}));
+route('GET', '/library/bookmarks', 'self:read', async (c) => {
+  const marks = (await list(c, 'bookmarks')).sort(byDesc((x: Data) => x.createdAt as string));
+  const docs = await Promise.all(marks.map(async (m) => ({ id: m.id, d: await c.ctx.store.get(`library/${m.id}`).catch(() => null) })));
+  return { documents: docs.filter((x) => x.d?.status === 'approved').map((x) => summary({ id: x.id, ...x.d! })) };
+});
+route('GET', '/library/:id', 'self:read', async (c) => {
+  const id = c.params[0];
+  const d = await c.ctx.store.get(`library/${id}`).catch(() => null);
+  if (!d || (d.status !== 'approved' && !can(c.role, 'knowledge:manage'))) throw notFound();
+  const bm = await c.ctx.store.get(`${sub(c.uid, 'bookmarks')}/${id}`);
+  return { document: { isDemo: false, reviewedAt: null, ...d, id }, bookmarked: !!bm };
+});
+route('PUT', '/library/:id/bookmark', 'self:write', async (c) => {
+  const d = await c.ctx.store.get(`library/${c.params[0]}`).catch(() => null);
+  if (!d || d.status !== 'approved') throw notFound();
+  await c.ctx.store.commit([{ type: 'set', path: `${sub(c.uid, 'bookmarks')}/${c.params[0]}`, data: { createdAt: c.now.toISOString() } }]);
+  return { bookmarked: true };
+});
+route('DELETE', '/library/:id/bookmark', 'self:write', async (c) => {
+  await c.ctx.store.commit([{ type: 'delete', path: `${sub(c.uid, 'bookmarks')}/${c.params[0]}` }]);
+  return { bookmarked: false };
+});
+async function audit(c: Call, action: string, targetType: string, targetId: string, metadata: Data = {}) {
+  const id = c.ctx.store.newId('audit');
+  return { type: 'set', path: `audit/${id}`, data: { actorId: c.uid, action, targetType, targetId, metadata, createdAt: c.now.toISOString() } } as Write;
+}
+route('GET', '/admin/library', 'knowledge:manage', async (c) => {
+  const status = c.q.get('status');
+  const rows = status ? await c.ctx.store.query('library', [['status', '==', status]]) : await c.ctx.store.query('library');
+  return { documents: rows.map(withId).filter(docFilter(c)).sort(byDesc((x: Data) => x.updatedAt as string)).slice(0, 200).map(summary) };
+});
+route('POST', '/admin/library', 'knowledge:manage', async (c) => {
+  const b = docBody.parse(c.body);
+  const id = c.ctx.store.newId('library');
+  const at = c.now.toISOString();
+  const doc = { ...nulls(b), status: 'draft', createdBy: c.uid, reviewedBy: null, reviewedAt: null, isDemo: false, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `library/${id}`, data: doc }, await audit(c, 'document.created', 'document', id)]);
+  c.setStatus(201);
+  return { document: { id, ...doc } };
+});
+const TRANSITIONS: Record<string, { from: string[]; to: string; action: string; fourEyes?: boolean }> = {
+  submit: { from: ['draft'], to: 'in_review', action: 'document.submitted' },
+  approve: { from: ['in_review'], to: 'approved', action: 'document.approved', fourEyes: true },
+  archive: { from: ['draft', 'in_review', 'approved'], to: 'archived', action: 'document.archived' },
+  return: { from: ['in_review'], to: 'draft', action: 'document.returned' },
+};
+route('POST', '/admin/library/:id/(submit|approve|archive|return)', 'knowledge:manage', async (c) => {
+  const [id, step] = c.params;
+  const t = TRANSITIONS[step];
+  const d = await c.ctx.store.get(`library/${id}`);
+  if (!d) throw notFound();
+  if (!t.from.includes(d.status as string)) throw new HttpError(409, 'invalid_transition', `Cannot ${step} a ${d.status} document`);
+  if (t.fourEyes && d.createdBy === c.uid) throw forbidden('reviewer_must_differ');
+  const meta: Data = {};
+  if (step === 'return') meta.note = z.object({ note: z.string().trim().min(3).max(500) }).parse(c.body).note;
+  const at = c.now.toISOString();
+  const patch = { status: t.to, updatedAt: at, ...(t.to === 'approved' ? { reviewedBy: c.uid, reviewedAt: at } : {}) };
+  await c.ctx.store.commit([{ type: 'update', path: `library/${id}`, data: patch }, await audit(c, t.action, 'document', id, meta)]);
+  return { document: { id, ...d, ...patch } };
+});
+
+/* ---------------- Officer directory (four-eyes verification) ---------------- */
+const publicOfficer = (o: Data & { id: string }) => ({
+  id: o.id, name: o.name, title: o.title, organization: o.organization, provinceCode: o.provinceCode, district: o.district ?? null, commune: o.commune ?? null,
+  expertise: o.expertise ?? [], phone: o.phone ?? null, email: o.email ?? null, officeAddress: o.officeAddress ?? null, verifiedAt: o.verifiedAt ?? null,
+});
+route('GET', '/officers', 'self:read', async (c) => {
+  const province = c.q.get('province');
+  const rows = await c.ctx.store.query('officers', [['status', '==', 'verified'], ...(province ? [['provinceCode', '==', province] as [string, '==', string]] : [])]);
+  return { officers: rows.map(withId).sort((a, b) => String(a.provinceCode).localeCompare(String(b.provinceCode)) || String(a.name).localeCompare(String(b.name))).map(publicOfficer) };
+});
+/** `accountPhone` (a phone number or a Google email) → the linked account; the officer must have signed in once. */
+async function resolveAccount(store: Store, account: string | null | undefined): Promise<string | null> {
+  if (!account) return null;
+  const v = account.trim();
+  let rows: Row[];
+  if (v.includes('@')) rows = await store.query('users', [['email', '==', v.toLowerCase()]]);
+  else {
+    const phone = normalizeCambodianPhone(v);
+    if (!phone) throw badRequest('invalid_phone');
+    rows = await store.query('users', [['phone', '==', phone]]);
+  }
+  if (!rows.length) throw badRequest('account_not_found', 'Ask the officer to sign in to the app once first');
+  return rows[0].id;
+}
+route('GET', '/admin/officers', 'directory:verify', async (c) => {
+  const status = c.q.get('status');
+  const rows = status ? await c.ctx.store.query('officers', [['status', '==', status]]) : await c.ctx.store.query('officers');
+  return { officers: rows.map(withId).sort(byDesc((x: Data) => x.updatedAt as string)).slice(0, 300) };
+});
+route('POST', '/admin/officers', 'directory:verify', async (c) => {
+  const { accountPhone, ...b } = officerBody.parse(c.body);
+  const userId = await resolveAccount(c.ctx.store, accountPhone);
+  const id = c.ctx.store.newId('officers');
+  const at = c.now.toISOString();
+  const o = { ...nulls(b), userId, status: 'pending', createdBy: c.uid, verifiedBy: null, verifiedAt: null, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `officers/${id}`, data: o }, await audit(c, 'officer.created', 'officer', id)]);
+  c.setStatus(201);
+  return { officer: { id, ...o } };
+});
+route('POST', '/admin/officers/:id/verify', 'directory:verify', async (c) => {
+  const id = c.params[0];
+  const o = await c.ctx.store.get(`officers/${id}`);
+  if (!o) throw notFound();
+  if (o.status !== 'pending') throw new HttpError(409, 'invalid_transition');
+  if (o.createdBy === c.uid) throw forbidden('verifier_must_differ');
+  const at = c.now.toISOString();
+  const patch = { status: 'verified', verifiedBy: c.uid, verifiedAt: at, updatedAt: at };
+  const writes: Write[] = [{ type: 'update', path: `officers/${id}`, data: patch }, await audit(c, 'officer.verified', 'officer', id)];
+  // The linked account answers cases for this province (read by the Firestore rules).
+  if (o.userId) {
+    const u = await c.ctx.store.get(`users/${o.userId}`);
+    if (u) writes.push({ type: 'update', path: `users/${o.userId}`, data: { officerProvinces: [...new Set([...((u.officerProvinces as string[]) ?? []), o.provinceCode as string])], updatedAt: at } });
+  }
+  await c.ctx.store.commit(writes);
+  return { officer: { id, ...o, ...patch } };
+});
+route('POST', '/admin/officers/:id/reject', 'directory:verify', async (c) => {
+  const id = c.params[0];
+  const { reason } = z.object({ reason: z.string().trim().min(3).max(300) }).parse(c.body);
+  const o = await c.ctx.store.get(`officers/${id}`);
+  if (!o) throw notFound();
+  const patch = { status: 'rejected', updatedAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'update', path: `officers/${id}`, data: patch }, await audit(c, 'officer.rejected', 'officer', id, { reason })]);
+  return { officer: { id, ...o, ...patch } };
+});
+
+/* ---------------- Cases (farmer ↔ officers of the farm's province) ---------------- */
+const presentCase = (r: Data & { id: string }) => {
+  const { farmerName: _n, farmerPhone: _p, ...rest } = r;
+  return rest;
+};
+async function caseAccess(c: Call, id: string) {
+  const k = await c.ctx.store.get(`cases/${id}`).catch(() => null);
+  if (!k) throw notFound();
+  if (k.farmerId === c.uid) return { k, as: 'farmer' as const };
+  if (can(c.role, 'cases:respond')) {
+    if (can(c.role, 'users:manage')) return { k, as: 'officer' as const };
+    const u = await c.ctx.store.get(`users/${c.uid}`);
+    if (((u?.officerProvinces as string[]) ?? []).includes(k.provinceCode as string)) return { k, as: 'officer' as const };
+  }
+  throw notFound();
+}
+route('POST', '/cases', 'self:write', async (c) => {
+  const b = caseBody.parse(c.body);
+  const store = c.ctx.store;
+  const mine = await store.query('cases', [['farmerId', '==', c.uid]]);
+  if (mine.filter((r) => r.data.status === 'open').length >= MAX_OPEN_CASES) throw new HttpError(429, 'too_many_open_cases');
+  const province = b.provinceCode ?? ((await store.get(`profiles/${c.uid}`))?.provinceCode as string | undefined);
+  if (!province) throw badRequest('location_required');
+  if (b.officerId) {
+    const o = await store.get(`officers/${b.officerId}`).catch(() => null);
+    if (!o || o.status !== 'verified') throw badRequest('invalid_reference');
+  }
+  const u = (await store.get(`users/${c.uid}`))!;
+  const id = store.newId('cases');
+  const at = c.now.toISOString();
+  const k = {
+    farmerId: c.uid, provinceCode: province, type: b.type, title: b.title, description: b.description, officerId: b.officerId ?? null,
+    urgent: ['outbreak', 'poisoning', 'mass_deaths'].includes(b.type), status: 'open', createdAt: at, updatedAt: at,
+    // Officers see the farmer's name and phone so they can call.
+    farmerName: u.displayName ?? null, farmerPhone: u.phone ?? null,
+  };
+  await store.commit([{ type: 'set', path: `cases/${id}`, data: k }]);
+  // Tell every linked officer in the province.
+  const covering = await store.query('officers', [['status', '==', 'verified'], ['provinceCode', '==', province]]);
+  for (const o of covering) if (o.data.userId) await notify(c, o.data.userId as string, 'cases', 'case_new', 'notif.caseNew', { title: k.title }, `/officer/cases/${id}`).catch(() => undefined);
+  c.setStatus(201);
+  return { case: presentCase({ id, ...k }) };
+});
+route('GET', '/cases', 'self:read', async (c) => ({
+  cases: (await c.ctx.store.query('cases', [['farmerId', '==', c.uid]])).map(withId).sort(byDesc((x: Data) => x.updatedAt as string)).map(presentCase),
+}));
+route('GET', '/cases/:id', 'self:read', async (c) => {
+  const id = c.params[0];
+  const { k, as } = await caseAccess(c, id);
+  const messages = (await c.ctx.store.query(`cases/${id}/messages`)).map(withId).sort(byAsc((x: Data) => x.createdAt as string))
+    .map((m) => ({ id: m.id, authorRole: m.authorRole, body: m.body, createdAt: m.createdAt }));
+  return { case: presentCase({ id, ...k }), messages, viewerRole: as, ...(as === 'officer' ? { farmer: { name: k.farmerName ?? null, phone: k.farmerPhone ?? null } } : {}) };
+});
+route('POST', '/cases/:id/messages', 'self:write', async (c) => {
+  const id = c.params[0];
+  const { body } = z.object({ body: z.string().trim().min(1).max(4000) }).parse(c.body);
+  const { k, as } = await caseAccess(c, id);
+  if (k.status === 'closed') throw new HttpError(409, 'case_closed');
+  const mid = c.ctx.store.newId(`cases/${id}/messages`);
+  const at = c.now.toISOString();
+  const m = { authorId: c.uid, authorRole: as, body, createdAt: at };
+  await c.ctx.store.commit([
+    { type: 'set', path: `cases/${id}/messages/${mid}`, data: m },
+    { type: 'update', path: `cases/${id}`, data: { updatedAt: at, ...(as === 'officer' && k.status === 'open' ? { status: 'in_progress' } : {}) } },
+  ]);
+  if (as === 'officer') await notify(c, k.farmerId as string, 'cases', 'case_reply', 'notif.caseReply', { title: k.title as string }, `/cases/${id}`).catch(() => undefined);
+  c.setStatus(201);
+  return { message: { id: mid, authorRole: as, body, createdAt: at } };
+});
+route('PATCH', '/cases/:id/status', 'self:write', async (c) => {
+  const id = c.params[0];
+  const { status } = z.object({ status: z.enum(CASE_STATUS) }).parse(c.body);
+  const { k, as } = await caseAccess(c, id);
+  // Farmers may only close their own case; officers set any status.
+  if (as === 'farmer' && status !== 'closed') throw forbidden();
+  const at = c.now.toISOString();
+  await c.ctx.store.commit([{ type: 'update', path: `cases/${id}`, data: { status, updatedAt: at } }]);
+  if (as === 'officer') await notify(c, k.farmerId as string, 'cases', 'case_status', 'notif.caseStatus', { title: k.title as string, status }, `/cases/${id}`).catch(() => undefined);
+  return { case: presentCase({ id, ...k, status, updatedAt: at }) };
+});
+route('GET', '/officer/cases', 'cases:respond', async (c) => {
+  const status = c.q.get('status');
+  let rows: Row[];
+  if (can(c.role, 'users:manage')) rows = await c.ctx.store.query('cases');
+  else {
+    const provinces = ((await c.ctx.store.get(`users/${c.uid}`))?.officerProvinces as string[]) ?? [];
+    if (!provinces.length) return { cases: [], provinces: [] };
+    rows = await c.ctx.store.query('cases', [['provinceCode', 'in', provinces.slice(0, 30)]]);
+  }
+  return {
+    cases: rows.map(withId).filter((r) => !status || r.status === status)
+      .sort((a, b) => Number(b.urgent) - Number(a.urgent) || byDesc((x: Data) => x.updatedAt as string)(a, b)).slice(0, 200).map(presentCase),
+  };
+});
+
+/* ---------------- Market: prices (staff, always with source and date) and listings ---------------- */
+route('GET', '/market/prices', 'self:read', async (c) => {
+  const province = c.q.get('province');
+  const rows = (await c.ctx.store.query('prices')).map(withId).filter((p) => !province || p.provinceCode === province || p.provinceCode == null);
+  // Latest record per product + market.
+  const latest = new Map<string, Data & { id: string }>();
+  for (const p of rows.sort((a, b) => byDesc((x: Data) => x.observedOn as string)(a, b) || byDesc((x: Data) => x.createdAt as string)(a, b))) {
+    const key = `${p.product}|${p.market}`;
+    if (!latest.has(key)) latest.set(key, p);
+  }
+  return {
+    prices: [...latest.values()].sort((a, b) => String(a.product).localeCompare(String(b.product)) || String(a.market).localeCompare(String(b.market)))
+      .map(({ priceMinor, createdBy: _c, ...p }) => ({ isDemo: false, productEn: null, provinceCode: null, sourceUrl: null, ...p, price: fromMinor(priceMinor as number, p.currency as string) })),
+  };
+});
+route('POST', '/admin/market/prices', 'knowledge:manage', async (c) => {
+  const { price, ...b } = priceBody.parse(c.body);
+  const id = c.ctx.store.newId('prices');
+  const row = { ...nulls(b), priceMinor: toMinor(price, b.currency), createdBy: c.uid, isDemo: false, createdAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'set', path: `prices/${id}`, data: row }, await audit(c, 'price.recorded', 'market_price', id, { product: b.product, source: b.source })]);
+  c.setStatus(201);
+  return { price: { id, ...row, price } };
+});
+const presentListing = (l: Data & { id: string }, uid?: string) => {
+  const { priceMinor, sellerPhone, ...rest } = l;
+  return { ...rest, price: priceMinor == null ? null : fromMinor(priceMinor as number, l.currency as string), sellerPhone: l.showPhone ? sellerPhone ?? null : null, ...(uid ? { mine: l.sellerId === uid } : {}) };
+};
+route('GET', '/market/listings', 'self:read', async (c) => {
+  const province = c.q.get('province'), q = c.q.get('q')?.trim().toLowerCase();
+  const nowIso = c.now.toISOString();
+  const rows = (await c.ctx.store.query('listings', [['status', '==', 'active']])).map(withId)
+    .filter((l) => (l.expiresAt as string) > nowIso && (!province || l.provinceCode === province) && (!q || String(l.title).toLowerCase().includes(q)));
+  return { listings: rows.sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 100).map((l) => presentListing(l, c.uid)) };
+});
+route('GET', '/market/listings/mine', 'self:read', async (c) => ({
+  listings: (await c.ctx.store.query('listings', [['sellerId', '==', c.uid]])).map(withId).sort(byDesc((x: Data) => x.createdAt as string)).map((l) => presentListing(l)),
+}));
+route('POST', '/market/listings', 'self:write', async (c) => {
+  const { price, ...b } = listingBody.parse(c.body);
+  const store = c.ctx.store;
+  const dayAgo = new Date(c.now.getTime() - 86_400_000).toISOString();
+  const mine = await store.query('listings', [['sellerId', '==', c.uid]]);
+  if (mine.filter((r) => (r.data.createdAt as string) >= dayAgo).length >= LISTINGS_PER_DAY) throw new HttpError(429, 'listing_daily_limit');
+  const province = b.provinceCode ?? ((await store.get(`profiles/${c.uid}`))?.provinceCode as string | undefined);
+  if (!province) throw badRequest('location_required');
+  const u = (await store.get(`users/${c.uid}`))!;
+  const id = store.newId('listings');
+  const at = c.now.toISOString();
+  const l = {
+    ...nulls(b), description: b.description ?? null, district: b.district ?? null, provinceCode: province, sellerId: c.uid,
+    sellerName: u.displayName ?? null, sellerPhone: b.showPhone ? u.phone ?? null : null,
+    priceMinor: price != null ? toMinor(price, b.currency) : null, status: 'pending', moderationNote: null, reportCount: 0,
+    expiresAt: new Date(c.now.getTime() + LISTING_DAYS * 86_400_000).toISOString(), createdAt: at, updatedAt: at,
+  };
+  await store.commit([{ type: 'set', path: `listings/${id}`, data: l }]);
+  c.setStatus(201);
+  return { listing: presentListing({ id, ...l }) };
+});
+route('PATCH', '/market/listings/:id', 'self:write', async (c) => {
+  const id = c.params[0];
+  const { status } = z.object({ status: z.enum(['sold', 'removed']) }).parse(c.body);
+  const l = await c.ctx.store.get(`listings/${id}`).catch(() => null);
+  if (!l || l.sellerId !== c.uid) throw notFound();
+  const patch = { status, updatedAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'update', path: `listings/${id}`, data: patch }]);
+  return { listing: presentListing({ id, ...l, ...patch }) };
+});
+route('POST', '/market/listings/:id/report', 'self:write', async (c) => {
+  const id = c.params[0];
+  const b = z.object({ reason: z.enum(['fraud', 'wrong_price', 'prohibited', 'duplicate', 'other']), details: z.string().trim().max(1000).nullish() }).parse(c.body);
+  const l = await c.ctx.store.get(`listings/${id}`).catch(() => null);
+  if (!l || l.status !== 'active') throw notFound();
+  if (l.sellerId === c.uid) throw forbidden('cannot_report_own');
+  if (await c.ctx.store.get(`listings/${id}/reports/${c.uid}`)) throw new HttpError(409, 'already_reported');
+  const count = ((l.reportCount as number) ?? 0) + 1;
+  // Several independent reports pull the listing out of view until a moderator looks at it.
+  await c.ctx.store.commit([
+    { type: 'set', path: `listings/${id}/reports/${c.uid}`, data: { reason: b.reason, details: b.details ?? null, resolved: false, createdAt: c.now.toISOString() } },
+    { type: 'update', path: `listings/${id}`, data: { reportCount: count, ...(count >= REPORTS_TO_HIDE ? { status: 'pending' } : {}) } },
+  ]);
+  c.setStatus(201);
+  return { ok: true, hidden: count >= REPORTS_TO_HIDE };
+});
+route('GET', '/admin/market/listings', 'content:moderate', async (c) => {
+  const status = c.q.get('status') || 'pending';
+  const rows = (await c.ctx.store.query('listings', [['status', '==', status]])).map(withId)
+    .sort((a, b) => Number(b.reportCount ?? 0) - Number(a.reportCount ?? 0) || byDesc((x: Data) => x.createdAt as string)(a, b)).slice(0, 200);
+  return {
+    listings: await Promise.all(rows.map(async (l) => ({
+      ...presentListing(l),
+      reports: (await c.ctx.store.query(`listings/${l.id}/reports`)).filter((r) => !r.data.resolved).map((r) => ({ reason: r.data.reason, details: r.data.details ?? null })),
+    }))),
+  };
+});
+route('POST', '/admin/market/listings/:id/moderate', 'content:moderate', async (c) => {
+  const id = c.params[0];
+  const { decision, note } = z.object({ decision: z.enum(['approve', 'reject']), note: z.string().trim().max(500).nullish() }).parse(c.body);
+  if (decision === 'reject' && !note) throw badRequest('note_required', 'Explain the rejection to the seller');
+  const l = await c.ctx.store.get(`listings/${id}`);
+  if (!l) throw notFound();
+  const patch = { status: decision === 'approve' ? 'active' : 'rejected', moderatedBy: c.uid, moderationNote: note ?? null, updatedAt: c.now.toISOString() };
+  const reports = await c.ctx.store.query(`listings/${id}/reports`);
+  await c.ctx.store.commit([
+    { type: 'update', path: `listings/${id}`, data: patch },
+    ...reports.map((r): Write => ({ type: 'update', path: `listings/${id}/reports/${r.id}`, data: { resolved: true } })),
+    await audit(c, `listing.${decision === 'approve' ? 'approved' : 'rejected'}`, 'listing', id, { note: note ?? null }),
+  ]);
+  await notify(c, l.sellerId as string, 'market', 'listing_moderated', decision === 'approve' ? 'notif.listingApproved' : 'notif.listingRejected', { title: l.title as string, note: note ?? '' }, '/market?tab=mine').catch(() => undefined);
+  return { listing: presentListing({ id, ...l, ...patch }) };
+});
+
+/* ---------------- User administration ---------------- */
+route('GET', '/admin/users', 'users:read', async (c) => {
+  const q = c.q.get('q')?.trim().toLowerCase(), limit = Math.min(100, Number(c.q.get('limit') ?? 25) || 25);
+  const digits = q?.replace(/\D/g, '') ?? '';
+  const rows = (await c.ctx.store.query('users')).map(withId).filter((u) => !q
+    || String(u.displayName ?? '').toLowerCase().includes(q) || String(u.email ?? '').includes(q) || (digits.length >= 3 && String(u.phone ?? '').includes(digits)));
+  return {
+    total: rows.length,
+    users: rows.sort(byDesc((x: Data) => x.createdAt as string)).slice(0, limit).map((u) => ({
+      id: u.id, displayName: u.displayName ?? null, role: u.role, status: u.status, isDemo: false, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt ?? null,
+      provinceCode: u.provinceCode ?? null, phone: u.phone ? maskPhone(u.phone as string) : null, email: u.email ? maskEmail(u.email as string) : null,
+    })),
+  };
+});
+route('PATCH', '/admin/users/:id/role', 'users:manage', async (c) => {
+  const id = c.params[0];
+  const { role } = z.object({ role: z.enum(['farmer', 'officer', 'moderator', 'admin', 'super_admin']) }).parse(c.body);
+  const target = await c.ctx.store.get(`users/${id}`);
+  if (!target) throw notFound();
+  if (!canChangeRole({ id: c.uid, role: c.role }, { id, role: target.role as Role }, role)) throw forbidden('role_change_not_allowed');
+  await c.ctx.store.commit([
+    { type: 'update', path: `users/${id}`, data: { role, updatedAt: c.now.toISOString() } },
+    await audit(c, 'user.role_changed', 'user', id, { from: target.role, to: role }),
+  ]);
+  return { id, role };
+});

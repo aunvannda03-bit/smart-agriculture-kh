@@ -1,0 +1,280 @@
+// Firebase-mode scenarios, run twice: against an in-memory store (cloud.test.ts, every test run) and against
+// the Firestore emulator with the real security rules (src/__rules__/rules.test.ts, in CI). The second run
+// proves the rules allow everything the app legitimately does.
+import { expect } from 'vitest';
+import { describe, it } from 'vitest';
+import { handle, type CloudUser, type Ctx } from '../lib/cloud/backend';
+import type { Data, Store } from '../lib/cloud/store';
+
+export const OWNER = 'aunvannda06@gmail.com';
+export interface Env {
+  /** Store seen by `user` (in the emulator: a client signed in as that user, under the security rules). */
+  storeFor(user: CloudUser | null): Store;
+  /** Privileged access for test setup and checks (rules bypassed). */
+  read(path: string): Promise<Data | null>;
+  update(path: string, data: Data): Promise<void>;
+  paths?(): Promise<string[]>;
+  now(): Date;
+  advance(ms: number): void;
+}
+
+export const person = (uid: string, email = `${uid}@gmail.com`): CloudUser => ({ uid, email, emailVerified: true, phone: null, displayName: `Name ${uid}` });
+
+export function scenarios(env: Env) {
+  function as(user: CloudUser | null, fetchImpl?: typeof fetch) {
+    const ctx: Ctx = { store: env.storeFor(user), user, ownerEmail: OWNER, now: () => env.now(), fetch: fetchImpl };
+    const call = async (method: string, path: string, body?: unknown) => {
+      const r = await handle(ctx, method, path, body);
+      if (r.status === 500) throw new Error(`${method} ${path} → ${r.status} ${JSON.stringify(r.body)}`);
+      return { status: r.status, body: r.body as any, headers: r.headers }; // eslint-disable-line @typescript-eslint/no-explicit-any
+    };
+    return {
+      call,
+      get: (p: string) => call('GET', p), post: (p: string, b?: unknown) => call('POST', p, b ?? {}),
+      patch: (p: string, b: unknown) => call('PATCH', p, b), put: (p: string, b?: unknown) => call('PUT', p, b ?? {}), del: (p: string, b?: unknown) => call('DELETE', p, b ?? {}),
+    };
+  }
+  async function farmer(uid: string, province = 'KCH') {
+    const c = as(person(uid));
+    expect((await c.post('/auth/firebase')).body).toMatchObject({ isNewUser: true, needsOnboarding: true });
+    const r = await c.post('/me/onboarding', { displayName: `Farmer ${uid}`, lang: 'km', provinceCode: province, acceptTerms: true, aiPersonalization: false });
+    expect(r.status).toBe(200);
+    return c;
+  }
+  const setRole = (uid: string, role: string) => env.update(`users/${uid}`, { role });
+
+  describe('Firebase mode: accounts', () => {
+    it('creates the account on first Google sign-in and onboards it', async () => {
+      const c = await farmer('f1');
+      const me = (await c.get('/me')).body;
+      expect(me.user).toMatchObject({ id: 'f1', email: 'f1@gmail.com', displayName: 'Farmer f1', role: 'farmer' });
+      expect(me.profile.provinceCode).toBe('KCH');
+      expect(me.consents.terms_privacy.granted).toBe(true);
+      expect(me.permissions).toEqual(['self:read', 'self:write']);
+      expect((await c.post('/auth/firebase')).body).toMatchObject({ isNewUser: false, needsOnboarding: false });
+    });
+
+    it('makes only the owner’s verified Google address super admin', async () => {
+      await as(person('o1', OWNER)).post('/auth/firebase');
+      expect((await env.read('users/o1'))!.role).toBe('super_admin');
+      await as({ ...person('o2', OWNER), emailVerified: false }).post('/auth/firebase');
+      expect((await env.read('users/o2'))!.role).toBe('farmer');
+    });
+
+    it('requires sign-in and refuses suspended accounts', async () => {
+      expect((await as(null).get('/me')).status).toBe(401);
+      await farmer('f1');
+      await env.update('users/f1', { status: 'suspended' });
+      expect((await as(person('f1')).get('/me')).body.error).toBe('account_suspended');
+      expect((await as(person('f1')).post('/auth/firebase')).status).toBe(403);
+    });
+
+    it('keeps location only with consent and erases it when consent is withdrawn', async () => {
+      const c = await farmer('f1');
+      const withGps = { provinceCode: 'KCH', latitude: 12.2, longitude: 104.6 };
+      expect((await c.put('/me/profile', withGps)).body.error).toBe('location_consent_required');
+      await c.post('/me/consents', { type: 'location', granted: true });
+      expect((await c.put('/me/profile', withGps)).body.profile.latitude).toBe(12.2);
+      await c.post('/me/consents', { type: 'location', granted: false });
+      expect((await c.get('/me')).body.profile.latitude).toBeNull();
+      expect((await c.post('/me/consents', { type: 'terms_privacy', granted: false })).body.error).toBe('terms_required');
+    });
+
+    it('exports and then deletes everything the farmer owns', async () => {
+      const c = await farmer('f1');
+      await c.post('/me/tasks', { title: 'Water the rice' });
+      const exp = await c.get('/me/export');
+      expect(exp.body.tasks).toHaveLength(1);
+      expect(exp.headers?.['Content-Disposition']).toContain('smart-agriculture-data-');
+      expect((await c.del('/me', { confirm: 'someone@else.com' })).body.error).toBe('confirmation_mismatch');
+      expect((await c.del('/me', { confirm: 'F1@gmail.com' })).status).toBe(200);
+      if (env.paths) expect((await env.paths()).filter((k) => k.includes('f1'))).toEqual([]);
+      else expect(await env.read('users/f1')).toBeNull();
+    });
+  });
+
+  describe('Firebase mode: farm records', () => {
+    it('repeats a completed weekly task once, and only the newest copy repeats', async () => {
+      const c = await farmer('f1');
+      const t = (await c.post('/me/tasks', { title: 'Spray', dueDate: '2026-12-08', recurrence: 'weekly' })).body.task;
+      expect((await c.post('/me/tasks', { title: 'x', recurrence: 'daily' })).body.error).toBe('validation_error');
+      const r = (await c.patch(`/me/tasks/${t.id}`, { done: true })).body;
+      expect(r.next).toMatchObject({ dueDate: '2026-12-15', recurrence: 'weekly', done: false });
+      expect(r.task.recurrence).toBe('none');
+      expect((await c.get('/me/tasks?from=2026-12-10')).body.tasks.map((x: { dueDate: string }) => x.dueDate)).toEqual(['2026-12-15']);
+    });
+
+    it('keeps tasks private to their owner', async () => {
+      const a = await farmer('f1');
+      const b = await farmer('f2');
+      const t = (await a.post('/me/tasks', { title: 'Mine' })).body.task;
+      expect((await b.patch(`/me/tasks/${t.id}`, { done: true })).status).toBe(404);
+      expect((await b.get('/me/tasks')).body.tasks).toEqual([]);
+    });
+
+    it('updates the head count with births, deaths and sales, and reverses it on delete', async () => {
+      const c = await farmer('f1');
+      const g = (await c.post('/me/animal-groups', { species: 'chicken', name: 'Hens', headCount: 10 })).body.group;
+      expect((await c.post(`/me/animal-groups/${g.id}/events`, { type: 'birth', eventDate: '2026-12-01', count: 5 })).body.group.headCount).toBe(15);
+      const death = (await c.post(`/me/animal-groups/${g.id}/events`, { type: 'mortality', eventDate: '2026-12-02', count: 3 })).body;
+      expect(death.group.headCount).toBe(12);
+      expect((await c.post(`/me/animal-groups/${g.id}/events`, { type: 'sale', eventDate: '2026-12-03', count: 50 })).body.error).toBe('count_exceeds_group');
+      expect((await c.post(`/me/animal-groups/${g.id}/events`, { type: 'sale', eventDate: '2026-12-03' })).body.error).toBe('count_required');
+      await c.del(`/me/animal-events/${death.event.id}`);
+      expect((await c.get('/me/animal-groups')).body.groups[0].headCount).toBe(15);
+    });
+
+    it('totals money per currency without converting, and exports safe CSV', async () => {
+      const c = await farmer('f1');
+      const cycle = (await c.post('/me/crop-cycles', { crop: 'rice' })).body.cycle;
+      await c.post('/me/transactions', { kind: 'expense', category: 'seed', amount: 120000, currency: 'KHR', occurredOn: '2026-11-01', cropCycleId: cycle.id });
+      await c.post('/me/transactions', { kind: 'income', category: 'harvest_sale', amount: 900000, currency: 'KHR', occurredOn: '2026-12-01', cropCycleId: cycle.id });
+      await c.post('/me/transactions', { kind: 'income', category: 'harvest_sale', amount: 12.35, currency: 'USD', occurredOn: '2026-12-02', note: '=SUM(A1)' });
+      expect((await c.post('/me/transactions', { kind: 'income', category: 'seed', amount: 1, currency: 'KHR', occurredOn: '2026-12-02' })).body.error).toBe('validation_error');
+      expect((await c.post('/me/transactions', { kind: 'expense', category: 'seed', amount: 1, currency: 'KHR', occurredOn: '2026-12-02', cropCycleId: 'nope' })).body.error).toBe('invalid_reference');
+      const s = (await c.get('/me/finance/summary')).body;
+      expect(s.totals).toEqual({ KHR: { income: 900000, expense: 120000, profit: 780000 }, USD: { income: 12.35, expense: 0, profit: 12.35 } });
+      expect(s.byCycle).toHaveLength(2);
+      expect((await c.get('/me/transactions?from=2026-12-01')).body.transactions.map((t: { amount: number }) => t.amount)).toEqual([12.35, 900000]);
+      const csv = (await c.get('/me/finance/export.csv')).body as string;
+      expect(csv.startsWith('﻿date,type')).toBe(true);
+      expect(csv).toContain("'=SUM(A1)");
+      expect(csv).toContain('rice');
+    });
+
+    it('estimates irrigation volume only from a known pump flow, and interprets soil tests', async () => {
+      const c = await farmer('f1');
+      const pump = (await c.post('/me/irrigation-equipment', { type: 'pump', name: 'Pump', flowM3PerHour: 12.5 })).body.equipment;
+      expect((await c.post('/me/irrigation-logs', { irrigatedOn: '2026-12-07', equipmentId: pump.id, hours: 2 })).body.log).toMatchObject({ volumeM3: 25, volumeEstimated: true });
+      expect((await c.post('/me/irrigation-logs', { irrigatedOn: '2026-12-07', hours: 2 })).body.log).toMatchObject({ volumeM3: null, volumeEstimated: false });
+      expect((await c.get('/me/irrigation-logs')).body.last30Days).toEqual({ volumeM3: 25, hours: 4, count: 2 });
+      const t = (await c.post('/me/soil-tests', { sampledOn: '2026-12-01', ph: 5.2, ecDsM: 1, ecMethod: '1:5' })).body.test;
+      expect(t.interpretation).toEqual({ phClass: 'strongly_acid', lowNutrientAvailability: true, ecClass: null, ecNotClassified: true });
+    });
+
+    it('gets weather for the province from Open-Meteo, with field advice', async () => {
+      const c = await farmer('f1', 'KCH');
+      let url = '';
+      const hours = Array.from({ length: 48 }, (_, i) => `2026-12-08T${String(i % 24).padStart(2, '0')}:00`);
+      const days = Array.from({ length: 14 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`);
+      const fake = (async (u: string) => {
+        url = u;
+        return new Response(JSON.stringify({
+          timezone: 'Asia/Phnom_Penh',
+          current: { time: '2026-12-08T10:00', temperature_2m: 31, wind_speed_10m: 20 },
+          hourly: { time: hours, temperature_2m: hours.map(() => 30), precipitation_probability: hours.map(() => 10), precipitation: hours.map(() => 0) },
+          daily: { time: days, temperature_2m_max: days.map(() => 33), temperature_2m_min: days.map(() => 24), precipitation_sum: days.map(() => 0), precipitation_probability_max: days.map(() => 5), weather_code: days.map(() => 1), wind_speed_10m_max: days.map(() => 10) },
+        }));
+      }) as unknown as typeof fetch;
+      const w = (await as(person('f1'), fake).get('/me/weather')).body;
+      expect(url).toContain('latitude=12.250');
+      expect(w.location).toEqual({ basis: 'province', provinceCode: 'KCH' });
+      expect(w.advice).toEqual(['wind_no_spray', 'dry_spell']);
+      const down = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
+      expect((await as(person('f1'), down).get('/me/weather')).body.error).toBe('weather_unavailable');
+      expect(c).toBeTruthy();
+    });
+  });
+
+  describe('Firebase mode: shared hub', () => {
+    it('publishes library documents only after a second person approves them', async () => {
+      await farmer('a1'); await farmer('a2'); const reader = await farmer('f1');
+      await setRole('a1', 'admin'); await setRole('a2', 'admin');
+      const a1 = as(person('a1')), a2 = as(person('a2'));
+      const body = { titleKm: 'ការដាំស្រូវ', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' };
+      expect((await reader.post('/admin/library', body)).status).toBe(403);
+      const d = (await a1.post('/admin/library', body)).body.document;
+      await a1.post(`/admin/library/${d.id}/submit`);
+      expect((await a1.post(`/admin/library/${d.id}/approve`)).body.error).toBe('reviewer_must_differ');
+      expect((await reader.get(`/library/${d.id}`)).status).toBe(404);
+      expect((await a2.post(`/admin/library/${d.id}/approve`)).body.document.status).toBe('approved');
+      expect((await reader.get('/library')).body.documents.map((x: { id: string }) => x.id)).toEqual([d.id]);
+      await reader.put(`/library/${d.id}/bookmark`);
+      expect((await reader.get('/library/bookmarks')).body.documents).toHaveLength(1);
+      expect((await reader.get('/library?q=nothing')).body.documents).toHaveLength(0);
+    });
+
+    it('routes a farmer case to the verified officer of the province, and back', async () => {
+      await farmer('a1'); await farmer('a2'); await farmer('off', 'PP');
+      await setRole('a1', 'admin'); await setRole('a2', 'admin'); await setRole('off', 'officer');
+      const f = await farmer('f1', 'KCH');
+      const entry = { name: 'Dara', title: 'Extension officer', organization: 'PDAFF Kampong Chhnang', provinceCode: 'KCH', verificationSource: 'PDAFF staff list 2026', accountPhone: 'off@gmail.com' };
+      const o = (await as(person('a1')).post('/admin/officers', entry)).body.officer;
+      expect(o.userId).toBe('off');
+      expect((await f.get('/officers')).body.officers).toEqual([]);
+      expect((await as(person('a1')).post(`/admin/officers/${o.id}/verify`)).body.error).toBe('verifier_must_differ');
+      await as(person('a2')).post(`/admin/officers/${o.id}/verify`);
+      expect((await env.read('users/off'))!.officerProvinces).toEqual(['KCH']);
+      expect((await f.get('/officers?province=KCH')).body.officers[0]).not.toHaveProperty('verificationSource');
+
+      const k = (await f.post('/cases', { type: 'mass_deaths', title: 'Chickens dying', description: 'Ten hens died overnight in the coop.' })).body.case;
+      expect(k).toMatchObject({ provinceCode: 'KCH', urgent: true, status: 'open' });
+      expect(k).not.toHaveProperty('farmerPhone');
+      const officer = as(person('off'));
+      expect((await officer.get('/me/notifications')).body.unread).toBe(1);
+      expect((await officer.get('/officer/cases')).body.cases.map((x: { id: string }) => x.id)).toEqual([k.id]);
+      expect((await officer.get(`/cases/${k.id}`)).body).toMatchObject({ viewerRole: 'officer', farmer: { name: 'Farmer f1' } });
+      await officer.post(`/cases/${k.id}/messages`, { body: 'I will visit tomorrow.' });
+      expect((await f.get(`/cases/${k.id}`)).body.case.status).toBe('in_progress');
+      expect((await f.get('/me/notifications')).body.notifications[0].titleKey).toBe('notif.caseReply');
+      const stranger = await farmer('f2');
+      expect((await stranger.get(`/cases/${k.id}`)).status).toBe(404);
+      expect((await f.patch(`/cases/${k.id}/status`, { status: 'resolved' })).status).toBe(403);
+      expect((await f.patch(`/cases/${k.id}/status`, { status: 'closed' })).body.case.status).toBe('closed');
+      expect((await f.post(`/cases/${k.id}/messages`, { body: 'hello' })).body.error).toBe('case_closed');
+    });
+
+    it('moderates listings, hides them after three reports, and keeps the seller’s phone private unless shown', async () => {
+      await farmer('m1'); await setRole('m1', 'moderator');
+      const seller = await farmer('s1');
+      const l = (await seller.post('/market/listings', { title: 'Jasmine rice', quantity: 500, unit: 'kg', price: 1.2, currency: 'USD' })).body.listing;
+      expect(l).toMatchObject({ status: 'pending', provinceCode: 'KCH', price: 1.2 });
+      const buyers = [await farmer('b1'), await farmer('b2'), await farmer('b3')];
+      expect((await buyers[0].get('/market/listings')).body.listings).toEqual([]);
+      const mod = as(person('m1'));
+      expect((await mod.post(`/admin/market/listings/${l.id}/moderate`, { decision: 'reject' })).body.error).toBe('note_required');
+      await mod.post(`/admin/market/listings/${l.id}/moderate`, { decision: 'approve' });
+      const seen = (await buyers[0].get('/market/listings')).body.listings[0];
+      expect(seen).toMatchObject({ title: 'Jasmine rice', sellerName: 'Farmer s1', sellerPhone: null, mine: false });
+      expect((await seller.post(`/market/listings/${l.id}/report`, { reason: 'fraud' })).body.error).toBe('cannot_report_own');
+      for (const b of buyers) await b.post(`/market/listings/${l.id}/report`, { reason: 'fraud' });
+      expect((await buyers[0].post(`/market/listings/${l.id}/report`, { reason: 'fraud' })).status).toBe(404);
+      expect((await buyers[0].get('/market/listings')).body.listings).toEqual([]);
+      expect((await mod.get('/admin/market/listings')).body.listings[0].reports).toHaveLength(3);
+      expect((await seller.get('/me/notifications')).body.notifications[0].titleKey).toBe('notif.listingApproved');
+    });
+
+    it('limits listings per day', async () => {
+      const s = await farmer('s1');
+      for (let i = 0; i < 5; i++) expect((await s.post('/market/listings', { title: `Lot ${i}`, quantity: 1, unit: 'kg' })).status).toBe(201);
+      expect((await s.post('/market/listings', { title: 'Lot 6', quantity: 1, unit: 'kg' })).body.error).toBe('listing_daily_limit');
+      env.advance(25 * 3600_000);
+      expect((await s.post('/market/listings', { title: 'Lot 7', quantity: 1, unit: 'kg' })).status).toBe(201);
+    });
+
+    it('shows the latest price per product and market, always with its source', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const p = { product: 'paddy', productKm: 'ស្រូវ', market: 'Battambang', unit: 'kg', currency: 'KHR', source: 'MAFF AMIS', sourceKind: 'official' };
+      await a.post('/admin/market/prices', { ...p, price: 1100, observedOn: '2026-12-01' });
+      await a.post('/admin/market/prices', { ...p, price: 1150, observedOn: '2026-12-07' });
+      const prices = (await a.get('/market/prices')).body.prices;
+      expect(prices).toHaveLength(1);
+      expect(prices[0]).toMatchObject({ price: 1150, source: 'MAFF AMIS', observedOn: '2026-12-07' });
+    });
+
+    it('lets admins change roles only below their own, never their own', async () => {
+      await farmer('a1'); await farmer('a2'); await farmer('f1');
+      await setRole('a1', 'admin'); await setRole('a2', 'admin');
+      const a = as(person('a1'));
+      expect((await a.patch('/admin/users/f1/role', { role: 'officer' })).body).toEqual({ id: 'f1', role: 'officer' });
+      expect((await a.patch('/admin/users/f1/role', { role: 'admin' })).status).toBe(403);
+      expect((await a.patch('/admin/users/a2/role', { role: 'farmer' })).status).toBe(403);
+      expect((await a.patch('/admin/users/a1/role', { role: 'super_admin' })).status).toBe(403);
+      const list = (await a.get('/admin/users')).body;
+      expect(list.total).toBe(3);
+      expect(list.users.find((u: { id: string }) => u.id === 'f1').email).toBe('f1***@gmail.com');
+      expect((await as(person('f1')).get('/admin/users')).status).toBe(403);
+    });
+  });
+}

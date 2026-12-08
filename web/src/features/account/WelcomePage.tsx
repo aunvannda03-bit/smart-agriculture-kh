@@ -8,15 +8,15 @@ import { BrandMark, LanguageSwitch } from '../../components/layout/AppShell';
 import { Button } from '../../components/ui/primitives';
 import { Notice } from '../../components/ui/states';
 import { useI18n } from '../../i18n/I18nProvider';
-import { api } from '../../lib/api';
+import { api, cloudMode } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { toKhmerDigits } from '../../lib/format';
-import { firebaseConfirmCode, firebaseEnabled, firebaseGoogleSignIn, firebaseSendCode } from '../../lib/firebase';
-import { normalizeCambodianPhone } from '../../lib/phone';
+import { firebaseEnabled, firebaseGoogleSignIn } from '../../lib/firebase';
 
 // Firebase (as in the Digital Care app) takes priority; Google Identity Services is the fallback.
 const googleConfigured = firebaseEnabled || gisConfigured;
-const FIREBASE_RESEND_SEC = 60;
+// In Firebase mode there is no server to text codes, so sign-in is with Google (as in Digital Care).
+const phoneAvailable = !cloudMode;
 
 const inputCls = 'h-14 w-full rounded-2xl border border-line bg-white px-4 text-lg tracking-wide placeholder:text-ink-faint focus:border-leaf-500 focus:outline-none';
 
@@ -37,9 +37,7 @@ export function WelcomePage() {
   const [resendIn, setResendIn] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [verificationId, setVerificationId] = useState<string | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
-  const recaptchaRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -64,17 +62,8 @@ export function WelcomePage() {
     e?.preventDefault();
     setBusy(true); setError(null);
     try {
-      if (firebaseEnabled) {
-        const num = normalizeCambodianPhone(phone);
-        if (!num) throw { code: 'invalid_phone' };
-        const started = await firebaseSendCode(num, recaptchaRef.current);
-        if ('idToken' in started) return await finishFirebase(started.idToken); // Android verified the number by itself
-        setE164(num); setVerificationId(started.verificationId); setDevCode(null);
-        setResendIn(FIREBASE_RESEND_SEC); setCode(''); setStep('code');
-      } else {
-        const r = await api.requestOtp(phone, lang);
-        setE164(r.phone); setDevCode(r.devCode ?? null); setResendIn(r.resendInSec); setCode(''); setStep('code');
-      }
+      const r = await api.requestOtp(phone, lang);
+      setE164(r.phone); setDevCode(r.devCode ?? null); setResendIn(r.resendInSec); setCode(''); setStep('code');
     } catch (err) {
       showError(err);
     } finally { setBusy(false); }
@@ -83,7 +72,7 @@ export function WelcomePage() {
   const onFirebaseGoogle = async () => {
     setBusy(true); setError(null);
     try {
-      await finishFirebase(await firebaseGoogleSignIn());
+      await finishFirebase(await firebaseGoogleSignIn({ keepSession: cloudMode }));
     } catch (err) {
       showError(err);
       setBusy(false);
@@ -107,10 +96,6 @@ export function WelcomePage() {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      if (firebaseEnabled && verificationId) {
-        await finishFirebase(await firebaseConfirmCode(verificationId, code));
-        return;
-      }
       const r = await api.verifyOtp(e164, code);
       await auth.completeSignIn();
       navigate(r.needsOnboarding ? '/onboarding' : '/', { replace: true });
@@ -151,8 +136,10 @@ export function WelcomePage() {
                 <p className="text-center text-xs text-ink-muted">{t('auth.googleHelp')}</p>
               </div>
               {error && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
-              <div className="flex items-center gap-3 text-sm text-ink-faint" aria-hidden><span className="h-px flex-1 bg-line" />{t('auth.or')}<span className="h-px flex-1 bg-line" /></div>
-              <Button variant="secondary" size="lg" block onClick={() => { setStep('phone'); setError(null); }}><Phone size={20} aria-hidden />{t('auth.usePhone')}</Button>
+              {phoneAvailable && <>
+                <div className="flex items-center gap-3 text-sm text-ink-faint" aria-hidden><span className="h-px flex-1 bg-line" />{t('auth.or')}<span className="h-px flex-1 bg-line" /></div>
+                <Button variant="secondary" size="lg" block onClick={() => { setStep('phone'); setError(null); }}><Phone size={20} aria-hidden />{t('auth.usePhone')}</Button>
+              </>}
               <p className="flex items-start gap-2 text-xs text-ink-muted"><Lock size={14} className="mt-0.5 shrink-0" aria-hidden />{t('auth.privacyNote')}</p>
             </div>
           )}
@@ -180,8 +167,6 @@ export function WelcomePage() {
               <Button type="submit" size="lg" block disabled={busy || phone.replace(/\D/g, '').length < 8}>{busy ? t('common.loading') : t('auth.sendCode')}</Button>
               <p className="flex items-start gap-2 text-xs text-ink-muted"><Lock size={14} className="mt-0.5 shrink-0" aria-hidden />{t('auth.privacyNote')}</p>
               {!googleConfigured && import.meta.env.DEV && <p className="text-xs text-ink-faint">{t('auth.googleNotConfigured')}</p>}
-              {/* Firebase's invisible reCAPTCHA (web only; the Android app uses Play Integrity instead). */}
-              <div ref={recaptchaRef} />
             </form>
           )}
           {step === 'code' && (

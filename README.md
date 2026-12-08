@@ -57,7 +57,7 @@ cd web && npm test      # 54 tests: formatting, i18n parity, journeys incl. sign
 |---|---|
 | Accounts, phone sign-in, sessions, roles, farmer profile, consents, tasks, photo uploads, data export, account deletion | **Working** (PostgreSQL) |
 | SMS delivery of codes | **Needs an SMS gateway** – dev mode shows the code on screen; production refuses dev mode |
-| Firebase sign-in (Google + phone) | **Working in code; needs your Firebase app `kh.smartagri.app` + `GOOGLE_SERVICES_JSON` secret** |
+| Firebase mode (no server: Google sign-in + Cloud Firestore) | **Working; needs Firestore created and `firebase/firestore.rules` published** (see docs/DEPLOYMENT.md) |
 | Google sign-in (without Firebase) | Working; needs a Google OAuth client ID |
 | Crop cycles, animal groups & health events, farm finance (CSV export), calculators | **Working** (Phase 3A) |
 | Weather | **Working with Open-Meteo** when `WEATHER_PROVIDER=open-meteo`; otherwise shows "not connected" (never invented). Demo mode shows labelled example figures |

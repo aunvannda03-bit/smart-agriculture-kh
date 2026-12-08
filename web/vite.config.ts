@@ -6,5 +6,9 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 export default defineConfig(({ mode }) => ({
   plugins: [react(), ...(mode === 'single' ? [viteSingleFile()] : [])],
   build: { outDir: mode === 'single' ? 'dist-single' : 'dist', assetsInlineLimit: mode === 'single' ? 100_000_000 : 4096 },
-  test: { environment: 'jsdom', setupFiles: ['./src/test-setup.ts'], globals: true },
+  test: {
+    environment: 'jsdom', setupFiles: ['./src/test-setup.ts'], globals: true,
+    // Rules tests need the Firestore emulator: `npm run test:rules` (CI).
+    exclude: ['**/node_modules/**', ...(process.env.FIRESTORE_EMULATOR_HOST ? [] : ['src/__rules__/**'])],
+  },
 }));

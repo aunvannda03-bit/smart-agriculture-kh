@@ -1,0 +1,193 @@
+rules_version = '2';
+
+// Firestore security rules for Smart Agriculture (Firebase project smart-agriculture-463bb).
+// The app has no server in Firebase mode, so these rules are the access control: they mirror the
+// server's roles (server/src/lib/rbac.ts) and its review steps.
+//   farmer     – own account, farm records, cases, listings
+//   officer    – + cases of the provinces in users/{uid}.officerProvinces (set when an admin verifies them)
+//   moderator  – + marketplace moderation
+//   admin      – + users, library, officer directory, prices, all cases
+//   super_admin– everything; only the owner's verified Google address can create one (as in Digital Care)
+// Library documents and officer entries need a second person to approve them ("four eyes").
+// Tested against the Firestore emulator: web/src/__rules__/rules.test.ts.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function userDoc() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function me() { return get(userDoc()).data; }
+    function active() { return signedIn() && exists(userDoc()) && me().status == 'active'; }
+    function hasRole(roles) { return active() && me().role in roles; }
+    function isAdmin() { return hasRole(['admin', 'super_admin']); }
+    function canModerate() { return hasRole(['moderator', 'admin', 'super_admin']); }
+    function canRespond() { return hasRole(['officer', 'admin', 'super_admin']); }
+    function isOwnerEmail() {
+      return request.auth.token.email == 'aunvannda06@gmail.com' && request.auth.token.email_verified == true;
+    }
+    function owns(userId) { return active() && uid() == userId; }
+    function rank(r) {
+      return r == 'farmer' ? 0 : r == 'officer' ? 1 : r == 'moderator' ? 2 : r == 'admin' ? 3 : 4;
+    }
+    function data() { return request.resource.data; }
+    function changedOnly(keys) { return data().diff(resource.data).affectedKeys().hasOnly(keys); }
+    function str(v, max) { return v is string && v.size() <= max; }
+    function optStr(v, max) { return v == null || str(v, max); }
+
+    /* ---------------- Accounts ---------------- */
+    match /users/{userId} {
+      allow read: if (signedIn() && uid() == userId) || isAdmin();
+      // First sign-in: a farmer account, or super admin for the owner's verified address.
+      allow create: if signedIn() && uid() == userId
+        && data().keys().hasOnly(['email', 'phone', 'displayName', 'lang', 'role', 'status', 'officerProvinces', 'createdAt', 'updatedAt', 'lastLoginAt'])
+        && data().status == 'active' && data().officerProvinces == []
+        && (data().role == 'farmer' || (data().role == 'super_admin' && isOwnerEmail()))
+        && (data().email == null || (data().email == request.auth.token.email && request.auth.token.email_verified == true))
+        && (data().phone == null || data().phone == request.auth.token.phone_number)
+        && optStr(data().displayName, 80);
+      allow update: if
+        // Own harmless fields only: never role, status or officer provinces.
+        (owns(userId) && changedOnly(['displayName', 'lang', 'provinceCode', 'updatedAt', 'lastLoginAt'])
+          && optStr(data().displayName, 80) && data().get('lang', 'km') in ['km', 'en'])
+        // Staff: someone else's role/status/provinces; admins only below admin, super admins any.
+        || (isAdmin() && uid() != userId
+          && changedOnly(['role', 'status', 'officerProvinces', 'updatedAt'])
+          && data().role in ['farmer', 'officer', 'moderator', 'admin', 'super_admin']
+          && data().status in ['active', 'suspended']
+          && (me().role == 'super_admin' || (rank(resource.data.role) < 3 && rank(data().role) < 3)));
+      allow delete: if signedIn() && uid() == userId;
+
+      // Private farm records.
+      match /{coll}/{docId} {
+        allow read, write: if owns(userId)
+          && coll in ['tasks', 'cycles', 'groups', 'events', 'transactions', 'waterSources', 'equipment', 'irrigationLogs', 'soilTests', 'bookmarks'];
+      }
+      // Consent history: added to, never rewritten (deleted only with the account).
+      match /consents/{docId} {
+        allow read, create, delete: if owns(userId);
+      }
+      // Notification settings: others read them to respect "don't notify me".
+      match /settings/{docId} {
+        allow read: if active();
+        allow write: if owns(userId);
+      }
+      // In-app notifications: written by the person whose action caused them.
+      match /notifications/{docId} {
+        allow read, delete: if owns(userId);
+        allow update: if owns(userId) && changedOnly(['readAt']);
+        allow create: if active() && data().from == uid()
+          && data().keys().hasOnly(['kind', 'titleKey', 'params', 'link', 'readAt', 'from', 'createdAt'])
+          && data().titleKey in ['notif.caseNew', 'notif.caseReply', 'notif.caseStatus', 'notif.listingApproved', 'notif.listingRejected']
+          && data().readAt == null && str(data().link, 200);
+      }
+    }
+
+    match /profiles/{userId} {
+      allow read: if (signedIn() && uid() == userId) || isAdmin();
+      allow create, update: if owns(userId);
+      allow delete: if signedIn() && uid() == userId;
+    }
+
+    /* ---------------- Library: draft → in review → approved by someone else ---------------- */
+    match /library/{docId} {
+      allow read: if (active() && resource.data.status == 'approved') || isAdmin();
+      allow create: if isAdmin() && data().createdBy == uid() && data().status == 'draft' && data().reviewedBy == null;
+      allow update: if isAdmin() && (
+        (resource.data.status == 'draft' && data().status == 'in_review' && changedOnly(['status', 'updatedAt']))
+        || (resource.data.status == 'in_review' && data().status == 'approved' && resource.data.createdBy != uid()
+            && data().reviewedBy == uid() && changedOnly(['status', 'updatedAt', 'reviewedBy', 'reviewedAt']))
+        || (resource.data.status == 'in_review' && data().status == 'draft' && changedOnly(['status', 'updatedAt']))
+        || (resource.data.status != 'archived' && data().status == 'archived' && changedOnly(['status', 'updatedAt'])));
+    }
+
+    /* ---------------- Officer directory: verified by someone other than the creator ---------------- */
+    match /officers/{officerId} {
+      allow read: if (active() && resource.data.status == 'verified') || isAdmin();
+      allow create: if isAdmin() && data().createdBy == uid() && data().status == 'pending' && data().verifiedBy == null;
+      allow update: if isAdmin() && (
+        (resource.data.status == 'pending' && data().status == 'verified' && resource.data.createdBy != uid()
+          && data().verifiedBy == uid() && changedOnly(['status', 'verifiedBy', 'verifiedAt', 'updatedAt']))
+        || (data().status == 'rejected' && changedOnly(['status', 'updatedAt'])));
+    }
+
+    /* ---------------- Cases: the farmer, officers covering the province, admins ---------------- */
+    function caseReader(c) {
+      return (signedIn() && c.farmerId == uid()) || isAdmin()
+        || (canRespond() && c.provinceCode in me().get('officerProvinces', []));
+    }
+    match /cases/{caseId} {
+      allow read: if caseReader(resource.data);
+      allow create: if active() && data().farmerId == uid() && data().status == 'open'
+        && data().keys().hasOnly(['farmerId', 'provinceCode', 'type', 'title', 'description', 'officerId', 'urgent', 'status', 'createdAt', 'updatedAt', 'farmerName', 'farmerPhone'])
+        && str(data().title, 140) && str(data().description, 4000)
+        && data().farmerName == me().get('displayName', null) && data().farmerPhone == me().get('phone', null);
+      allow update: if
+        // The farmer: close the case, note new messages, or remove their name/phone when deleting the account.
+        (signedIn() && resource.data.farmerId == uid()
+          && changedOnly(['status', 'updatedAt', 'farmerName', 'farmerPhone'])
+          && (data().status == resource.data.status || data().status == 'closed')
+          && (data().farmerName == resource.data.farmerName || data().farmerName == null)
+          && (data().farmerPhone == resource.data.farmerPhone || data().farmerPhone == null))
+        // Officers and admins who may see it: status and activity time.
+        || (resource.data.farmerId != uid() && caseReader(resource.data) && changedOnly(['status', 'updatedAt'])
+          && data().status in ['open', 'in_progress', 'resolved', 'closed']);
+
+      match /messages/{messageId} {
+        function theCase() { return get(/databases/$(database)/documents/cases/$(caseId)).data; }
+        allow read: if caseReader(theCase());
+        allow create: if active() && caseReader(theCase()) && theCase().status != 'closed'
+          && data().authorId == uid() && str(data().body, 4000)
+          && data().keys().hasOnly(['authorId', 'authorRole', 'body', 'createdAt'])
+          && data().authorRole == (theCase().farmerId == uid() ? 'farmer' : 'officer');
+      }
+    }
+
+    /* ---------------- Market ---------------- */
+    match /prices/{priceId} {
+      allow read: if active();
+      allow create: if isAdmin() && data().createdBy == uid() && str(data().source, 200) && data().observedOn is string;
+      allow delete: if isAdmin();
+    }
+
+    match /listings/{listingId} {
+      function reportPath(who) { return /databases/$(database)/documents/listings/$(listingId)/reports/$(who); }
+      allow read: if (active() && resource.data.status == 'active')
+        || (signedIn() && resource.data.sellerId == uid()) || canModerate();
+      allow create: if active() && data().sellerId == uid() && data().status == 'pending'
+        && data().reportCount == 0 && data().moderationNote == null && str(data().title, 120)
+        && data().sellerName == me().get('displayName', null)
+        && (data().sellerPhone == null || data().sellerPhone == me().get('phone', null));
+      allow update: if
+        // The seller: mark sold or take it down.
+        (signedIn() && resource.data.sellerId == uid() && changedOnly(['status', 'updatedAt']) && data().status in ['sold', 'removed'])
+        // Moderators: approve or reject, with their name on it.
+        || (canModerate() && changedOnly(['status', 'moderatedBy', 'moderationNote', 'updatedAt'])
+          && data().status in ['active', 'rejected'] && data().moderatedBy == uid())
+        // Anyone else: one report each; the third report sends it back to moderation.
+        || (active() && resource.data.sellerId != uid() && resource.data.status == 'active'
+          && changedOnly(['reportCount', 'status']) && data().reportCount == resource.data.reportCount + 1
+          && (data().status == 'active' || (data().status == 'pending' && data().reportCount >= 3))
+          && !exists(reportPath(uid())) && existsAfter(reportPath(uid())));
+      allow delete: if signedIn() && resource.data.sellerId == uid();
+
+      match /reports/{reporterId} {
+        allow read: if (signedIn() && reporterId == uid()) || canModerate();
+        allow create: if active() && reporterId == uid() && data().resolved == false
+          && data().keys().hasOnly(['reason', 'details', 'resolved', 'createdAt'])
+          && data().reason in ['fraud', 'wrong_price', 'prohibited', 'duplicate', 'other'];
+        allow update: if canModerate() && changedOnly(['resolved']);
+      }
+    }
+
+    /* ---------------- Audit trail: append-only, written by the person acting ---------------- */
+    match /audit/{entryId} {
+      allow create: if active() && data().actorId == uid();
+      allow read: if isAdmin();
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

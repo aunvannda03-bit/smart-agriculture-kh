@@ -18,8 +18,9 @@ const config: CapacitorConfig = {
   plugins: {
     SplashScreen: { launchShowDuration: 900, backgroundColor: '#1A6A45', showSpinner: false },
     StatusBar: { backgroundColor: '#FAF8F3', style: 'LIGHT', overlaysWebView: false },
-    // Native Firebase sign-in; the app sends the resulting Firebase ID token to our server.
-    FirebaseAuthentication: { skipNativeAuth: false, providers: ['google.com', 'phone'] },
+    // Native Google account picker only; the Firebase JS SDK signs in with the result (lib/firebase.ts),
+    // so Firestore and the app share one Firebase session.
+    FirebaseAuthentication: { skipNativeAuth: true, providers: ['google.com'] },
   },
 };
 export default config;

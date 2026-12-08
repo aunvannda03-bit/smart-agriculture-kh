@@ -42,7 +42,31 @@ Recommended layout: `app.example.kh` (web) and `api.example.kh` (API) on the sam
 
 The web app has one variable: `VITE_API_URL` (public). No secret ever goes into the web build.
 
-## Firebase sign-in (recommended — same setup as the Digital Care app)
+## Firebase mode — no server to host (like the Digital Care app)
+
+When `VITE_API_URL` is empty and Firebase is configured, the app needs **no server**: people sign in with
+Google through Firebase Authentication and their data lives in **Cloud Firestore**. Every screen still calls
+the same API; `web/src/lib/cloud/backend.ts` answers it from Firestore on the phone. Weather comes straight
+from Open-Meteo. The **security rules** (`firebase/firestore.rules`) are the access control — roles, privacy
+between farmers, officers' provinces, four-eyes approval — and CI tests them on the Firestore emulator.
+
+One-time setup in the Firebase console (project `smart-agriculture-463bb`):
+1. **Firestore:** Build → Firestore Database → *Create database*, location `asia-southeast1` (Singapore),
+   production mode.
+2. **Rules:** Firestore → *Rules* → paste the whole of `firebase/firestore.rules` → *Publish*.
+   (Or `npx firebase-tools deploy --only firestore:rules` from the repo root.) Publish again whenever the file changes.
+3. **Google sign-in:** Authentication → Sign-in method → enable **Google**.
+4. **Android app** `kh.smartagri.app` with the SHA-1 below, and the `GOOGLE_SERVICES_JSON` secret (next section).
+5. *Optional but recommended:* add a **Web app** in Project settings and set repository variables
+   `FIREBASE_WEB_API_KEY` and `FIREBASE_WEB_APP_ID` from its config (public values). Without them the APK uses
+   the Android app's key.
+
+The owner's Google address (`aunvannda06@gmail.com`, as in Digital Care; set in `firebase/firestore.rules` and
+`VITE_OWNER_EMAIL`) becomes **super admin** on first sign-in. Everyone else starts as a farmer; the super admin
+gives staff roles in the app (Admin → Users). Phone-number sign-in is not offered in this mode (Firebase SMS
+needs the paid Blaze plan). Firestore's free (Spark) quota covers a pilot.
+
+## Firebase sign-in with a server (optional)
 
 Firebase Authentication signs farmers in with the Google account already on their phone, or with a phone
 number and a 6-digit SMS code that **Firebase sends** (so no separate SMS gateway contract is needed).

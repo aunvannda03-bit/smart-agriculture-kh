@@ -1,11 +1,15 @@
-// Firebase Authentication, set up the same way as the Digital Care app.
-// - In the Android app the native Firebase SDK signs in (Google account on the phone, or phone number +
-//   SMS code sent by Firebase). Its config comes from google-services.json, which CI writes from the
-//   GOOGLE_SERVICES_JSON secret and which is never committed.
-// - In a browser the Firebase JS SDK does the same, with the public web config from VITE_FIREBASE_*.
-// Either way the app only gets a Firebase ID token, hands it to our server once, and the server
-// verifies it and opens its own session. Firebase secrets never live in the app.
+// Firebase, set up the same way as the Digital Care app.
+// - Sign-in: the Google account on the phone (native Credential Manager through
+//   @capacitor-firebase/authentication), or a Google pop-up in a browser. Either way the Firebase JS SDK
+//   ends up signed in, which is what Firestore uses.
+// - With no server configured (VITE_API_URL empty) the app keeps its data in Cloud Firestore
+//   (lib/cloud/*), so nothing needs hosting. With a server, the Firebase ID token is exchanged for the
+//   server's own session instead.
+// The web config is public (not a secret). In the APK, CI takes it from google-services.json, which comes
+// from the GOOGLE_SERVICES_JSON secret and is never committed.
 import { Capacitor } from '@capacitor/core';
+import type { FirebaseApp } from 'firebase/app';
+import type { Auth } from 'firebase/auth';
 
 const env = import.meta.env;
 const webConfig = {
@@ -16,24 +20,21 @@ const webConfig = {
 };
 
 export const isNativeApp = Capacitor.isNativePlatform();
-/** On Android: only when the APK was built with google-services.json (CI sets VITE_FIREBASE_NATIVE=true). */
-export const firebaseEnabled = isNativeApp
-  ? env.VITE_FIREBASE_NATIVE === 'true'
-  : !!(webConfig.apiKey && webConfig.authDomain && webConfig.projectId && webConfig.appId);
+const webConfigComplete = !!(webConfig.apiKey && webConfig.authDomain && webConfig.projectId && webConfig.appId);
+/** On Android also requires the native plugin, which is only built in with google-services.json (VITE_FIREBASE_NATIVE=true). */
+export const firebaseEnabled = webConfigComplete && (!isNativeApp || env.VITE_FIREBASE_NATIVE === 'true');
+/** Google address of the app owner: their first sign-in becomes super admin (must match firebase/firestore.rules). */
+export const OWNER_EMAIL: string = env.VITE_OWNER_EMAIL || 'aunvannda06@gmail.com';
 
-type Plugin = typeof import('@capacitor-firebase/authentication').FirebaseAuthentication;
-let loading: Promise<Plugin> | null = null;
-
-function plugin(): Promise<Plugin> {
+let appP: Promise<FirebaseApp> | null = null;
+export function firebaseApp(): Promise<FirebaseApp> {
   if (!firebaseEnabled) return Promise.reject(new FirebaseAuthError('firebase_not_configured'));
-  loading ??= (async () => {
-    if (!isNativeApp) {
-      const { getApps, initializeApp } = await import('firebase/app');
-      if (getApps().length === 0) initializeApp(webConfig);
-    }
-    return (await import('@capacitor-firebase/authentication')).FirebaseAuthentication;
-  })().catch((e) => { loading = null; throw e; });
-  return loading;
+  appP ??= import('firebase/app').then(({ getApps, initializeApp }) => getApps()[0] ?? initializeApp(webConfig));
+  return appP;
+}
+export async function firebaseAuth(): Promise<Auth> {
+  const [{ getAuth }, app] = await Promise.all([import('firebase/auth'), firebaseApp()]);
+  return getAuth(app);
 }
 
 export class FirebaseAuthError extends Error {
@@ -46,80 +47,47 @@ export function mapFirebaseError(err: unknown): FirebaseAuthError {
   const e = err as { code?: unknown; message?: unknown } | null;
   const text = `${typeof e?.code === 'string' ? e.code : ''} ${typeof e?.message === 'string' ? e.message : ''}`.toLowerCase();
   const code =
-    /cancel|popup-closed|user-cancelled|16:|12501/.test(text) ? 'firebase_cancelled'
-    : /invalid-verification-code|invalid verification code|sms code has expired.*invalid/.test(text) ? 'invalid_code'
-    : /code-expired|session-expired|expired/.test(text) ? 'code_expired'
-    : /too-many-requests|quota|blocked all requests|unusual activity/.test(text) ? 'otp_hourly_limit'
-    : /invalid-phone|phone number.*(invalid|format)/.test(text) ? 'invalid_phone'
+    /cancel|popup-closed|user-cancelled|no credentials|12501/.test(text) ? 'firebase_cancelled'
+    : /too-many-requests|quota/.test(text) ? 'otp_hourly_limit'
     : /network|unavailable|timeout/.test(text) ? 'network_error'
+    : /user-disabled/.test(text) ? 'account_suspended'
     : 'firebase_failed';
   return new FirebaseAuthError(code);
 }
 
-/** Exchanges the Firebase session for an ID token, then drops the Firebase session: our server's session is the one that counts. */
-async function takeIdToken(fa: Plugin): Promise<string> {
-  const { token } = await fa.getIdToken({ forceRefresh: false });
-  if (!token) throw new FirebaseAuthError('firebase_failed');
-  await fa.signOut().catch(() => undefined);
-  return token;
-}
-
-/** Google account sign-in (account picker on Android, pop-up in a browser). Returns a Firebase ID token. */
-export async function firebaseGoogleSignIn(): Promise<string> {
-  try {
-    const fa = await plugin();
-    await fa.signInWithGoogle({ mode: 'popup' });
-    return await takeIdToken(fa);
-  } catch (err) {
-    throw mapFirebaseError(err);
-  }
-}
-
-export type PhoneStart = { verificationId: string } | { idToken: string };
-let recaptcha: { clear: () => void } | null = null;
-
 /**
- * Asks Firebase to text a code to `e164`. Resolves with the verification ID once the SMS is sent or,
- * on Android, directly with an ID token when the phone verifies the number by itself.
- * In a browser, `recaptchaHost` holds Firebase's invisible reCAPTCHA (required by Firebase on the web).
+ * Google sign-in. Leaves the Firebase JS SDK signed in and returns its ID token.
+ * `keepSession: false` (server mode) signs Firebase out again once the token is taken.
  */
-export async function firebaseSendCode(e164: string, recaptchaHost?: HTMLElement | null): Promise<PhoneStart> {
+export async function firebaseGoogleSignIn({ keepSession }: { keepSession: boolean }): Promise<string> {
   try {
-    const fa = await plugin();
-    let verifier: unknown;
-    if (!isNativeApp) {
-      if (!recaptchaHost) throw new FirebaseAuthError('firebase_failed');
-      const { getAuth, RecaptchaVerifier } = await import('firebase/auth');
-      recaptcha?.clear();
-      const v = new RecaptchaVerifier(getAuth(), recaptchaHost, { size: 'invisible' });
-      recaptcha = v;
-      verifier = v;
+    const auth = await firebaseAuth();
+    const { GoogleAuthProvider, signInWithCredential, signInWithPopup, signOut } = await import('firebase/auth');
+    if (isNativeApp) {
+      // Native account picker; the plugin hands back Google's ID token and the JS SDK signs in with it.
+      const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+      const r = await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true });
+      const googleIdToken = r.credential?.idToken;
+      if (!googleIdToken) throw new FirebaseAuthError('firebase_failed');
+      await signInWithCredential(auth, GoogleAuthProvider.credential(googleIdToken));
+    } else {
+      await signInWithPopup(auth, new GoogleAuthProvider());
     }
-    let resolveFn!: (v: PhoneStart) => void;
-    let rejectFn!: (e: unknown) => void;
-    const result = new Promise<PhoneStart>((res, rej) => { resolveFn = res; rejectFn = rej; });
-    // Listeners are registered (and awaited) before the request, so no event can be missed.
-    const handles = await Promise.all([
-      fa.addListener('phoneCodeSent', (ev) => resolveFn({ verificationId: ev.verificationId })),
-      fa.addListener('phoneVerificationCompleted', () => { takeIdToken(fa).then((idToken) => resolveFn({ idToken }), rejectFn); }),
-      fa.addListener('phoneVerificationFailed', (ev) => rejectFn(mapFirebaseError(ev))),
-    ]);
-    const timer = setTimeout(() => rejectFn(new FirebaseAuthError('network_error')), 90_000);
-    void result.catch(() => undefined).finally(() => { clearTimeout(timer); handles.forEach((h) => void h.remove()); });
-    await fa.signInWithPhoneNumber({ phoneNumber: e164, ...(verifier ? { recaptchaVerifier: verifier } : {}) });
-    return await result;
+    const token = await auth.currentUser!.getIdToken();
+    if (!keepSession) await signOut(auth);
+    return token;
   } catch (err) {
     throw mapFirebaseError(err);
   }
 }
 
-/** Confirms the 6-digit SMS code. Returns a Firebase ID token. */
-export async function firebaseConfirmCode(verificationId: string, code: string): Promise<string> {
-  try {
-    const fa = await plugin();
-    await fa.confirmVerificationCode({ verificationId, verificationCode: code });
-    return await takeIdToken(fa);
-  } catch (err) {
-    throw mapFirebaseError(err);
+export async function firebaseSignOut(): Promise<void> {
+  const auth = await firebaseAuth();
+  const { signOut } = await import('firebase/auth');
+  await signOut(auth);
+  if (isNativeApp) {
+    // Also forget the account choice, so the next sign-in shows the account picker again.
+    const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+    await FirebaseAuthentication.signOut().catch(() => undefined);
   }
 }

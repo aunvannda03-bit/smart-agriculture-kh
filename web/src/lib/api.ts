@@ -1,9 +1,17 @@
 // Typed client for the Smart Agriculture API.
 // The access token lives in memory only; the refresh token is an httpOnly cookie the browser manages.
-// With no VITE_API_URL the app runs in demo mode with no network calls.
+// Three modes:
+// - server: VITE_API_URL set — the Fastify API (server/).
+// - Firebase: no server, Firebase configured — the same API answered from Cloud Firestore (lib/cloud),
+//   like the Digital Care app. Nothing to host.
+// - demo: neither — sample data on the device, no accounts.
+import { firebaseEnabled } from './firebase';
 
 export const API_URL: string = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
-export const apiEnabled = API_URL.length > 0;
+export const serverMode = API_URL.length > 0;
+export const cloudMode = !serverMode && firebaseEnabled;
+/** Accounts are available (server or Firebase). */
+export const apiEnabled = serverMode || cloudMode;
 export const GOOGLE_CLIENT_ID: string = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
 
 export type Role = 'farmer' | 'officer' | 'moderator' | 'admin' | 'super_admin';
@@ -84,6 +92,14 @@ export const setAccessToken = (t: string | null) => { accessToken = t; };
 export const hasAccessToken = () => accessToken !== null;
 
 async function raw(path: string, init: RequestInit = {}): Promise<Response> {
+  if (cloudMode) {
+    try {
+      const { cloudFetch } = await import('./cloud/client');
+      return await cloudFetch(path, init);
+    } catch {
+      throw new ApiError(0, 'network_error');
+    }
+  }
   const headers = new Headers(init.headers);
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
   if (init.body && typeof init.body === 'string') headers.set('Content-Type', 'application/json');
@@ -96,6 +112,7 @@ async function raw(path: string, init: RequestInit = {}): Promise<Response> {
 
 /** Exchange the refresh cookie for a new access token. Concurrent callers share one request. */
 export function refreshSession(): Promise<boolean> {
+  if (cloudMode) return import('./cloud/client').then((m) => m.cloudSignedIn()).catch(() => false);
   refreshing ??= (async () => {
     try {
       const res = await raw('/auth/refresh', { method: 'POST' });
