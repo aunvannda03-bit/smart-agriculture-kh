@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, FlaskConical, KeyRound, Lock, Phone, Sprout } from 'lucide-react';
-import { GoogleButton, googleConfigured } from './GoogleButton';
+import { GoogleButton, googleConfigured as gisConfigured } from './GoogleButton';
+import { FirebaseGoogleButton } from './FirebaseGoogleButton';
 import { FarmScene } from '../../components/illustrations/FarmScene';
 import { BrandMark, LanguageSwitch } from '../../components/layout/AppShell';
 import { Button } from '../../components/ui/primitives';
@@ -10,6 +11,12 @@ import { useI18n } from '../../i18n/I18nProvider';
 import { api } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { toKhmerDigits } from '../../lib/format';
+import { firebaseConfirmCode, firebaseEnabled, firebaseGoogleSignIn, firebaseSendCode } from '../../lib/firebase';
+import { normalizeCambodianPhone } from '../../lib/phone';
+
+// Firebase (as in the Digital Care app) takes priority; Google Identity Services is the fallback.
+const googleConfigured = firebaseEnabled || gisConfigured;
+const FIREBASE_RESEND_SEC = 60;
 
 const inputCls = 'h-14 w-full rounded-2xl border border-line bg-white px-4 text-lg tracking-wide placeholder:text-ink-faint focus:border-leaf-500 focus:outline-none';
 
@@ -30,7 +37,9 @@ export function WelcomePage() {
   const [resendIn, setResendIn] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [verificationId, setVerificationId] = useState<string | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+  const recaptchaRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -39,15 +48,46 @@ export function WelcomePage() {
   }, [resendIn]);
   useEffect(() => { if (step === 'code') codeRef.current?.focus(); }, [step]);
 
+  /** Firebase gives us an ID token; the server verifies it and opens our own session. */
+  const finishFirebase = useCallback(async (idToken: string) => {
+    const r = await api.firebaseSignIn(idToken);
+    await auth.completeSignIn();
+    navigate(r.needsOnboarding ? '/onboarding' : '/', { replace: true });
+  }, [auth, navigate]);
+
+  const showError = useCallback((err: unknown) => {
+    // Closing Google's account picker is not an error worth shouting about.
+    if ((err as { code?: string } | null)?.code !== 'firebase_cancelled') setError(errorMessage(lang, err));
+  }, [lang]);
+
   const requestCode = async (e?: FormEvent) => {
     e?.preventDefault();
     setBusy(true); setError(null);
     try {
-      const r = await api.requestOtp(phone, lang);
-      setE164(r.phone); setDevCode(r.devCode ?? null); setResendIn(r.resendInSec); setCode(''); setStep('code');
+      if (firebaseEnabled) {
+        const num = normalizeCambodianPhone(phone);
+        if (!num) throw { code: 'invalid_phone' };
+        const started = await firebaseSendCode(num, recaptchaRef.current);
+        if ('idToken' in started) return await finishFirebase(started.idToken); // Android verified the number by itself
+        setE164(num); setVerificationId(started.verificationId); setDevCode(null);
+        setResendIn(FIREBASE_RESEND_SEC); setCode(''); setStep('code');
+      } else {
+        const r = await api.requestOtp(phone, lang);
+        setE164(r.phone); setDevCode(r.devCode ?? null); setResendIn(r.resendInSec); setCode(''); setStep('code');
+      }
     } catch (err) {
-      setError(errorMessage(lang, err));
+      showError(err);
     } finally { setBusy(false); }
+  };
+
+  const onFirebaseGoogle = async () => {
+    setBusy(true); setError(null);
+    try {
+      await finishFirebase(await firebaseGoogleSignIn());
+    } catch (err) {
+      showError(err);
+      setBusy(false);
+    }
   };
 
   const onGoogle = useCallback(async (credential: string) => {
@@ -67,6 +107,10 @@ export function WelcomePage() {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
+      if (firebaseEnabled && verificationId) {
+        await finishFirebase(await firebaseConfirmCode(verificationId, code));
+        return;
+      }
       const r = await api.verifyOtp(e164, code);
       await auth.completeSignIn();
       navigate(r.needsOnboarding ? '/onboarding' : '/', { replace: true });
@@ -101,7 +145,9 @@ export function WelcomePage() {
                 <p className="mt-1 text-ink-muted">{t('auth.welcomeSub')}</p>
               </div>
               <div className="space-y-2">
-                <GoogleButton onCredential={onGoogle} onError={onGoogleError} />
+                {firebaseEnabled
+                  ? <FirebaseGoogleButton onClick={onFirebaseGoogle} busy={busy} />
+                  : <GoogleButton onCredential={onGoogle} onError={onGoogleError} />}
                 <p className="text-center text-xs text-ink-muted">{t('auth.googleHelp')}</p>
               </div>
               {error && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
@@ -134,6 +180,8 @@ export function WelcomePage() {
               <Button type="submit" size="lg" block disabled={busy || phone.replace(/\D/g, '').length < 8}>{busy ? t('common.loading') : t('auth.sendCode')}</Button>
               <p className="flex items-start gap-2 text-xs text-ink-muted"><Lock size={14} className="mt-0.5 shrink-0" aria-hidden />{t('auth.privacyNote')}</p>
               {!googleConfigured && import.meta.env.DEV && <p className="text-xs text-ink-faint">{t('auth.googleNotConfigured')}</p>}
+              {/* Firebase's invisible reCAPTCHA (web only; the Android app uses Play Integrity instead). */}
+              <div ref={recaptchaRef} />
             </form>
           )}
           {step === 'code' && (

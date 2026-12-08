@@ -907,6 +907,10 @@ export const km = {
   'adm.accountPhone': "លេខទូរស័ព្ទចូលកម្មវិធីរបស់មន្ត្រី",
   'adm.accountPhoneHelp': "ភ្ជាប់គណនី ដើម្បីឱ្យមន្ត្រីទទួលករណីពីកសិករ។ មន្ត្រីត្រូវចូលកម្មវិធីម្ដងជាមុនសិន។",
   'err.account_not_found': "រកមិនឃើញគណនីនេះ។ សូមឱ្យមន្ត្រីចូលកម្មវិធីម្ដងជាមុន។",
+  'auth.continueGoogle': "បន្តជាមួយ Google",
+  'err.firebase_failed': "មិនអាចចូលបានទេ សូមព្យាយាមម្ដងទៀត",
+  'err.firebase_not_configured': "ការចូលតាម Firebase មិនទាន់បើកនៅឡើយទេ",
+  'err.invalid_firebase_token': "មិនអាចផ្ទៀងផ្ទាត់គណនីរបស់អ្នកបានទេ សូមព្យាយាមម្ដងទៀត",
 } as const;
 
 export type MessageKey = keyof typeof km;

@@ -39,7 +39,7 @@ export class TokenService {
     return {
       httpOnly: true,
       secure: this.config.COOKIE_SECURE,
-      sameSite: 'lax' as const,
+      sameSite: this.config.COOKIE_SAMESITE,
       path: '/api/v1/auth',
       ...(maxAgeSec !== undefined ? { maxAge: maxAgeSec } : {}),
     };

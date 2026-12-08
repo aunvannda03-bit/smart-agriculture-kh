@@ -134,6 +134,12 @@ export const api = {
     accessToken = r.accessToken;
     return r;
   },
+  /** Exchanges a Firebase ID token (Google or phone sign-in done by Firebase) for our own session. */
+  async firebaseSignIn(idToken: string) {
+    const r = await request<{ accessToken: string; isNewUser: boolean; needsOnboarding: boolean }>('/auth/firebase', json('POST', { idToken }));
+    accessToken = r.accessToken;
+    return r;
+  },
   async logout() {
     try { await request('/auth/logout', json('POST')); } finally { accessToken = null; }
   },

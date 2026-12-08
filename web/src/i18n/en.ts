@@ -908,4 +908,8 @@ export const en: Record<MessageKey, string> = {
   'adm.accountPhone': "Officer’s sign-in phone",
   'adm.accountPhoneHelp': "Links their app account so they receive farmer cases. The officer must sign in once first.",
   'err.account_not_found': "No account with this number. Ask the officer to sign in once first.",
+  'auth.continueGoogle': "Continue with Google",
+  'err.firebase_failed': "Could not sign in. Please try again",
+  'err.firebase_not_configured': "Firebase sign-in is not enabled yet",
+  'err.invalid_firebase_token': "Could not verify your account. Please try again",
 };

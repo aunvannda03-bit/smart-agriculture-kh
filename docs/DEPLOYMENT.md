@@ -42,7 +42,39 @@ Recommended layout: `app.example.kh` (web) and `api.example.kh` (API) on the sam
 
 The web app has one variable: `VITE_API_URL` (public). No secret ever goes into the web build.
 
-## Google sign-in (the main way farmers sign in)
+## Firebase sign-in (recommended — same setup as the Digital Care app)
+
+Firebase Authentication signs farmers in with the Google account already on their phone, or with a phone
+number and a 6-digit SMS code that **Firebase sends** (so no separate SMS gateway contract is needed).
+The app only receives a Firebase ID token; the API verifies it against Google's published Firebase keys
+(signature, issuer, audience = project ID, expiry) and opens its own session. Data stays in PostgreSQL.
+
+1. **Firebase project.** Use the existing one (shared by KhmerWrite and Digital Care) or create a new one.
+2. **Android app.** Project settings → *Add app* → Android, package name `kh.smartagri.app`.
+   Add the signing fingerprints of `web/android/keystore/smartagri-dev.jks` (every test APK is signed with it):
+   - SHA-1 `E9:23:9E:35:00:4B:26:45:7E:68:AA:83:BD:21:DB:7F:C5:3C:6F:19`
+   - SHA-256 `C4:BB:B9:BA:D5:4F:E5:40:5A:CF:D7:32:98:79:B6:95:5B:32:68:65:77:50:0C:27:C8:06:DE:88:4B:CD:84:B3`
+   Download `google-services.json`.
+3. **Sign-in methods.** Authentication → Sign-in method → enable **Google** and **Phone**. For phone, Firebase's free
+   SMS quota is small; Cambodia (+855) must be allowed under *SMS region policy*. Add test numbers there for QA.
+4. **GitHub secret.** Repository → Settings → Secrets and variables → Actions → *New repository secret*
+   `GOOGLE_SERVICES_JSON` = the whole file content. CI writes it into the build; it is never committed
+   (`web/android/.gitignore`). CI refuses a file without the `kh.smartagri.app` app.
+5. **API.** Set `FIREBASE_PROJECT_ID` (e.g. `khmerwrite-12345`). For the Android app also set
+   `COOKIE_SAMESITE=none`, `COOKIE_SECURE=true` and add `https://localhost` to `CORS_ORIGINS`.
+6. **Web (optional).** Project settings → *Add app* → Web, then set `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`,
+   `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` and add the site's domain under Authentication → Settings →
+   *Authorized domains*. These are public identifiers, not secrets.
+
+Without `GOOGLE_SERVICES_JSON` the APK is built without the native Firebase plugin and falls back to the other
+sign-in methods. CI also runs a *firebase-build-check* job that compiles the app with a placeholder config,
+so a broken Firebase build is caught even before the secret exists.
+
+The committed keystore is a **development key** (password `smartagri-dev`), as in Digital Care. For a Play Store
+release, create a private key and pass it through `SA_KEYSTORE_FILE`, `SA_KEYSTORE_PASSWORD`, `SA_KEY_ALIAS`,
+`SA_KEY_PASSWORD`, and register its SHA-1 in Firebase too.
+
+## Google sign-in without Firebase (Google Identity Services)
 Most Android phones already have a Google (Gmail) account, so this is the primary sign-in; phone OTP is the fallback.
 1. In [Google Cloud Console](https://console.cloud.google.com/) create a project → **APIs & Services → OAuth consent screen**: app name "Smart Agriculture", support email, privacy-policy URL; scopes `openid`, `email`, `profile` only. Publish the app (no Google review is needed for these basic scopes).
 2. **Credentials → Create credentials → OAuth client ID → Web application.** Under *Authorized JavaScript origins* add every web origin, e.g. `https://app.example.kh` and `http://localhost:5173` for development. No redirect URI is needed (popup flow).
@@ -60,7 +92,7 @@ How it works: Google's button returns an ID token; the server verifies its signa
 
 Note: the adapter is tested against Open-Meteo's documented response format. The development sandbox used to build it could not reach the internet, so verify one live call after deployment.
 
-## SMS gateway (fallback sign-in)
+## SMS gateway (only when Firebase phone sign-in is not used)
 Codes are generated, hashed and rate-limited server-side; only delivery is missing. To connect a provider:
 1. Choose a gateway with reliable delivery to Cambodian networks (Cellcard, Smart, Metfone) and Khmer Unicode SMS support.
 2. Implement `SmsProvider.send(phone, message)` in `server/src/lib/services.ts` (a small HTTPS call), add its credentials as env vars, and add a value to `SMS_PROVIDER` in `server/src/config.ts`.
