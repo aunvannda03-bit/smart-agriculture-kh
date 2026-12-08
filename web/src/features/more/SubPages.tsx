@@ -1,10 +1,11 @@
 import clsx from 'clsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Biohazard, Bug, ChevronDown, MessagesSquare, ShieldCheck, CircleCheck, Construction, FlaskConical, House, Landmark, Phone, Search, Siren, Skull, TrendingDown, TrendingUp, Minus, Type } from 'lucide-react';
+import { Biohazard, Bug, Clock3, MapPin, MessagesSquare, UserRound, ShieldCheck, CircleCheck, Construction, FlaskConical, House, Landmark, Phone, Siren, Skull, TrendingDown, TrendingUp, Minus, Type } from 'lucide-react';
 import { LanguageSwitch, Page, PageHeader } from '../../components/layout/AppShell';
-import { Badge, Button, Card, DemoBadge, IconTile, ListRow, Segmented, type Tone } from '../../components/ui/primitives';
-import { ConfirmDialog, EmptyState, Notice } from '../../components/ui/states';
+import { Badge, Button, Card, DemoBadge, IconTile, ListRow, Segmented, Skeleton, type Tone } from '../../components/ui/primitives';
+import { SelectInput, TextInput } from '../../components/ui/form';
+import { ConfirmDialog, EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { useAppState } from '../../lib/AppState';
@@ -63,69 +64,79 @@ export function SettingsPage() {
 
 /* ---------------- Officers directory ---------------- */
 export function OfficersPage() {
-  const { t, n, lang } = useI18n();
-  const live = useAuth().status === 'signedIn';
-  const [verified, setVerified] = useState<Officer[]>([]);
-  useEffect(() => { if (live) api.officers().then((r) => setVerified(r.officers)).catch(() => undefined); }, [live]);
-  const [q, setQ] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
+  const { t, lang } = useI18n();
+  const auth = useAuth();
+  const live = auth.status === 'signedIn';
+  // Farmers see the officers of their own province first; they can look elsewhere too.
+  const [province, setProvince] = useState(auth.me?.profile?.provinceCode ?? 'PP');
+  const [district, setDistrict] = useState('');
+  const [all, setAll] = useState<Officer[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!live) return;
+    setAll(null); setFailed(false);
+    api.officers(province).then((r) => setAll(r.officers)).catch(() => setFailed(true));
+  }, [live, province]);
   const list = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return s ? PROVINCES.filter((p) => p.km.includes(s) || p.en.toLowerCase().includes(s)) : PROVINCES;
-  }, [q]);
+    const d = district.trim().toLowerCase();
+    return (all ?? []).filter((o) => !d || [o.district, o.commune, ...(o.communes ?? [])].some((v) => String(v ?? '').toLowerCase().includes(d)));
+  }, [all, district]);
+  const prov = PROVINCES.find((p) => p.code === province);
   return (
     <>
       <PageHeader back title={t('officers.title')} subtitle={t('officers.subtitle')} />
       <Page className="space-y-4 pt-5">
         <Notice tone="info">{t('officers.verifyNote')}</Notice>
-        <div className="relative">
-          <Search size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-faint" aria-hidden />
-          <label htmlFor="prov-search" className="sr-only">{t('officers.search')}</label>
-          <input id="prov-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('officers.search')} className="h-12 w-full rounded-2xl border border-line bg-white pl-12 pr-4 text-base placeholder:text-ink-faint focus:border-leaf-500 focus:outline-none" />
-        </div>
-        <Card className="divide-y divide-line overflow-hidden">
-          {list.length === 0 && <EmptyState icon={<Search size={28} />} title={t('officers.noMatch')} />}
-          {list.map((p) => {
-            const name = lang === 'km' ? p.km : p.en;
-            const isOpen = open === p.code;
-            return (
-              <div key={p.code}>
-                <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : p.code)} className="flex min-h-[64px] w-full items-center gap-3 px-4 py-3 text-left hover:bg-cream">
-                  <IconTile tone={p.capital ? 'amber' : 'green'} size="sm"><Landmark size={20} /></IconTile>
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-semibold">{name}</span>
-                    <span className="block text-xs text-ink-muted">{p.capital ? t('officers.capital') : t('officers.province')} · {lang === 'km' ? p.en : p.km}</span>
-                  </span>
-                  <Badge tone={verified.some((o) => o.provinceCode === p.code) ? 'green' : 'gray'}>{n(verified.filter((o) => o.provinceCode === p.code).length)} ✓</Badge>
-                  <ChevronDown size={20} className={clsx('shrink-0 text-ink-faint transition-transform', isOpen && 'rotate-180')} aria-hidden />
-                </button>
-                {isOpen && (
-                  <div className="space-y-3 bg-cream p-4">
-                    {verified.filter((o) => o.provinceCode === p.code).map((o) => (
-                      <Card key={o.id} className="p-4">
-                        <p className="font-bold">{o.name}</p>
-                        <p className="text-sm text-ink-muted">{o.title} · {o.organization}{o.district ? ` · ${o.district}` : ''}</p>
-                        {o.verifiedAt && <p className="mt-1 text-xs text-leaf-700">✓ {t('off.verifiedOn')} {formatLongDate(new Date(o.verifiedAt), lang)}</p>}
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {o.phone && <a href={`tel:${o.phone.replace(/\s/g, '')}`} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-leaf-700 px-4 text-sm font-semibold text-white"><Phone size={16} aria-hidden />{o.phone}</a>}
-                          {o.email && <a href={`mailto:${o.email}`} className="inline-flex h-11 items-center rounded-2xl bg-leaf-50 px-4 text-sm font-semibold text-leaf-800">{t('off.email')}</a>}
-                        </div>
-                      </Card>
-                    ))}
-                    {!verified.some((o) => o.provinceCode === p.code) && <EmptyState icon={<Landmark size={28} />} title={t('officers.noEntries')} body={t('officers.noEntriesSub', { p: name })} />}
-                    {live && <Link to="/cases/new" className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-white font-semibold text-leaf-800 shadow-card"><MessagesSquare size={18} aria-hidden />{t('off.sendCase')}</Link>}
+        {!live ? (
+          <Card><EmptyState icon={<Landmark size={28} />} title={t('officers.title')} body={t('common.signInToUse')} /></Card>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <SelectInput label={t('onb.province')} value={province} onChange={(e) => setProvince(e.target.value)} options={PROVINCES.map((p) => ({ value: p.code, label: lang === 'km' ? p.km : p.en }))} />
+              <TextInput label={t('off.where')} value={district} onChange={(e) => setDistrict(e.target.value)} placeholder={t('coop.districtPh')} />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/cases" className="inline-flex h-11 items-center gap-2 rounded-2xl bg-white px-4 text-sm font-semibold text-leaf-800 shadow-card"><MessagesSquare size={16} aria-hidden />{t('off.myRequests')}</Link>
+            </div>
+            {failed && <Card><ErrorState onRetry={() => setProvince(province)} /></Card>}
+            {!all && !failed && <Skeleton className="h-40" />}
+            {all && list.length === 0 && (
+              <Card><EmptyState icon={<Landmark size={28} />} title={t('officers.noEntries')} body={t('officers.noEntriesSub', { p: prov ? (lang === 'km' ? prov.km : prov.en) : '' })}
+                action={<Link to="/cases/new" className="inline-flex h-12 items-center gap-2 rounded-2xl bg-leaf-700 px-5 font-semibold text-white"><MessagesSquare size={18} aria-hidden />{t('off.sendCase')}</Link>} /></Card>
+            )}
+            <div className="space-y-3">
+              {list.map((o) => (
+                <Card key={o.id} className="space-y-3 p-4">
+                  <div className="flex gap-4">
+                    {o.photo ? <img src={o.photo} alt="" className="h-20 w-20 shrink-0 rounded-2xl object-cover" /> : <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-leaf-50 text-leaf-700"><UserRound size={32} aria-hidden /></div>}
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold leading-snug">{o.name}</p>
+                      <p className="text-sm text-ink-muted">{o.title}</p>
+                      <p className="text-sm text-ink-muted">{o.organization}</p>
+                      {o.verifiedAt && <p className="mt-1 text-xs text-leaf-700">✓ {t('off.verifiedOn')} {formatLongDate(new Date(o.verifiedAt), lang)}</p>}
+                    </div>
                   </div>
-                )}
-              </div>
-            );
-          })}
-        </Card>
+                  <div className="space-y-1 text-sm">
+                    {(o.district || (o.communes ?? []).length > 0) && <p className="flex gap-2"><MapPin size={16} className="mt-0.5 shrink-0 text-leaf-700" aria-hidden /><span>{[o.district, (o.communes ?? []).join(', ')].filter(Boolean).join(' · ')}</span></p>}
+                    {o.officeAddress && <p className="flex gap-2"><Landmark size={16} className="mt-0.5 shrink-0 text-leaf-700" aria-hidden /><span>{o.officeAddress}</span></p>}
+                    {o.workingHours && <p className="flex gap-2"><Clock3 size={16} className="mt-0.5 shrink-0 text-leaf-700" aria-hidden /><span>{o.workingHours}</span></p>}
+                  </div>
+                  {o.expertise.length > 0 && <div className="flex flex-wrap gap-1.5">{o.expertise.map((x) => <Badge key={x} tone="green">{t(`off.ex.${x}` as MessageKey)}</Badge>)}</div>}
+                  <div className="flex flex-wrap gap-2">
+                    {o.phone && <a href={`tel:${o.phone.replace(/\s/g, '')}`} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-leaf-700 px-4 text-sm font-semibold text-white"><Phone size={16} aria-hidden />{o.phone}</a>}
+                    <Link to={`/cases/new?officer=${o.id}`} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-leaf-50 px-4 text-sm font-semibold text-leaf-800"><MessagesSquare size={16} aria-hidden />{t('off.ask')}</Link>
+                    {o.email && <a href={`mailto:${o.email}`} className="inline-flex h-11 items-center rounded-2xl bg-white px-4 text-sm font-semibold text-leaf-800 shadow-card">{t('off.email')}</a>}
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </>
+        )}
       </Page>
     </>
   );
 }
 
-/* ---------------- Market prices (sample) ---------------- */
 export function MarketPage() {
   const { t, n } = useI18n();
   const [group, setGroup] = useState<'all' | SamplePrice['group']>('all');

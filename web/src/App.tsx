@@ -7,6 +7,9 @@ import { AppShell, BrandMark } from './components/layout/AppShell';
 import { HomePage } from './features/home/HomePage';
 import { AssistantPage } from './features/assistant/AssistantPage';
 import { CommunityPage, PostPage } from './features/community/CommunityPages';
+import { CoopPage, CoopsPage } from './features/coops/CoopPages';
+import { AlertsPage } from './features/alerts/AlertsPage';
+import { AdminAlertsPage, AdminCoopsPage } from './features/admin/AdminContentPages';
 import { ScannerPage } from './features/scanner/ScannerPage';
 import { MyFarmPage } from './features/farm/MyFarmPage';
 import { MorePage } from './features/more/MorePage';
@@ -110,6 +113,11 @@ export function AppRoutes() {
         <Route path="admin/community" element={<AdminCommunityPage />} />
         <Route path="admin/audit" element={<AdminAuditPage />} />
         <Route path="community" element={<CommunityPage />} />
+        <Route path="coops" element={<CoopsPage />} />
+        <Route path="coops/:id" element={<CoopPage />} />
+        <Route path="alerts" element={<AlertsPage />} />
+        <Route path="admin/coops" element={<AdminCoopsPage />} />
+        <Route path="admin/alerts" element={<AdminAlertsPage />} />
         <Route path="community/:id" element={<PostPage />} />
         <Route path="officers" element={<OfficersPage />} />
         <Route path="report" element={<ReportPage />} />

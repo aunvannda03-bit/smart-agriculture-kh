@@ -72,12 +72,13 @@ export function NewCasePage() {
   const [title, setTitle] = useState(''); const [desc, setDesc] = useState('');
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   if (auth.status !== 'signedIn') return <SignInFirst titleKey="case.new" />;
+  const officerId = params.get('officer');
   const prov = PROVINCES.find((p) => p.code === auth.me?.profile?.provinceCode);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (title.trim().length < 3 || desc.trim().length < 10) { setError(t('err.validation_error')); return; }
     setBusy(true); setError(null);
-    try { const r = await api.createCase({ type, title: title.trim(), description: desc.trim() }); navigate(`/cases/${r.case.id}`, { replace: true }); }
+    try { const r = await api.createCase({ type, title: title.trim(), description: desc.trim(), officerId }); navigate(`/cases/${r.case.id}`, { replace: true }); }
     catch (er) { setError(errorMessage(lang, er)); setBusy(false); }
   };
   return (
@@ -97,7 +98,7 @@ export function NewCasePage() {
               <p className="mt-1 text-xs text-ink-muted">{t('case.describeHelp')}</p>
             </div>
           </Card>
-          {prov && <p className="text-sm text-ink-muted">{t('case.province', { p: lang === 'km' ? prov.km : prov.en })}</p>}
+          {officerId ? <p className="text-sm text-ink-muted">{t('case.toOfficer')}</p> : prov && <p className="text-sm text-ink-muted">{t('case.province', { p: lang === 'km' ? prov.km : prov.en })}</p>}
           {error && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
           <Button type="submit" size="lg" block disabled={busy}><SendHorizonal size={20} aria-hidden />{busy ? t('common.loading') : t('case.send')}</Button>
         </form>

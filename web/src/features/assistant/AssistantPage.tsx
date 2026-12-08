@@ -209,7 +209,7 @@ export function AssistantPage() {
             </div>
           )}
           <div className="flex items-end gap-2 rounded-3xl border border-line bg-white p-1.5 shadow-card">
-            <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => {
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) setPhoto({ url: URL.createObjectURL(f), name: f.name, file: f });
               e.target.value = '';

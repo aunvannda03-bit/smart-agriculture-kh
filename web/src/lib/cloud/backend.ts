@@ -92,6 +92,8 @@ const docBody = z.object({
   titleKm: z.string().trim().min(3).max(200), titleEn: optText(200), summaryKm: optText(600), summaryEn: optText(600),
   bodyKm: z.string().trim().min(20).max(50_000), bodyEn: optText(50_000), category: z.enum(DOC_CATEGORIES),
   publisher: z.string().trim().min(2).max(120), sourceUrl: z.string().url().max(500).nullish(), publishedOn: isoDate.nullish(),
+  /** Link to the PDF (e.g. a Google Drive "anyone with the link" file, or the publisher's site). */
+  pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
 });
 const officerBody = z.object({
   name: z.string().trim().min(2).max(120), title: z.string().trim().min(2).max(120), organization: z.string().trim().min(2).max(160),
@@ -99,6 +101,9 @@ const officerBody = z.object({
   expertise: z.array(z.enum(['crops', 'livestock', 'veterinary', 'aquaculture', 'irrigation', 'soil', 'plant_protection', 'extension'])).max(8).default([]),
   phone: optText(30), email: z.string().email().max(160).nullish(), officeAddress: optText(300),
   verificationSource: z.string().trim().min(5).max(300),
+  photo: z.string().max(400_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).nullish(),
+  communes: z.array(z.string().trim().min(1).max(80)).max(40).default([]),
+  workingHours: optText(160),
   /** Phone number or Google email the officer signs in with: links the entry to their account so they receive cases. */
   accountPhone: z.string().max(160).nullish(),
 });
@@ -303,6 +308,7 @@ route('GET', '/me/export', 'self:read', async ({ ctx, uid, now, setHeaders }) =>
   for (const c of OWN_COLLECTIONS) data[c] = (await ctx.store.query(sub(uid, c))).map(withId);
   data.cases = (await ctx.store.query('cases', [['farmerId', '==', uid]])).map(withId);
   data.listings = (await ctx.store.query('listings', [['sellerId', '==', uid]])).map(withId);
+  data.coopApplications = (await ctx.store.query('coopApplications', [['userId', '==', uid]])).map(withId);
   data.communityPosts = (await ctx.store.query('posts', [['authorId', '==', uid]])).map(withId);
   setHeaders({ 'Content-Disposition': `attachment; filename="smart-agriculture-data-${now.toISOString().slice(0, 10)}.json"` });
   return data;
@@ -321,6 +327,7 @@ route('DELETE', '/me', 'self:write', async ({ ctx, uid, body }) => {
   // Listings are taken down; cases stay with the officers but lose the farmer's name and phone.
   for (const r of await ctx.store.query('listings', [['sellerId', '==', uid]])) writes.push({ type: 'delete', path: `listings/${r.id}` });
   for (const r of await ctx.store.query('cases', [['farmerId', '==', uid]])) writes.push({ type: 'update', path: `cases/${r.id}`, data: { farmerName: null, farmerPhone: null, status: 'closed' } });
+  for (const r of await ctx.store.query('coopApplications', [['userId', '==', uid]])) writes.push({ type: 'delete', path: `coopApplications/${r.id}` });
   for (const r of await ctx.store.query('posts', [['authorId', '==', uid]])) writes.push({ type: 'update', path: `posts/${r.id}`, data: { status: 'removed', authorName: null } });
   writes.push({ type: 'delete', path: `profiles/${uid}` }, { type: 'delete', path: userPath(uid) });
   for (let i = 0; i < writes.length; i += 400) await ctx.store.commit(writes.slice(i, i + 400));
@@ -697,11 +704,16 @@ route('DELETE', '/admin/library/:id', 'knowledge:manage', async (c) => {
 const publicOfficer = (o: Data & { id: string }) => ({
   id: o.id, name: o.name, title: o.title, organization: o.organization, provinceCode: o.provinceCode, district: o.district ?? null, commune: o.commune ?? null,
   expertise: o.expertise ?? [], phone: o.phone ?? null, email: o.email ?? null, officeAddress: o.officeAddress ?? null, verifiedAt: o.verifiedAt ?? null,
+  photo: o.photo ?? null, communes: o.communes ?? [], workingHours: o.workingHours ?? null, canReceiveCases: !!o.userId,
 });
 route('GET', '/officers', 'self:read', async (c) => {
   const province = c.q.get('province');
   const rows = await c.ctx.store.query('officers', [['status', '==', 'verified'], ...(province ? [['provinceCode', '==', province] as [string, '==', string]] : [])]);
-  return { officers: rows.map(withId).sort((a, b) => String(a.provinceCode).localeCompare(String(b.provinceCode)) || String(a.name).localeCompare(String(b.name))).map(publicOfficer) };
+  const district = c.q.get('district')?.trim().toLowerCase(), q = c.q.get('q')?.trim().toLowerCase();
+  return { officers: rows.map(withId)
+    .filter((o) => (!district || [o.district, ...((o.communes as string[]) ?? [])].some((v) => String(v ?? '').toLowerCase().includes(district)))
+      && (!q || [o.name, o.title, o.organization, ...((o.expertise as string[]) ?? [])].some((v) => String(v ?? '').toLowerCase().includes(q))))
+    .sort((a, b) => String(a.provinceCode).localeCompare(String(b.provinceCode)) || String(a.name).localeCompare(String(b.name))).map(publicOfficer) };
 });
 /** `accountPhone` (a phone number or a Google email) → the linked account; the officer must have signed in once. */
 async function resolveAccount(store: Store, account: string | null | undefined): Promise<string | null> {
@@ -815,12 +827,14 @@ route('POST', '/cases', 'self:write', async (c) => {
   const store = c.ctx.store;
   const mine = await store.query('cases', [['farmerId', '==', c.uid]]);
   if (mine.filter((r) => r.data.status === 'open').length >= MAX_OPEN_CASES) throw new HttpError(429, 'too_many_open_cases');
-  const province = b.provinceCode ?? ((await store.get(`profiles/${c.uid}`))?.provinceCode as string | undefined);
-  if (!province) throw badRequest('location_required');
+  let province = b.provinceCode ?? ((await store.get(`profiles/${c.uid}`))?.provinceCode as string | undefined);
   if (b.officerId) {
+    // Asking a particular officer: the case goes to that officer's province, so they can answer it.
     const o = await store.get(`officers/${b.officerId}`).catch(() => null);
     if (!o || o.status !== 'verified') throw badRequest('invalid_reference');
+    province = o.provinceCode as string;
   }
+  if (!province) throw badRequest('location_required');
   const u = (await store.get(`users/${c.uid}`))!;
   const id = store.newId('cases');
   const at = c.now.toISOString();
@@ -1278,4 +1292,183 @@ route('GET', '/admin/audit', 'audit:read', async (c) => {
     names.set(id, (u?.displayName as string) ?? null);
   }
   return { entries: rows.map((r) => ({ id: r.id, action: r.action, targetType: r.targetType, targetId: r.targetId, metadata: r.metadata ?? {}, createdAt: r.createdAt, actorName: names.get(r.actorId as string) ?? null })) };
+});
+
+/* ---------------- Modern agricultural cooperatives ---------------- */
+// Admins keep the list (name, place, type, members, products, contact, photo) and post news. Farmers
+// search by province/district, apply to join, follow the request, and get the cooperative's news once
+// they are members.
+const COOP_TYPES = ['rice', 'vegetables', 'fruit', 'cash_crops', 'livestock', 'fishery', 'mixed', 'other'] as const;
+/** Photos are kept small and stored with the record (Firestore, free plan): a JPEG data URL. */
+const photo = z.string().max(400_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).nullish();
+const coopBody = z.object({
+  name: z.string().trim().min(3).max(160), provinceCode: z.enum(PROVINCE_CODES), district: optText(80), commune: optText(80), village: optText(80),
+  type: z.enum(COOP_TYPES), memberCount: z.number().int().min(0).max(1_000_000), products: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  contactName: optText(120), contactPhone: optText(30), description: optText(4000), joinInfo: optText(2000), photo,
+  establishedYear: z.number().int().min(1950).max(2100).nullish(),
+});
+const coopNewsBody = z.object({ title: z.string().trim().min(3).max(160), body: z.string().trim().min(5).max(4000) });
+const applyBody = z.object({ name: z.string().trim().min(2).max(120), phone: z.string().trim().min(6).max(30), village: optText(160), message: optText(1000) });
+
+const presentCoop = (r: Data & { id: string }, withPhoto = true) => {
+  const { createdBy: _c, ...rest } = r;
+  return { district: null, commune: null, village: null, contactName: null, contactPhone: null, description: null, joinInfo: null, photo: null, establishedYear: null, products: [], ...rest, ...(withPhoto ? {} : { photo: null }) };
+};
+route('GET', '/coops', 'self:read', async (c) => {
+  const province = c.q.get('province'), district = c.q.get('district')?.trim().toLowerCase(), type = c.q.get('type'), q = c.q.get('q')?.trim().toLowerCase();
+  const rows = (await c.ctx.store.query('coops', [['status', '==', 'active'], ...(province ? [['provinceCode', '==', province] as [string, '==', string]] : [])])).map(withId)
+    .filter((r) => (!type || r.type === type) && (!district || String(r.district ?? '').toLowerCase().includes(district))
+      && (!q || [r.name, ...(r.products as string[] ?? [])].some((v) => String(v).toLowerCase().includes(q))));
+  return { coops: rows.sort((a, b) => String(a.name).localeCompare(String(b.name))).map((r) => presentCoop(r)) };
+});
+route('GET', '/coops/mine', 'self:read', async (c) => ({
+  applications: (await c.ctx.store.query('coopApplications', [['userId', '==', c.uid]])).map(withId).sort(byDesc((x: Data) => x.createdAt as string)),
+}));
+route('GET', '/coops/:id', 'self:read', async (c) => {
+  const id = c.params[0];
+  const k = await c.ctx.store.get(`coops/${id}`).catch(() => null);
+  if (!k || (k.status !== 'active' && !can(c.role, 'knowledge:manage'))) throw notFound();
+  const news = (await c.ctx.store.query(`coops/${id}/news`)).map(withId).sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 50);
+  const mine = (await c.ctx.store.query('coopApplications', [['userId', '==', c.uid]])).map(withId).filter((a) => a.coopId === id && a.status !== 'withdrawn')
+    .sort(byDesc((x: Data) => x.createdAt as string))[0] ?? null;
+  return { coop: presentCoop({ id, ...k }), news, application: mine };
+});
+route('POST', '/coops/:id/apply', 'self:write', async (c) => {
+  const id = c.params[0];
+  const b = applyBody.parse(c.body);
+  const k = await c.ctx.store.get(`coops/${id}`).catch(() => null);
+  if (!k || k.status !== 'active') throw notFound();
+  const mine = (await c.ctx.store.query('coopApplications', [['userId', '==', c.uid]])).filter((a) => a.data.coopId === id && ['pending', 'approved'].includes(a.data.status as string));
+  if (mine.length) throw new HttpError(409, 'already_applied');
+  const aid = c.ctx.store.newId('coopApplications');
+  const at = c.now.toISOString();
+  const a = { coopId: id, coopName: k.name, provinceCode: k.provinceCode, userId: c.uid, ...nulls(b), status: 'pending', note: null, decidedBy: null, decidedAt: null, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `coopApplications/${aid}`, data: a }]);
+  c.setStatus(201);
+  return { application: { id: aid, ...a } };
+});
+route('POST', '/coops/applications/:id/withdraw', 'self:write', async (c) => {
+  const id = c.params[0];
+  const a = await c.ctx.store.get(`coopApplications/${id}`).catch(() => null);
+  if (!a || a.userId !== c.uid) throw notFound();
+  if (a.status !== 'pending') throw new HttpError(409, 'invalid_transition');
+  await c.ctx.store.commit([{ type: 'update', path: `coopApplications/${id}`, data: { status: 'withdrawn', updatedAt: c.now.toISOString() } }]);
+  return { ok: true };
+});
+// Admin side
+route('GET', '/admin/coops', 'knowledge:manage', async (c) => ({
+  coops: (await c.ctx.store.query('coops')).map(withId).sort((a, b) => String(a.name).localeCompare(String(b.name))).map((r) => presentCoop(r, false)),
+}));
+route('POST', '/admin/coops', 'knowledge:manage', async (c) => {
+  const b = coopBody.parse(c.body);
+  const id = c.ctx.store.newId('coops');
+  const at = c.now.toISOString();
+  const k = { ...nulls(b), products: b.products, status: 'active', createdBy: c.uid, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `coops/${id}`, data: k }, await audit(c, 'coop.created', 'coop', id, { name: b.name })]);
+  c.setStatus(201);
+  return { coop: presentCoop({ id, ...k }) };
+});
+route('PATCH', '/admin/coops/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const b = coopBody.partial().extend({ status: z.enum(['active', 'archived']).optional() }).parse(c.body);
+  const k = await c.ctx.store.get(`coops/${id}`);
+  if (!k) throw notFound();
+  const patch = { ...nulls(b), updatedAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'update', path: `coops/${id}`, data: patch }, await audit(c, 'coop.edited', 'coop', id)]);
+  return { coop: presentCoop({ id, ...k, ...patch }) };
+});
+route('DELETE', '/admin/coops/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const k = await c.ctx.store.get(`coops/${id}`);
+  if (!k) throw notFound();
+  const news = await c.ctx.store.query(`coops/${id}/news`);
+  await c.ctx.store.commit([
+    { type: 'delete', path: `coops/${id}` },
+    ...news.map((n): Write => ({ type: 'delete', path: `coops/${id}/news/${n.id}` })),
+    await audit(c, 'coop.deleted', 'coop', id, { name: k.name }),
+  ]);
+  return { ok: true };
+});
+route('POST', '/admin/coops/:id/news', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const b = coopNewsBody.parse(c.body);
+  const k = await c.ctx.store.get(`coops/${id}`);
+  if (!k) throw notFound();
+  const nid = c.ctx.store.newId(`coops/${id}/news`);
+  const at = c.now.toISOString();
+  await c.ctx.store.commit([{ type: 'set', path: `coops/${id}/news/${nid}`, data: { ...b, createdBy: c.uid, createdAt: at } }, await audit(c, 'coop.news', 'coop', id)]);
+  // Members hear about it.
+  const members = (await c.ctx.store.query('coopApplications', [['coopId', '==', id]])).filter((a) => a.data.status === 'approved');
+  for (const m of members) await notify(c, m.data.userId as string, 'cases', 'coop_news', 'notif.coopNews', { coop: k.name as string, title: b.title }, `/coops/${id}`).catch(() => undefined);
+  c.setStatus(201);
+  return { news: { id: nid, ...b, createdAt: at } };
+});
+route('DELETE', '/admin/coops/:id/news/:id', 'knowledge:manage', async (c) => {
+  const [id, nid] = c.params;
+  await c.ctx.store.commit([{ type: 'delete', path: `coops/${id}/news/${nid}` }]);
+  return { ok: true };
+});
+route('GET', '/admin/coop-applications', 'knowledge:manage', async (c) => {
+  const status = c.q.get('status') || 'pending';
+  return { applications: (await c.ctx.store.query('coopApplications', [['status', '==', status]])).map(withId).sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 300) };
+});
+route('POST', '/admin/coop-applications/:id/decide', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const { decision, note } = z.object({ decision: z.enum(['approve', 'reject']), note: z.string().trim().max(500).nullish() }).parse(c.body);
+  const a = await c.ctx.store.get(`coopApplications/${id}`);
+  if (!a) throw notFound();
+  if (a.status !== 'pending') throw new HttpError(409, 'invalid_transition');
+  const at = c.now.toISOString();
+  const status = decision === 'approve' ? 'approved' : 'rejected';
+  const writes: Write[] = [{ type: 'update', path: `coopApplications/${id}`, data: { status, note: note ?? null, decidedBy: c.uid, decidedAt: at, updatedAt: at } }, await audit(c, `coop_application.${status}`, 'coop', a.coopId as string)];
+  if (decision === 'approve') {
+    const k = await c.ctx.store.get(`coops/${a.coopId}`);
+    if (k) writes.push({ type: 'update', path: `coops/${a.coopId}`, data: { memberCount: ((k.memberCount as number) ?? 0) + 1, updatedAt: at } });
+  }
+  await c.ctx.store.commit(writes);
+  await notify(c, a.userId as string, 'cases', 'coop_application', decision === 'approve' ? 'notif.coopApproved' : 'notif.coopRejected', { coop: a.coopName as string, note: note ?? '' }, `/coops/${a.coopId}`).catch(() => undefined);
+  return { ok: true };
+});
+
+/* ---------------- Alerts: news, tips and warnings from staff (weather, floods, pests, market…) ---------------- */
+const ALERT_KINDS = ['weather', 'flood', 'drought', 'pest', 'disease', 'livestock', 'market', 'tip', 'other'] as const;
+const alertBody = z.object({
+  title: z.string().trim().min(3).max(160), body: z.string().trim().min(5).max(4000), kind: z.enum(ALERT_KINDS),
+  severity: z.enum(['info', 'warning', 'danger']).default('info'), provinces: z.array(z.enum(PROVINCE_CODES)).max(25).default([]),
+  validUntil: isoDate.nullish(), source: optText(200), sourceUrl: z.string().url().max(500).nullish(),
+});
+const SEVERITY_ORDER: Record<string, number> = { danger: 0, warning: 1, info: 2 };
+route('GET', '/alerts', 'self:read', async (c) => {
+  const province = (c.q.get('province') || ((await c.ctx.store.get(`profiles/${c.uid}`))?.provinceCode as string | undefined)) ?? null;
+  const today = new Date(c.now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+  const rows = (await c.ctx.store.query('alerts', [['status', '==', 'active']])).map(withId)
+    .filter((a) => (!a.validUntil || (a.validUntil as string) >= today) && (!(a.provinces as string[])?.length || (province != null && (a.provinces as string[]).includes(province))));
+  return { alerts: rows.sort((a, b) => (SEVERITY_ORDER[a.severity as string] ?? 3) - (SEVERITY_ORDER[b.severity as string] ?? 3) || byDesc((x: Data) => x.createdAt as string)(a, b)).slice(0, 30) };
+});
+route('GET', '/admin/alerts', 'knowledge:manage', async (c) => ({
+  alerts: (await c.ctx.store.query('alerts')).map(withId).sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 200),
+}));
+route('POST', '/admin/alerts', 'knowledge:manage', async (c) => {
+  const b = alertBody.parse(c.body);
+  const id = c.ctx.store.newId('alerts');
+  const at = c.now.toISOString();
+  const a = { ...nulls(b), provinces: b.provinces, status: 'active', createdBy: c.uid, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `alerts/${id}`, data: a }, await audit(c, 'alert.published', 'alert', id, { kind: b.kind, severity: b.severity })]);
+  c.setStatus(201);
+  return { alert: { id, ...a } };
+});
+route('PATCH', '/admin/alerts/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const b = alertBody.partial().extend({ status: z.enum(['active', 'archived']).optional() }).parse(c.body);
+  const a = await c.ctx.store.get(`alerts/${id}`);
+  if (!a) throw notFound();
+  const patch = { ...nulls(b), updatedAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'update', path: `alerts/${id}`, data: patch }, await audit(c, 'alert.edited', 'alert', id)]);
+  return { alert: { id, ...a, ...patch } };
+});
+route('DELETE', '/admin/alerts/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  if (!(await c.ctx.store.get(`alerts/${id}`))) throw notFound();
+  await c.ctx.store.commit([{ type: 'delete', path: `alerts/${id}` }, await audit(c, 'alert.deleted', 'alert', id)]);
+  return { ok: true };
 });

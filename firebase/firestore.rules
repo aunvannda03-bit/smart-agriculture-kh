@@ -91,7 +91,7 @@ service cloud.firestore {
         allow update: if owns(userId) && changedOnly(['readAt']);
         allow create: if active() && data().from == uid()
           && data().keys().hasOnly(['kind', 'titleKey', 'params', 'link', 'readAt', 'from', 'createdAt'])
-          && data().titleKey in ['notif.caseNew', 'notif.caseReply', 'notif.caseStatus', 'notif.listingApproved', 'notif.listingRejected', 'notif.communityReply']
+          && data().titleKey in ['notif.caseNew', 'notif.caseReply', 'notif.caseStatus', 'notif.listingApproved', 'notif.listingRejected', 'notif.communityReply', 'notif.coopNews', 'notif.coopApproved', 'notif.coopRejected']
           && data().readAt == null && str(data().link, 200);
       }
     }
@@ -115,7 +115,7 @@ service cloud.firestore {
         // Editing: back to draft, with the editor as author, so a different person must approve the new text.
         || (resource.data.status != 'archived' && data().status == 'draft' && data().createdBy == uid()
             && data().reviewedBy == null && data().reviewedAt == null
-            && changedOnly(['titleKm', 'titleEn', 'summaryKm', 'summaryEn', 'bodyKm', 'bodyEn', 'category', 'publisher', 'sourceUrl', 'publishedOn', 'status', 'createdBy', 'reviewedBy', 'reviewedAt', 'updatedAt'])));
+            && changedOnly(['titleKm', 'titleEn', 'summaryKm', 'summaryEn', 'bodyKm', 'bodyEn', 'category', 'publisher', 'sourceUrl', 'publishedOn', 'pdfUrl', 'status', 'createdBy', 'reviewedBy', 'reviewedAt', 'updatedAt'])));
       allow delete: if isAdmin();
     }
 
@@ -129,7 +129,7 @@ service cloud.firestore {
         || (data().status == 'rejected' && changedOnly(['status', 'updatedAt']))
         // Editing: back to pending, with the editor as creator, so another admin must verify it again.
         || (data().status == 'pending' && data().createdBy == uid() && data().verifiedBy == null && data().verifiedAt == null
-          && changedOnly(['name', 'title', 'organization', 'provinceCode', 'district', 'commune', 'expertise', 'phone', 'email', 'officeAddress', 'verificationSource', 'userId', 'status', 'createdBy', 'verifiedBy', 'verifiedAt', 'updatedAt'])));
+          && changedOnly(['name', 'title', 'organization', 'provinceCode', 'district', 'commune', 'expertise', 'phone', 'email', 'officeAddress', 'verificationSource', 'userId', 'photo', 'communes', 'workingHours', 'status', 'createdBy', 'verifiedBy', 'verifiedAt', 'updatedAt'])));
       allow delete: if isAdmin();
     }
 
@@ -250,6 +250,35 @@ service cloud.firestore {
           && data().reason in ['wrong_info', 'dangerous', 'spam', 'abuse', 'other'];
         allow update: if canModerate() && changedOnly(['resolved']);
       }
+    }
+
+    /* ---------------- Cooperatives: admins keep the list and news; farmers apply to join ---------------- */
+    match /coops/{coopId} {
+      allow read: if (active() && resource.data.status == 'active') || isAdmin();
+      allow write: if isAdmin();
+      match /news/{newsId} {
+        allow read: if active();
+        allow write: if isAdmin();
+      }
+    }
+    match /coopApplications/{appId} {
+      allow read: if (signedIn() && resource.data.userId == uid()) || isAdmin();
+      allow create: if active() && data().userId == uid() && data().status == 'pending'
+        && data().decidedBy == null && data().note == null
+        && exists(/databases/$(database)/documents/coops/$(data().coopId))
+        && str(data().name, 120) && str(data().phone, 30);
+      allow update: if
+        (signedIn() && resource.data.userId == uid() && resource.data.status == 'pending'
+          && data().status == 'withdrawn' && changedOnly(['status', 'updatedAt']))
+        || (isAdmin() && resource.data.status == 'pending' && data().status in ['approved', 'rejected']
+          && data().decidedBy == uid() && changedOnly(['status', 'note', 'decidedBy', 'decidedAt', 'updatedAt']));
+      allow delete: if signedIn() && resource.data.userId == uid();
+    }
+
+    /* ---------------- Alerts, news and tips from staff ---------------- */
+    match /alerts/{alertId} {
+      allow read: if (active() && resource.data.status == 'active') || isAdmin();
+      allow write: if isAdmin();
     }
 
     /* ---------------- App settings (AI model and daily limit): super admin only ---------------- */

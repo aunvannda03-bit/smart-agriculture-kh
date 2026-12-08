@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Camera, CheckCircle2, Landmark, Lightbulb, Loader2, PlugZap, RotateCcw, ScanSearch, Siren, Sparkles, Trash2 } from 'lucide-react';
+import { Camera, CheckCircle2, ImagePlus, Landmark, Lightbulb, Loader2, PlugZap, RotateCcw, ScanSearch, Siren, Sparkles, Trash2 } from 'lucide-react';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Button, Card, Chip, IconTile, type Tone } from '../../components/ui/primitives';
 import { AnimalCareIcon, PlantDoctorIcon } from '../../components/ui/icons';
@@ -53,6 +53,7 @@ export function ScannerPage() {
   const [error, setError] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
 
@@ -122,16 +123,20 @@ export function ScannerPage() {
             </section>
 
             <section aria-label={t('scan.take')}>
-              <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) { setPhoto(URL.createObjectURL(f)); setFile(f); setAi(null); setError(false); setSubmitted(false); }
-                e.target.value = '';
-              }} />
+              {/* Camera, or a photo already on the phone (gallery). */}
+              {[fileRef, galleryRef].map((ref, i) => (
+                <input key={i} ref={ref} type="file" accept="image/*" {...(i === 0 ? { capture: 'environment' as const } : {})} className="hidden" onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) { setPhoto(URL.createObjectURL(f)); setFile(f); setAi(null); setError(false); setSubmitted(false); }
+                  e.target.value = '';
+                }} />
+              ))}
               {photo ? (
                 <Card className="overflow-hidden">
                   <img src={photo} alt="" className="max-h-80 w-full object-cover" />
                   <div className="flex gap-2 p-3">
-                    <Button variant="secondary" block onClick={() => fileRef.current?.click()}><Camera size={20} aria-hidden />{t('scan.take')}</Button>
+                    <Button variant="secondary" block onClick={() => fileRef.current?.click()}><Camera size={20} aria-hidden />{t('photo.camera')}</Button>
+                    <Button variant="secondary" block onClick={() => galleryRef.current?.click()}><ImagePlus size={20} aria-hidden />{t('photo.gallery')}</Button>
                     <Button variant="ghost" size="icon" aria-label={t('scan.remove')} onClick={() => { setPhoto(null); setFile(null); setAi(null); setSubmitted(false); }}><Trash2 size={20} aria-hidden /></Button>
                   </div>
                 </Card>
@@ -147,6 +152,11 @@ export function ScannerPage() {
                   </span>
                   <span className="text-lg font-bold">{t('scan.take')}</span>
                   <span className="text-sm text-ink-muted">{t('scan.takeSub')}</span>
+                </button>
+              )}
+              {!photo && (
+                <button type="button" onClick={() => galleryRef.current?.click()} className="mt-3 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-line bg-white font-semibold text-leaf-800 hover:bg-leaf-50">
+                  <ImagePlus size={20} aria-hidden />{t('scan.fromGallery')}
                 </button>
               )}
               {error && <p role="alert" className="mt-2 text-sm font-semibold text-alert-500">{t('scan.needPhoto')}</p>}

@@ -70,8 +70,8 @@ export interface FinanceSummary {
 export type DocCategory = 'crops' | 'livestock' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'aquaculture' | 'post_harvest' | 'water' | 'other';
 export type ReviewStatus = 'draft' | 'in_review' | 'approved' | 'archived';
 export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null }
-export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null }
-export interface Officer { id: string; name: string; title: string; organization: string; provinceCode: string; district: string | null; commune: string | null; expertise: string[]; phone: string | null; email: string | null; officeAddress: string | null; verifiedAt: string | null; status?: 'pending' | 'verified' | 'rejected'; createdBy?: string | null; verificationSource?: string }
+export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null; pdfUrl?: string | null }
+export interface Officer { id: string; name: string; title: string; organization: string; provinceCode: string; district: string | null; commune: string | null; expertise: string[]; phone: string | null; email: string | null; officeAddress: string | null; verifiedAt: string | null; status?: 'pending' | 'verified' | 'rejected'; createdBy?: string | null; verificationSource?: string; photo?: string | null; communes?: string[]; workingHours?: string | null; canReceiveCases?: boolean }
 export type CaseType = 'crop_problem' | 'animal_health' | 'outbreak' | 'poisoning' | 'mass_deaths' | 'other';
 export type CaseStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 export interface FarmCase { id: string; farmerId: string; provinceCode: string; type: CaseType; title: string; description: string; urgent: boolean; status: CaseStatus; createdAt: string; updatedAt: string }
@@ -84,6 +84,12 @@ export interface CommunityPost { id: string; topic: PostTopic; text: string; pro
 export interface CommunityComment { id: string; text: string; authorName: string | null; authorRole: 'farmer' | 'officer' | 'staff'; status: string; createdAt: string; mine: boolean }
 export interface AdminStats { users: { total: number; newThisWeek: number; guests: number; byRole: Record<string, number> }; cases: { open: number; urgent: number; thisWeek: number }; queues: { listings: number; documents: number; officers: number; posts: number } }
 export interface AuditEntry { id: string; action: string; targetType: string; targetId: string; metadata: Record<string, unknown>; createdAt: string; actorName: string | null }
+export type CoopType = 'rice' | 'vegetables' | 'fruit' | 'cash_crops' | 'livestock' | 'fishery' | 'mixed' | 'other';
+export interface Coop { id: string; name: string; provinceCode: string; district: string | null; commune: string | null; village: string | null; type: CoopType; memberCount: number; products: string[]; contactName: string | null; contactPhone: string | null; description: string | null; joinInfo: string | null; photo: string | null; establishedYear: number | null; status: 'active' | 'archived' }
+export interface CoopNews { id: string; title: string; body: string; createdAt: string }
+export interface CoopApplication { id: string; coopId: string; coopName: string; userId: string; name: string; phone: string; village: string | null; message: string | null; status: 'pending' | 'approved' | 'rejected' | 'withdrawn'; note: string | null; createdAt: string; decidedAt: string | null }
+export type AlertKind = 'weather' | 'flood' | 'drought' | 'pest' | 'disease' | 'livestock' | 'market' | 'tip' | 'other';
+export interface FarmAlert { id: string; title: string; body: string; kind: AlertKind; severity: 'info' | 'warning' | 'danger'; provinces: string[]; validUntil: string | null; source: string | null; sourceUrl: string | null; status: 'active' | 'archived'; createdAt: string }
 export interface AppNotification { id: string; kind: string; titleKey: string; params: Record<string, string>; link: string | null; readAt: string | null; createdAt: string }
 export interface NotificationPrefs { tasks: boolean; weather: boolean; cases: boolean; market: boolean; quietStart: string | null; quietEnd: string | null }
 
@@ -221,10 +227,10 @@ export const api = {
   doc: (id: string) => request<{ document: Doc; bookmarked: boolean }>(`/library/${id}`),
   bookmarks: () => request<{ documents: DocSummary[] }>('/library/bookmarks'),
   setBookmark: (id: string, on: boolean) => request<{ bookmarked: boolean }>(`/library/${id}/bookmark`, json(on ? 'PUT' : 'DELETE')),
-  officers: (province?: string) => request<{ officers: Officer[] }>(`/officers${province ? `?province=${province}` : ''}`),
+  officers: (province?: string, district?: string) => request<{ officers: Officer[] }>(`/officers?${new URLSearchParams(Object.entries({ province, district }).filter(([, v]) => v) as [string, string][]).toString()}`),
   cases: () => request<{ cases: FarmCase[] }>('/cases'),
   caseDetail: (id: string) => request<{ case: FarmCase; messages: CaseMessage[]; viewerRole: 'farmer' | 'officer'; farmer?: { name: string | null; phone: string | null } }>(`/cases/${id}`),
-  createCase: (d: { type: CaseType; title: string; description: string }) => request<{ case: FarmCase }>('/cases', json('POST', d)),
+  createCase: (d: { type: CaseType; title: string; description: string; officerId?: string | null }) => request<{ case: FarmCase }>('/cases', json('POST', d)),
   caseMessage: (id: string, body: string) => request<{ message: CaseMessage }>(`/cases/${id}/messages`, json('POST', { body })),
   caseStatus: (id: string, status: CaseStatus) => request<{ case: FarmCase }>(`/cases/${id}/status`, json('PATCH', { status })),
   officerCases: () => request<{ cases: FarmCase[] }>('/officer/cases'),
@@ -269,6 +275,28 @@ export const api = {
     report: (id: string, reason: string, details?: string) => request<{ ok: true; hidden: boolean }>(`/community/posts/${id}/report`, json('POST', { reason, details: details || null })),
     queue: (status = 'hidden') => request<{ posts: CommunityPost[] }>(`/admin/community?status=${status}`),
     moderate: (id: string, decision: 'restore' | 'remove', note?: string) => request<{ ok: true }>(`/admin/community/${id}/moderate`, json('POST', { decision, note: note || null })),
+  },
+  coops: {
+    list: (p: { province?: string; district?: string; type?: string; q?: string } = {}) => request<{ coops: Coop[] }>(`/coops?${new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString()}`),
+    get: (id: string) => request<{ coop: Coop; news: CoopNews[]; application: CoopApplication | null }>(`/coops/${id}`),
+    mine: () => request<{ applications: CoopApplication[] }>('/coops/mine'),
+    apply: (id: string, d: { name: string; phone: string; village?: string | null; message?: string | null }) => request<{ application: CoopApplication }>(`/coops/${id}/apply`, json('POST', d)),
+    withdraw: (applicationId: string) => request<{ ok: true }>(`/coops/applications/${applicationId}/withdraw`, json('POST', {})),
+    adminList: () => request<{ coops: Coop[] }>('/admin/coops'),
+    create: (d: Record<string, unknown>) => request<{ coop: Coop }>('/admin/coops', json('POST', d)),
+    edit: (id: string, d: Record<string, unknown>) => request<{ coop: Coop }>(`/admin/coops/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/coops/${id}`, { method: 'DELETE' }),
+    addNews: (id: string, d: { title: string; body: string }) => request<{ news: CoopNews }>(`/admin/coops/${id}/news`, json('POST', d)),
+    removeNews: (id: string, newsId: string) => request<{ ok: true }>(`/admin/coops/${id}/news/${newsId}`, { method: 'DELETE' }),
+    applications: (status = 'pending') => request<{ applications: CoopApplication[] }>(`/admin/coop-applications?status=${status}`),
+    decide: (id: string, decision: 'approve' | 'reject', note?: string) => request<{ ok: true }>(`/admin/coop-applications/${id}/decide`, json('POST', { decision, note: note || null })),
+  },
+  alerts: {
+    list: () => request<{ alerts: FarmAlert[] }>('/alerts'),
+    adminList: () => request<{ alerts: FarmAlert[] }>('/admin/alerts'),
+    create: (d: Record<string, unknown>) => request<{ alert: FarmAlert }>('/admin/alerts', json('POST', d)),
+    edit: (id: string, d: Record<string, unknown>) => request<{ alert: FarmAlert }>(`/admin/alerts/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/alerts/${id}`, { method: 'DELETE' }),
   },
   adminStats: () => request<AdminStats>('/admin/stats'),
   adminAudit: () => request<{ entries: AuditEntry[] }>('/admin/audit'),

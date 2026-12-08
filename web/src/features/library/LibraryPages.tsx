@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { BookMarked, BookOpen, Bookmark, BookmarkCheck, CloudOff, Download, ExternalLink, LogIn, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { FileText, BookMarked, BookOpen, Bookmark, BookmarkCheck, CloudOff, Download, ExternalLink, LogIn, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, Chip, Segmented, Skeleton } from '../../components/ui/primitives';
@@ -141,6 +141,11 @@ export function DocumentPage() {
               ? <Button variant="ghost" onClick={() => { offlineDocs.remove(doc.id); setSaved(false); }}><Trash2 size={18} aria-hidden />{t('lib.removeOffline')}</Button>
               : <Button variant="secondary" onClick={() => { offlineDocs.save(doc); setSaved(true); }}><Download size={18} aria-hidden />{t('lib.saveOffline')}</Button>}
           </div>
+          {doc.pdfUrl && (
+            <a href={doc.pdfUrl} target="_blank" rel="noreferrer noopener" className="flex min-h-[56px] items-center gap-3 rounded-2xl bg-leaf-700 px-4 font-semibold text-white">
+              <FileText size={22} aria-hidden /><span className="flex-1">{t('lib.openPdf')}</span><ExternalLink size={18} aria-hidden />
+            </a>
+          )}
           <div className={clsx('space-y-4 text-[1.05rem] leading-8 text-ink-soft')}>
             {body.split(/\n{2,}/).map((para, i) => <p key={i} className="whitespace-pre-line">{para}</p>)}
           </div>

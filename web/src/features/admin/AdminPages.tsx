@@ -1,11 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { BookOpen, CheckCircle2, ChevronRight, History, Landmark, MessagesSquare, Pencil, Plus, Siren, Sparkles, Store, Tag, Trash2, UsersRound, XCircle } from 'lucide-react';
+import { BellRing, Building2, BookOpen, CheckCircle2, ChevronRight, History, Landmark, MessagesSquare, Pencil, Plus, Siren, Sparkles, Store, Tag, Trash2, UsersRound, XCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
-import { Badge, Button, Card, IconTile, Segmented, Skeleton, type Tone } from '../../components/ui/primitives';
+import { Badge, Button, Card, Chip, IconTile, Segmented, Skeleton, type Tone } from '../../components/ui/primitives';
 import { ConfirmDialog, EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { NumberInput, SelectInput, Sheet, TextInput, inputCls, num, todayIso } from '../../components/ui/form';
+import { PhotoPicker } from '../../components/ui/PhotoPicker';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { api, cloudMode, type AdminStats, type DocCategory, type MarketPrice, type ReviewStatus } from '../../lib/api';
@@ -16,7 +17,7 @@ import { PROVINCES } from '../../data/provinces';
 import { useMoneyFmt } from '../market/LiveMarket';
 
 /** Small edit + delete buttons for an admin list item. */
-function EditDelete({ onEdit, onDelete }: { onEdit?: () => void; onDelete: () => void }) {
+export function EditDelete({ onEdit, onDelete }: { onEdit?: () => void; onDelete: () => void }) {
   const { t } = useI18n();
   return (
     <>
@@ -26,8 +27,8 @@ function EditDelete({ onEdit, onDelete }: { onEdit?: () => void; onDelete: () =>
   );
 }
 
-const err = (m: string | null) => m && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{m}</p>;
-function Guard({ perm, children }: { perm: string; children: ReactNode }) {
+export const err = (m: string | null) => m && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{m}</p>;
+export function Guard({ perm, children }: { perm: string; children: ReactNode }) {
   const auth = useAuth();
   if (auth.status !== 'signedIn' || !auth.can(perm)) return <Navigate to="/more" replace />;
   return <>{children}</>;
@@ -42,6 +43,8 @@ export function AdminHubPage() {
     { to: '/admin/market', key: 'adm.moderation', icon: <Store size={22} />, perm: 'content:moderate' },
     { to: '/admin/prices', key: 'adm.prices', icon: <Tag size={22} />, perm: 'knowledge:manage' },
     { to: '/admin/users', key: 'admin.title', icon: <UsersRound size={22} />, perm: 'users:read' },
+    ...(cloudMode ? [{ to: '/admin/alerts', key: 'adm.alerts', icon: <BellRing size={22} />, perm: 'knowledge:manage' }] : []),
+    ...(cloudMode ? [{ to: '/admin/coops', key: 'adm.coops', icon: <Building2 size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/community', key: 'adm.community', icon: <MessagesSquare size={22} />, perm: 'content:moderate' }] : []),
     ...(cloudMode ? [{ to: '/admin/audit', key: 'adm.audit', icon: <History size={22} />, perm: 'audit:read' }] : []),
     ...(cloudMode && auth.me?.user.role === 'super_admin' ? [{ to: '/admin/ai', key: 'admin.ai', icon: <Sparkles size={22} />, perm: 'users:manage' }] : []),
@@ -202,7 +205,7 @@ export function AdminLibraryPage() {
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const emptyDoc = { titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: '' };
+  const emptyDoc = { titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: '', pdfUrl: '' };
   const [f, setF] = useState(emptyDoc);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
@@ -210,7 +213,7 @@ export function AdminLibraryPage() {
     setMsg(null);
     try {
       const { document: d } = await api.doc(id);
-      setF({ titleKm: d.titleKm, titleEn: d.titleEn ?? '', summaryKm: d.summaryKm ?? '', bodyKm: d.bodyKm, category: d.category, publisher: d.publisher, sourceUrl: d.sourceUrl ?? '', publishedOn: d.publishedOn ?? '' });
+      setF({ titleKm: d.titleKm, titleEn: d.titleEn ?? '', summaryKm: d.summaryKm ?? '', bodyKm: d.bodyKm, category: d.category, publisher: d.publisher, sourceUrl: d.sourceUrl ?? '', publishedOn: d.publishedOn ?? '', pdfUrl: d.pdfUrl ?? '' });
       setEditing(id); setCreating(true);
     } catch (e) { setMsg(errorMessage(lang, e)); }
   };
@@ -223,7 +226,7 @@ export function AdminLibraryPage() {
   const create = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null);
     try {
-      const body = { ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn || null };
+      const body = { ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn || null, pdfUrl: f.pdfUrl.trim() || null };
       if (editing) await api.admin.editDoc(editing, body); else await api.admin.createDoc(body);
       setCreating(false); setEditing(null); setF(emptyDoc); setStatus('draft'); list.reload();
     } catch (er) { setMsg(errorMessage(lang, er)); }
@@ -269,6 +272,7 @@ export function AdminLibraryPage() {
           <TextInput label={t('lib.publisher')} value={f.publisher} placeholder="MAFF, CARDI, FAO…" onChange={(e) => setF({ ...f, publisher: e.target.value })} />
           <TextInput label={t('adm.sourceUrl')} optional type="url" value={f.sourceUrl} onChange={(e) => setF({ ...f, sourceUrl: e.target.value })} />
           <TextInput label={t('adm.publishedOn')} optional type="date" value={f.publishedOn} onChange={(e) => setF({ ...f, publishedOn: e.target.value })} />
+          {cloudMode && <TextInput label={t('adm.pdfUrl')} optional help={t('adm.pdfHelp')} type="url" inputMode="url" placeholder="https://drive.google.com/…" value={f.pdfUrl} onChange={(e) => setF({ ...f, pdfUrl: e.target.value })} />}
           {err(msg)}
           <Button type="submit" size="lg" block>{t('form.save')}</Button>
         </form>
@@ -278,6 +282,7 @@ export function AdminLibraryPage() {
 }
 
 /* ---------------- Officer verification ---------------- */
+export const EXPERTISE = ['crops', 'livestock', 'veterinary', 'aquaculture', 'irrigation', 'soil', 'plant_protection', 'extension'] as const;
 export function AdminOfficersPage() {
   const { t, lang } = useI18n();
   const myId = useAuth().me?.user.id;
@@ -285,7 +290,7 @@ export function AdminOfficersPage() {
   const list = useApi(() => api.admin.officers(status).then((r) => r.officers), [status]);
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const emptyOfficer = { name: '', title: '', organization: '', provinceCode: 'PP', district: '', phone: '', email: '', verificationSource: '', accountPhone: '' };
+  const emptyOfficer = { name: '', title: '', organization: '', provinceCode: 'PP', district: '', phone: '', email: '', verificationSource: '', accountPhone: '', officeAddress: '', communes: '', workingHours: '', expertise: [] as string[], photo: null as string | null };
   const [f, setF] = useState(emptyOfficer);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
@@ -293,6 +298,8 @@ export function AdminOfficersPage() {
     e.preventDefault(); setMsg(null);
     const { accountPhone, ...rest } = f;
     const body = { ...rest, district: f.district || null, phone: f.phone || null, email: f.email || null,
+      officeAddress: f.officeAddress || null, workingHours: f.workingHours || null,
+      communes: f.communes.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean),
       // When editing, an empty account field keeps the current link.
       ...(editing && !accountPhone ? {} : { accountPhone: accountPhone || null }) };
     try {
@@ -319,7 +326,7 @@ export function AdminOfficersPage() {
               <p className="rounded-xl bg-cream px-3 py-2 text-xs text-ink-soft">{t('adm.verificationSource')}: {o.verificationSource}</p>
               <div className="flex flex-wrap gap-2">
                 <EditDelete
-                  onEdit={() => { setF({ name: o.name, title: o.title, organization: o.organization, provinceCode: o.provinceCode, district: o.district ?? '', phone: o.phone ?? '', email: o.email ?? '', verificationSource: o.verificationSource ?? '', accountPhone: '' }); setEditing(o.id); setCreating(true); }}
+                  onEdit={() => { setF({ name: o.name, title: o.title, organization: o.organization, provinceCode: o.provinceCode, district: o.district ?? '', phone: o.phone ?? '', email: o.email ?? '', verificationSource: o.verificationSource ?? '', accountPhone: '', officeAddress: o.officeAddress ?? '', communes: (o.communes ?? []).join(', '), workingHours: o.workingHours ?? '', expertise: o.expertise ?? [], photo: o.photo ?? null }); setEditing(o.id); setCreating(true); }}
                   onDelete={() => setDeleting({ id: o.id, title: o.name })} />
               </div>
               {o.status === 'pending' && (
@@ -344,7 +351,17 @@ export function AdminOfficersPage() {
           <TextInput label={t('adm.org')} value={f.organization} onChange={(e) => setF({ ...f, organization: e.target.value })} />
           <SelectInput label={t('onb.province')} value={f.provinceCode} onChange={(e) => setF({ ...f, provinceCode: e.target.value })} options={PROVINCES.map((p) => ({ value: p.code, label: lang === 'km' ? p.km : p.en }))} />
           <TextInput label={t('onb.district')} optional value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} />
+          {cloudMode && <TextInput label={t('off.communes')} optional help={t('coop.productsHelp')} value={f.communes} onChange={(e) => setF({ ...f, communes: e.target.value })} />}
           <TextInput label={t('adm.phone')} optional type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+          <TextInput label={t('off.office')} optional value={f.officeAddress} onChange={(e) => setF({ ...f, officeAddress: e.target.value })} />
+          {cloudMode && <TextInput label={t('off.hours')} optional placeholder={t('off.hoursPh')} value={f.workingHours} onChange={(e) => setF({ ...f, workingHours: e.target.value })} />}
+          <fieldset>
+            <legend className="mb-2 text-sm font-semibold text-ink-soft">{t('off.expertise')}</legend>
+            <div className="flex flex-wrap gap-2">
+              {EXPERTISE.map((x) => <Chip key={x} selected={f.expertise.includes(x)} onClick={() => setF({ ...f, expertise: f.expertise.includes(x) ? f.expertise.filter((y) => y !== x) : [...f.expertise, x] })}>{t(`off.ex.${x}` as MessageKey)}</Chip>)}
+            </div>
+          </fieldset>
+          {cloudMode && <PhotoPicker label={t('off.photo')} value={f.photo} onChange={(v) => setF({ ...f, photo: v })} max={400} />}
           <TextInput label="Email" optional type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
           <TextInput label={t('adm.accountPhone')} optional help={t('adm.accountPhoneHelp')} type="tel" value={f.accountPhone} onChange={(e) => setF({ ...f, accountPhone: e.target.value })} />
           <TextInput label={t('adm.verificationSource')} help={t('adm.verificationHelp')} value={f.verificationSource} onChange={(e) => setF({ ...f, verificationSource: e.target.value })} />

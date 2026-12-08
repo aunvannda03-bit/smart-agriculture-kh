@@ -13,7 +13,7 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   android: {
     allowMixedContent: false,
-    ...(withFirebase ? {} : { includePlugins: ['@capacitor/splash-screen', '@capacitor/status-bar'] }),
+    ...(withFirebase ? {} : { includePlugins: ['@capacitor/app', '@capacitor/splash-screen', '@capacitor/status-bar'] }),
   },
   plugins: {
     // Edge-to-edge on Android 15+: Capacitor passes the status/navigation bar sizes to CSS (--safe-area-inset-*).

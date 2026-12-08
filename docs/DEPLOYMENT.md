@@ -75,6 +75,10 @@ One-time setup in the Firebase console (project `smart-agriculture-463bb`):
    value as the repository secret `APPCHECK_DEBUG_TOKEN`; test APKs then send it. For the Play Store release,
    switch the app to Play Integrity (and the website to reCAPTCHA Enterprise, `VITE_RECAPTCHA_ENTERPRISE_KEY`).
 
+**Photos and PDFs on the free plan:** cooperative and officer photos are shrunk on the phone and stored with
+the record in Firestore. Library PDFs are linked, not uploaded: put the PDF in Google Drive (share "Anyone with
+the link") or use the publisher's URL. Firebase Storage uploads would need the paid Blaze plan.
+
 The owner's Google address (`aunvannda06@gmail.com`, as in Digital Care; set in `firebase/firestore.rules` and
 `VITE_OWNER_EMAIL`) becomes **super admin** on first sign-in. Everyone else starts as a farmer; the super admin
 gives staff roles in the app (Admin → Users). Phone-number sign-in is not offered in this mode (Firebase SMS

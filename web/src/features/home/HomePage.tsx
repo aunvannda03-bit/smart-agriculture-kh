@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, ChevronRight, CloudSun, Droplets, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, ScanSearch, SendHorizonal, Siren, Sparkles, Sprout, Volume2, VolumeX, X } from 'lucide-react';
+import { Bell, BookOpen, Building2, ChevronRight, MessagesSquare, Store, CloudSun, Droplets, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, ScanSearch, SendHorizonal, Siren, Sparkles, Sprout, Volume2, VolumeX, X } from 'lucide-react';
 import { Badge, Card, DemoBadge, IconTile, SectionHeader, type Tone } from '../../components/ui/primitives';
 import { AnimalCareIcon, CowIcon, PlantDoctorIcon } from '../../components/ui/icons';
 import { FarmScene } from '../../components/illustrations/FarmScene';
@@ -12,7 +12,8 @@ import { dayPart, formatLongDate } from '../../lib/format';
 import { useSpeechInput, useTextToSpeech } from '../../lib/speech';
 import { demoAnimals, demoCrops, demoTips } from '../../data/demo';
 import { useAuth } from '../../lib/auth';
-import { apiEnabled } from '../../lib/api';
+import { apiEnabled, cloudMode } from '../../lib/api';
+import { AlertCard, useAlerts } from '../alerts/AlertsPage';
 import { useFarmer } from '../../lib/useFarmer';
 import { AnimalCard, CropCard, TasksCard, WeatherCard } from '../farm/widgets';
 import { LiveWeatherCard } from '../weather/weather';
@@ -27,9 +28,13 @@ const QUICK_ACTIONS: QuickAction[] = [
   { key: 'quick.livestock', to: '/farm?tab=livestock', icon: <CowIcon size={26} />, tone: 'brown' },
   { key: 'quick.animalDisease', to: '/scan?mode=animal', icon: <AnimalCareIcon size={26} />, tone: 'amber' },
   { key: 'quick.identify', to: '/scan?mode=identify', icon: <ScanSearch size={26} />, tone: 'green' },
-  { key: 'quick.water', to: '/planned/water', icon: <Droplets size={26} />, tone: 'blue' },
+  { key: 'quick.water', to: '/water', icon: <Droplets size={26} />, tone: 'blue' },
   { key: 'quick.weather', to: '/weather', icon: <CloudSun size={26} />, tone: 'blue' },
   { key: 'quick.more', to: '/more', icon: <LayoutGrid size={26} />, tone: 'gray' },
+  { key: 'quick.library', to: '/library', icon: <BookOpen size={26} />, tone: 'green' },
+  { key: 'quick.chat', to: '/community', icon: <MessagesSquare size={26} />, tone: 'blue' },
+  { key: 'quick.coops', to: '/coops', icon: <Building2 size={26} />, tone: 'brown' },
+  { key: 'quick.market', to: '/market', icon: <Store size={26} />, tone: 'amber' },
 ];
 
 /** In-app reminder for tasks left undone on earlier days. Push notifications come with the Notifications module. */
@@ -215,6 +220,20 @@ function HelpCards() {
 function Tips() {
   const { t, lang } = useI18n();
   const tts = useTextToSpeech(lang);
+  const { status } = useAuth();
+  const alerts = useAlerts();
+  // Real news and warnings from staff for the farmer's province; sample tips only in demo mode.
+  if (cloudMode && status === 'signedIn') {
+    return (
+      <section aria-labelledby="tips-title">
+        <SectionHeader id="tips-title" title={t('home.tips')} action={t('common.seeAll')} to="/alerts" />
+        {alerts.data?.length === 0 && <Card className="p-4 text-sm text-ink-muted">{t('alert.noneSub')}</Card>}
+        <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
+          {alerts.data?.slice(0, 3).map((a) => <AlertCard key={a.id} a={a} clamp />)}
+        </div>
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="tips-title">
       <SectionHeader id="tips-title" title={t('home.tips')} extra={<DemoBadge />} />

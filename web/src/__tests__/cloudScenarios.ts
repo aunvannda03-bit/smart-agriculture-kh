@@ -452,4 +452,81 @@ export function scenarios(env: Env) {
     });
   });
 
+
+  describe('Firebase mode: cooperatives, alerts, officers', () => {
+    const PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    it('lets admins keep cooperatives and farmers find, join and follow them', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const f = await farmer('f1', 'TKO');
+      const k = (await a.post('/admin/coops', { name: 'Bati Organic Rice Cooperative', provinceCode: 'TKO', district: 'Bati', type: 'rice', memberCount: 120, products: ['Phka Rumduol rice', 'rice seed'], contactName: 'Sok Dara', contactPhone: '012 345 678', joinInfo: 'Own at least 0.5 ha of rice.', photo: PHOTO })).body.coop;
+      expect((await f.post('/admin/coops', { name: 'Fake', provinceCode: 'TKO', type: 'rice', memberCount: 1 })).status).toBe(403);
+      expect((await f.get('/coops?province=TKO&district=bati')).body.coops.map((x: { name: string }) => x.name)).toEqual(['Bati Organic Rice Cooperative']);
+      expect((await f.get('/coops?province=PP')).body.coops).toEqual([]);
+      expect((await f.get('/coops?q=seed')).body.coops).toHaveLength(1);
+      const app = (await f.post(`/coops/${k.id}/apply`, { name: 'Farmer f1', phone: '097 111 2222', village: 'Trapeang', message: 'I grow 2 ha.' })).body.application;
+      expect(app).toMatchObject({ status: 'pending', coopName: 'Bati Organic Rice Cooperative' });
+      expect((await f.post(`/coops/${k.id}/apply`, { name: 'Farmer f1', phone: '097 111 2222' })).body.error).toBe('already_applied');
+      expect((await f.get('/coops/mine')).body.applications[0].status).toBe('pending');
+      expect((await a.get('/admin/coop-applications')).body.applications).toHaveLength(1);
+      await a.post(`/admin/coop-applications/${app.id}/decide`, { decision: 'approve', note: 'Welcome! Meeting on Sunday.' });
+      const d = (await f.get(`/coops/${k.id}`)).body;
+      expect(d.application).toMatchObject({ status: 'approved', note: 'Welcome! Meeting on Sunday.' });
+      expect(d.coop).toMatchObject({ memberCount: 121, photo: PHOTO, contactPhone: '012 345 678' });
+      await a.post(`/admin/coops/${k.id}/news`, { title: 'Seed distribution', body: 'Collect seed at the office on Friday.' });
+      expect((await f.get(`/coops/${k.id}`)).body.news[0].title).toBe('Seed distribution');
+      expect((await f.get('/me/notifications')).body.notifications.map((x: { titleKey: string }) => x.titleKey)).toEqual(expect.arrayContaining(['notif.coopApproved', 'notif.coopNews']));
+      expect((await a.patch(`/admin/coops/${k.id}`, { memberCount: 130 })).body.coop.memberCount).toBe(130);
+      await a.del(`/admin/coops/${k.id}`);
+      expect((await f.get(`/coops/${k.id}`)).status).toBe(404);
+    });
+
+    it('lets a farmer withdraw a pending request', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const k = (await as(person('a1')).post('/admin/coops', { name: 'Kampot Pepper Group', provinceCode: 'KPT', type: 'cash_crops', memberCount: 40 })).body.coop;
+      const f = await farmer('f1');
+      const app = (await f.post(`/coops/${k.id}/apply`, { name: 'Farmer f1', phone: '097 111 2222' })).body.application;
+      expect((await f.post(`/coops/applications/${app.id}/withdraw`)).status).toBe(200);
+      expect((await f.get(`/coops/${k.id}`)).body.application).toBeNull();
+      expect((await f.post(`/coops/${k.id}/apply`, { name: 'Farmer f1', phone: '097 111 2222' })).status).toBe(201);
+    });
+
+    it('shows staff alerts to farmers in the chosen provinces until they expire', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const tko = await farmer('f1', 'TKO');
+      const pp = await farmer('f2', 'PP');
+      await a.post('/admin/alerts', { title: 'Flood warning: Bassac river', body: 'Water levels rising; move animals to high ground.', kind: 'flood', severity: 'danger', provinces: ['TKO'], validUntil: '2026-12-20', source: 'MOWRAM' });
+      await a.post('/admin/alerts', { title: 'Dry-season rice tip', body: 'Check seed quality before sowing.', kind: 'tip', severity: 'info' });
+      expect((await tko.get('/alerts')).body.alerts.map((x: { kind: string }) => x.kind)).toEqual(['flood', 'tip']);
+      expect((await pp.get('/alerts')).body.alerts.map((x: { kind: string }) => x.kind)).toEqual(['tip']);
+      expect((await tko.post('/admin/alerts', { title: 'Fake', body: 'Fake alert text', kind: 'other' })).status).toBe(403);
+      env.advance(20 * 86_400_000);
+      expect((await tko.get('/alerts')).body.alerts.map((x: { kind: string }) => x.kind)).toEqual(['tip']);
+    });
+
+    it('keeps officer photo, communes and hours, and sends a question to the chosen officer\'s province', async () => {
+      await farmer('a1'); await farmer('a2'); await setRole('a1', 'admin'); await setRole('a2', 'admin');
+      await farmer('off', 'PP'); await setRole('off', 'officer');
+      const o = (await as(person('a1')).post('/admin/officers', { name: 'Kim Sophea', title: 'Chief', organization: 'Bati District Office', provinceCode: 'TKO', district: 'Bati', communes: ['Trapeang Sab', 'Chambak'], workingHours: 'Mon–Fri 7:30–17:00', photo: PHOTO, verificationSource: 'PDAFF Takeo staff list', accountPhone: 'off@gmail.com' })).body.officer;
+      await as(person('a2')).post(`/admin/officers/${o.id}/verify`);
+      const f = await farmer('f1', 'KCH');
+      const listed = (await f.get('/officers?province=TKO&district=chambak')).body.officers[0];
+      expect(listed).toMatchObject({ name: 'Kim Sophea', photo: PHOTO, communes: ['Trapeang Sab', 'Chambak'], workingHours: 'Mon–Fri 7:30–17:00', canReceiveCases: true });
+      expect(listed).not.toHaveProperty('verificationSource');
+      const k = (await f.post('/cases', { type: 'crop_problem', title: 'Brown spots', description: 'Brown spots on rice leaves since Monday.', officerId: o.id })).body.case;
+      expect(k).toMatchObject({ provinceCode: 'TKO', officerId: o.id });
+      expect((await as(person('off')).get(`/cases/${k.id}`)).body.viewerRole).toBe('officer');
+    });
+
+    it('links a library document to its PDF', async () => {
+      await farmer('a1'); await farmer('a2'); await setRole('a1', 'admin'); await setRole('a2', 'admin');
+      const d = (await as(person('a1')).post('/admin/library', { titleKm: 'ការដាំស្រូវ', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF', pdfUrl: 'https://drive.google.com/file/d/abc/view' })).body.document;
+      expect((await as(person('a1')).post('/admin/library', { titleKm: 'x x x', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។', publisher: 'MAFF', pdfUrl: 'javascript:alert(1)' })).body.error).toBe('validation_error');
+      await as(person('a1')).post(`/admin/library/${d.id}/submit`);
+      await as(person('a2')).post(`/admin/library/${d.id}/approve`);
+      expect((await (await farmer('f1')).get(`/library/${d.id}`)).body.document.pdfUrl).toBe('https://drive.google.com/file/d/abc/view');
+    });
+  });
+
 }

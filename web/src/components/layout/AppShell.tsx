@@ -1,6 +1,7 @@
+import { Capacitor } from '@capacitor/core';
 import clsx from 'clsx';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { ArrowLeft, House, LayoutGrid, MessageCircleMore, ScanLine, Tractor } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -152,8 +153,33 @@ function SideNav() {
 /** Full-height screens without the tab bar (the AI chat needs the room for its composer and the keyboard). */
 const NO_TAB_BAR = ['/assistant'];
 
+/**
+ * Android back button: go back one screen at a time, as on any app; on Home it closes the app.
+ * (Without this, Capacitor's default can leave the app from deep screens.)
+ */
+function useAndroidBack() {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const path = useRef(pathname);
+  path.current = pathname;
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let remove: (() => void) | undefined;
+    void import('@capacitor/app').then(({ App }) => App.addListener('backButton', () => {
+      // An open sheet or dialog closes first.
+      const dialog = document.querySelector('[role="dialog"]');
+      if (dialog) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return; }
+      if (path.current === '/' || path.current === '/welcome') { void App.exitApp(); return; }
+      if (window.history.state?.idx > 0) navigate(-1);
+      else navigate('/', { replace: true });
+    })).then((h) => { remove = () => void h.remove(); });
+    return () => remove?.();
+  }, [navigate]);
+}
+
 export function AppShell() {
   const { pathname } = useLocation();
+  useAndroidBack();
   const tabBar = !NO_TAB_BAR.some((p) => pathname.startsWith(p));
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   return (

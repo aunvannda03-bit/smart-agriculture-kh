@@ -11,7 +11,7 @@ function StatusBadge({ m }: { m: AppModule }) {
   if (m.status === 'demo') return <DemoBadge />;
   if (m.status === 'sample') return <DemoBadge kind="sample" />;
   if (m.status === 'planned') return <Badge tone="gray">{t('common.comingPhase', { n: m.phase ?? 0 })}</Badge>;
-  return <Badge tone="green">{t('common.available')}</Badge>;
+  return null; // working modules need no label
 }
 
 const GROUPS: { id: AppModule['group']; key: MessageKey }[] = [
