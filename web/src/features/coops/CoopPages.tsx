@@ -12,11 +12,13 @@ import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { api, apiEnabled, type Coop, type CoopApplication, type CoopType } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
-import { useApi } from '../../lib/useApi';
+import { useApi, useDebounced } from '../../lib/useApi';
 import { formatLongDate } from '../../lib/format';
 import { PROVINCES } from '../../data/provinces';
 
-export const COOP_TYPES: CoopType[] = ['rice', 'vegetables', 'fruit', 'cash_crops', 'livestock', 'fishery', 'mixed', 'other'];
+/** Types offered in filters and forms (older records may still say cash_crops or mixed). */
+export const COOP_TYPES: CoopType[] = ['vegetables', 'rice', 'mango', 'banana', 'pepper', 'pineapple', 'fruit', 'livestock', 'fishery', 'other'];
+export const coopTypeLabel = (k: Pick<Coop, 'type' | 'typeOther'>, t: (key: MessageKey) => string) => (k.type === 'other' && k.typeOther ? k.typeOther : t(`coop.type.${k.type}` as MessageKey));
 export const APP_TONE: Record<CoopApplication['status'], Tone> = { pending: 'amber', approved: 'green', rejected: 'red', withdrawn: 'gray' };
 
 function SignInFirst() {
@@ -47,7 +49,7 @@ function CoopCard({ k }: { k: Coop }) {
           <p className="font-bold leading-snug">{k.name}</p>
           <p className="flex items-center gap-1 text-sm text-ink-muted"><MapPin size={14} aria-hidden />{[k.district, provinceName(k.provinceCode, lang)].filter(Boolean).join(', ')}</p>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="green">{t(`coop.type.${k.type}` as MessageKey)}</Badge>
+            <Badge tone="green">{coopTypeLabel(k, t)}</Badge>
             <span className="flex items-center gap-1 text-xs text-ink-muted"><UsersRound size={14} aria-hidden />{t('coop.members', { n: n(k.memberCount) })}</span>
           </div>
         </div>
@@ -64,7 +66,10 @@ export function CoopsPage() {
   const [province, setProvince] = useState(auth.me?.profile?.provinceCode ?? '');
   const [district, setDistrict] = useState('');
   const [type, setType] = useState<CoopType | ''>('');
-  const list = useApi(() => api.coops.list({ province, district: district.trim(), type }).then((r) => r.coops), [province, district, type], live && tab === 'find');
+  const [otherText, setOtherText] = useState('');
+  const otherQ = useDebounced(type === 'other' ? otherText.trim() : '');
+  // "Other" lets the farmer type their own word: it then searches names, products and the typed type.
+  const list = useApi(() => api.coops.list({ province, district: district.trim(), ...(type === 'other' ? (otherQ ? { q: otherQ } : { type }) : { type }) }).then((r) => r.coops), [province, district, type, otherQ], live && tab === 'find');
   const mine = useApi(() => api.coops.mine().then((r) => r.applications), [], live && tab === 'mine');
   if (!live) return <SignInFirst />;
   return (
@@ -82,6 +87,7 @@ export function CoopsPage() {
               <Chip selected={type === ''} onClick={() => setType('')}>{t('com.all')}</Chip>
               {COOP_TYPES.map((k) => <Chip key={k} selected={type === k} onClick={() => setType(k)}>{t(`coop.type.${k}` as MessageKey)}</Chip>)}
             </div>
+            {type === 'other' && <TextInput label={t('common.otherSpecify')} value={otherText} autoFocus onChange={(e) => setOtherText(e.target.value)} placeholder={t('common.otherPlaceholder')} />}
             {list.failed && <Card><ErrorState onRetry={list.reload} /></Card>}
             {!list.data && !list.failed && <Skeleton className="h-40" />}
             {list.data?.length === 0 && <Card><EmptyState icon={<Search size={28} />} title={t('coop.none')} body={t('coop.noneSub')} /></Card>}
@@ -141,7 +147,7 @@ export function CoopPage() {
             {k.photo && <img src={k.photo} alt="" className="max-h-64 w-full rounded-3xl object-cover" />}
             <div className="space-y-2">
               <h2 className="text-2xl font-bold leading-snug">{k.name}</h2>
-              <div className="flex flex-wrap gap-2"><Badge tone="green">{t(`coop.type.${k.type}` as MessageKey)}</Badge>{k.status !== 'active' && <Badge tone="gray">{t('coop.archived')}</Badge>}</div>
+              <div className="flex flex-wrap gap-2"><Badge tone="green">{coopTypeLabel(k, t)}</Badge>{k.status !== 'active' && <Badge tone="gray">{t('coop.archived')}</Badge>}</div>
             </div>
             <Card className="divide-y divide-line">
               {row(<MapPin size={18} />, t('coop.location'), [k.village, k.commune, k.district, provinceName(k.provinceCode, lang)].filter(Boolean).join(', '))}

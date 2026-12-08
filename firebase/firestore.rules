@@ -91,7 +91,7 @@ service cloud.firestore {
         allow update: if owns(userId) && changedOnly(['readAt']);
         allow create: if active() && data().from == uid()
           && data().keys().hasOnly(['kind', 'titleKey', 'params', 'link', 'readAt', 'from', 'createdAt'])
-          && data().titleKey in ['notif.caseNew', 'notif.caseReply', 'notif.caseStatus', 'notif.listingApproved', 'notif.listingRejected', 'notif.communityReply', 'notif.coopNews', 'notif.coopApproved', 'notif.coopRejected']
+          && data().titleKey in ['notif.caseNew', 'notif.caseReply', 'notif.caseStatus', 'notif.listingApproved', 'notif.listingRejected', 'notif.communityReply', 'notif.coopNews', 'notif.coopApproved', 'notif.coopRejected', 'notif.disasterStatus']
           && data().readAt == null && str(data().link, 200);
       }
     }
@@ -115,7 +115,7 @@ service cloud.firestore {
         // Editing: back to draft, with the editor as author, so a different person must approve the new text.
         || (resource.data.status != 'archived' && data().status == 'draft' && data().createdBy == uid()
             && data().reviewedBy == null && data().reviewedAt == null
-            && changedOnly(['titleKm', 'titleEn', 'summaryKm', 'summaryEn', 'bodyKm', 'bodyEn', 'category', 'publisher', 'sourceUrl', 'publishedOn', 'pdfUrl', 'subcategory', 'status', 'createdBy', 'reviewedBy', 'reviewedAt', 'updatedAt'])));
+            && changedOnly(['titleKm', 'titleEn', 'summaryKm', 'summaryEn', 'bodyKm', 'bodyEn', 'category', 'publisher', 'sourceUrl', 'publishedOn', 'pdfUrl', 'subcategory', 'thumbnail', 'categoryOther', 'status', 'createdBy', 'reviewedBy', 'reviewedAt', 'updatedAt'])));
       allow delete: if isAdmin();
     }
 
@@ -283,6 +283,25 @@ service cloud.firestore {
     match /opportunities/{oppId} {
       allow read: if (active() && resource.data.status == 'active') || isAdmin();
       allow write: if isAdmin();
+    }
+
+    /* ---------------- Disaster reports: farmer reports, admin checks, verified ones are published ---------------- */
+    match /disasters/{reportId} {
+      allow read: if (signedIn() && resource.data.reporterId == uid()) || (active() && resource.data.published == true) || isAdmin();
+      allow create: if active() && data().reporterId == uid() && data().status == 'pending' && data().published == false
+        && data().reviewedBy == null && data().reviewedAt == null && data().reviewNote == null && data().alertId == null
+        && data().type in ['heavy_rain', 'flood', 'landslide', 'storm', 'drought']
+        && data().severity in ['low', 'medium', 'high', 'critical']
+        && data().photos is list && data().photos.size() <= 3
+        && data().keys().hasOnly(['type', 'severity', 'provinceCode', 'district', 'commune', 'village', 'lat', 'lng', 'description', 'photos', 'thumb', 'videoUrl',
+          'reporterId', 'reporterName', 'status', 'published', 'reviewedBy', 'reviewedAt', 'reviewNote', 'alertId', 'createdAt', 'updatedAt']);
+      allow update: if (isAdmin() && data().reviewedBy == uid()
+          && data().status in ['reviewing', 'verified', 'unconfirmed', 'resolved']
+          && (data().published == false || data().status in ['verified', 'resolved'])
+          && changedOnly(['status', 'published', 'reviewNote', 'reviewedBy', 'reviewedAt', 'alertId', 'updatedAt']))
+        // Deleting an account removes the reporter's name from reports that were already checked.
+        || (signedIn() && resource.data.reporterId == uid() && data().reporterName == null && changedOnly(['reporterName']));
+      allow delete: if isAdmin() || (signedIn() && resource.data.reporterId == uid() && resource.data.status == 'pending');
     }
 
     /* ---------------- Agricultural statistics dashboard: admins edit, everyone reads ---------------- */

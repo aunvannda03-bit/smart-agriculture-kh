@@ -91,8 +91,14 @@ describe('core journeys', () => {
     expect(screen.getByRole('heading', { name: 'ស្ថិតិកសិកម្ម' })).toBeInTheDocument();
     expect(screen.getAllByText('៣៣,១៤៩').length).toBeGreaterThan(0);
     expect(screen.getByRole('img', { name: 'កំណើនវិស័យកសិកម្ម (តម្លៃថេរ)' })).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: 'បង្ហាញតារាង' })[2]);
-    expect(screen.getAllByText('-០.៤%').length).toBeGreaterThan(1);
+    // Charts show the last five years; the detailed data has every year, newest first.
+    expect(screen.queryByText('-០.៤%')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'បង្ហាញទិន្នន័យលម្អិត' })[2]);
+    expect(screen.getByText('-០.៤%')).toBeInTheDocument();
+    const rows = screen.getAllByRole('row').map((r) => r.textContent ?? '');
+    const growth = rows.filter((r) => /%$/.test(r) && r.length < 14);
+    expect(growth[0]).toContain('២០២៥');
+    expect(growth[growth.length - 1]).toContain('២០១៦');
   });
 
   it('My farm has a back button to Home', () => {

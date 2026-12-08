@@ -71,27 +71,37 @@ export const MAX_PDF_MB = 50;
 
 /** Uploads the PDF, shares it with "anyone with the link", and returns the link to store. */
 export async function uploadPdfToDrive(file: File): Promise<string> {
-  if (file.size > MAX_PDF_MB * 1024 * 1024) throw new DriveError('drive_too_large');
+  const name = file.name.toLowerCase().endsWith('.pdf') ? file.name : `${file.name}.pdf`;
+  return uploadToDrive(file, name, 'application/pdf', MAX_PDF_MB);
+}
+
+export const MAX_VIDEO_MB = 100;
+/** Uploads a video (e.g. for a disaster report) to the user's own Drive, shared by link. */
+export async function uploadVideoToDrive(file: File): Promise<string> {
+  return uploadToDrive(file, file.name || `video-${Date.now()}.mp4`, file.type || 'video/mp4', MAX_VIDEO_MB);
+}
+
+async function uploadToDrive(file: File, name: string, mime: string, maxMb: number): Promise<string> {
+  if (file.size > maxMb * 1024 * 1024) throw new DriveError('drive_too_large');
   const token = await accessToken();
   let parent: string | undefined;
   try { parent = await folderId(token); } catch { localStorage.removeItem('sa.driveFolder'); }
-  const name = file.name.toLowerCase().endsWith('.pdf') ? file.name : `${file.name}.pdf`;
   // Resumable upload: works for large files on slow connections.
   const start = await call('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', token, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'application/pdf', 'X-Upload-Content-Length': String(file.size) },
-    body: JSON.stringify({ name, mimeType: 'application/pdf', ...(parent ? { parents: [parent] } : {}) }),
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(file.size) },
+    body: JSON.stringify({ name, mimeType: mime, ...(parent ? { parents: [parent] } : {}) }),
   });
   const session = start.headers.get('Location');
   let id: string;
   if (session) {
-    const put = await call(session, token, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: file });
+    const put = await call(session, token, { method: 'PUT', headers: { 'Content-Type': mime }, body: file });
     id = ((await put.json()) as { id: string }).id;
   } else {
     // Some WebViews hide the Location header: fall back to a single multipart request.
     const boundary = `sa${Date.now()}`;
-    const meta = JSON.stringify({ name, mimeType: 'application/pdf', ...(parent ? { parents: [parent] } : {}) });
-    const body = new Blob([`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/pdf\r\n\r\n`, file, `\r\n--${boundary}--`]);
+    const meta = JSON.stringify({ name, mimeType: mime, ...(parent ? { parents: [parent] } : {}) });
+    const body = new Blob([`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`, file, `\r\n--${boundary}--`]);
     const r = await call('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', token, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
     id = ((await r.json()) as { id: string }).id;
   }

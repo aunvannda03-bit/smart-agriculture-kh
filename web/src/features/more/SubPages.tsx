@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Biohazard, Bug, Clock3, MapPin, MessagesSquare, UserRound, ShieldCheck, CircleCheck, Construction, FlaskConical, House, Landmark, Phone, Siren, Skull, TrendingDown, TrendingUp, Minus, Type } from 'lucide-react';
+import { Biohazard, Bug, MoreHorizontal, Clock3, MapPin, MessagesSquare, UserRound, ShieldCheck, CircleCheck, Construction, FlaskConical, House, Landmark, Phone, Siren, Skull, TrendingDown, TrendingUp, Minus, Type } from 'lucide-react';
 import { LanguageSwitch, Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, DemoBadge, IconTile, ListRow, Segmented, Skeleton, type Tone } from '../../components/ui/primitives';
 import { SelectInput, TextInput } from '../../components/ui/form';
@@ -16,6 +16,8 @@ import { PROVINCES } from '../../data/provinces';
 import { demoWeather, samplePrices, type SamplePrice } from '../../data/demo';
 import { moduleById } from '../../data/modules';
 import { WeatherCard } from '../farm/widgets';
+import { expertiseLabel } from '../../data/officers';
+import { DisasterReportSection } from '../disasters/DisasterPages';
 
 /* ---------------- Settings ---------------- */
 export function SettingsPage() {
@@ -67,15 +69,19 @@ export function OfficersPage() {
   const { t, lang } = useI18n();
   const auth = useAuth();
   const live = auth.status === 'signedIn';
-  // Farmers see the officers of their own province first; they can look elsewhere too.
-  const [province, setProvince] = useState(auth.me?.profile?.provinceCode ?? 'PP');
+  // Farmers see the officers of the province chosen in their profile first (the same place the
+  // weather uses); with no province chosen yet, all provinces. They can pick any other, or All.
+  const homeProvince = auth.me?.profile?.provinceCode ?? '';
+  const [province, setProvince] = useState(homeProvince);
+  const [picked, setPicked] = useState(false);
+  useEffect(() => { if (!picked) setProvince(homeProvince); }, [homeProvince, picked]);
   const [district, setDistrict] = useState('');
   const [all, setAll] = useState<Officer[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!live) return;
     setAll(null); setFailed(false);
-    api.officers(province).then((r) => setAll(r.officers)).catch(() => setFailed(true));
+    api.officers(province || undefined).then((r) => setAll(r.officers)).catch(() => setFailed(true));
   }, [live, province]);
   const list = useMemo(() => {
     const d = district.trim().toLowerCase();
@@ -92,7 +98,7 @@ export function OfficersPage() {
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3">
-              <SelectInput label={t('onb.province')} value={province} onChange={(e) => setProvince(e.target.value)} options={PROVINCES.map((p) => ({ value: p.code, label: lang === 'km' ? p.km : p.en }))} />
+              <SelectInput label={t('onb.province')} value={province} onChange={(e) => { setPicked(true); setProvince(e.target.value); }} options={[{ value: '', label: t('coop.allProvinces') }, ...PROVINCES.map((p) => ({ value: p.code, label: lang === 'km' ? p.km : p.en }))]} />
               <TextInput label={t('off.where')} value={district} onChange={(e) => setDistrict(e.target.value)} placeholder={t('coop.districtPh')} />
             </div>
             <div className="flex flex-wrap gap-2">
@@ -121,7 +127,7 @@ export function OfficersPage() {
                     {o.officeAddress && <p className="flex gap-2"><Landmark size={16} className="mt-0.5 shrink-0 text-leaf-700" aria-hidden /><span>{o.officeAddress}</span></p>}
                     {o.workingHours && <p className="flex gap-2"><Clock3 size={16} className="mt-0.5 shrink-0 text-leaf-700" aria-hidden /><span>{o.workingHours}</span></p>}
                   </div>
-                  {o.expertise.length > 0 && <div className="flex flex-wrap gap-1.5">{o.expertise.map((x) => <Badge key={x} tone="green">{t(`off.ex.${x}` as MessageKey)}</Badge>)}</div>}
+                  {o.expertise.length > 0 && <div className="flex flex-wrap gap-1.5">{o.expertise.map((x) => <Badge key={x} tone="green">{expertiseLabel(x, t)}</Badge>)}</div>}
                   <div className="flex flex-wrap gap-2">
                     {o.phone && <a href={`tel:${o.phone.replace(/\s/g, '')}`} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-leaf-700 px-4 text-sm font-semibold text-white"><Phone size={16} aria-hidden />{o.phone}</a>}
                     <Link to={`/cases/new?officer=${o.id}`} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-leaf-50 px-4 text-sm font-semibold text-leaf-800"><MessagesSquare size={16} aria-hidden />{t('off.ask')}</Link>
@@ -201,23 +207,27 @@ export function WeatherPage() {
 }
 
 /* ---------------- Urgent report ---------------- */
-type Issue = 'deaths' | 'contagious' | 'outbreak' | 'poison';
+type Issue = 'deaths' | 'contagious' | 'outbreak' | 'poison' | 'other';
 const ISSUES: { id: Issue; key: MessageKey; icon: JSX.Element }[] = [
   { id: 'deaths', key: 'report.deaths', icon: <Skull size={24} /> },
   { id: 'contagious', key: 'report.contagious', icon: <Biohazard size={24} /> },
   { id: 'outbreak', key: 'report.outbreak', icon: <Bug size={24} /> },
   { id: 'poison', key: 'report.poison', icon: <FlaskConical size={24} /> },
+  { id: 'other', key: 'report.other', icon: <MoreHorizontal size={24} /> },
 ];
 const STEPS: Record<Issue, MessageKey[]> = {
   deaths: ['report.now1', 'report.now2', 'report.now3', 'report.now4'],
   contagious: ['report.now1', 'report.now2', 'report.now3', 'report.now4'],
   outbreak: ['report.cropNow1', 'report.cropNow2', 'report.now4'],
   poison: ['report.poisonNow1', 'report.poisonNow2', 'report.now2', 'report.now4'],
+  other: ['report.otherNow1', 'report.now4'],
 };
 
 export function ReportPage() {
   const { t, n } = useI18n();
   const [issue, setIssue] = useState<Issue | null>(null);
+  const [otherText, setOtherText] = useState('');
+  const caseType = issue === 'deaths' ? 'mass_deaths' : issue === 'contagious' ? 'animal_health' : issue === 'poison' ? 'poisoning' : issue;
   return (
     <>
       <PageHeader back title={t('report.title')} subtitle={t('report.subtitle')} />
@@ -241,6 +251,9 @@ export function ReportPage() {
         </section>
         {issue && (
           <Card className="animate-rise p-5">
+            {issue === 'other' && (
+              <div className="mb-4"><TextInput label={t('report.otherWhat')} value={otherText} autoFocus maxLength={160} onChange={(e) => setOtherText(e.target.value)} placeholder={t('report.otherPh')} /></div>
+            )}
             <h2 className="mb-3 flex items-center gap-2 font-bold"><Siren size={20} className="text-alert-500" aria-hidden />{t('report.nowTitle')}</h2>
             <ol className="space-y-3">
               {STEPS[issue].map((k, idx) => (
@@ -249,11 +262,12 @@ export function ReportPage() {
                 </li>
               ))}
             </ol>
-            <Link to={`/cases/new?type=${issue === 'deaths' ? 'mass_deaths' : issue === 'contagious' ? 'animal_health' : issue}`} className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-leaf-700 font-semibold text-white hover:bg-leaf-800"><Siren size={20} aria-hidden />{t('report.sendCase')}</Link>
+            <Link to={`/cases/new?${new URLSearchParams({ type: caseType ?? 'other', ...(issue === 'other' && otherText.trim() ? { title: otherText.trim() } : {}) }).toString()}`} className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-leaf-700 font-semibold text-white hover:bg-leaf-800"><Siren size={20} aria-hidden />{t('report.sendCase')}</Link>
             <Link to="/officers" className="mt-2 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-leaf-50 font-semibold text-leaf-800"><Landmark size={20} aria-hidden />{t('report.findOfficer')}</Link>
           </Card>
         )}
         <Notice tone="info">{t('report.submitSoon')}</Notice>
+        <DisasterReportSection />
       </Page>
     </>
   );

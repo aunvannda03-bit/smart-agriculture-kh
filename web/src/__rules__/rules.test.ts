@@ -89,6 +89,24 @@ describe('direct writes that skip the app are refused', () => {
     });
   });
 
+  it('disaster reports: farmers send pending ones only; only published ones are public', async () => {
+    const r = { type: 'flood', severity: 'high', provinceCode: 'KCH', district: null, commune: null, village: null, lat: null, lng: null,
+      description: 'Water over the fields', photos: [], thumb: null, videoUrl: null, reporterId: 'f1', reporterName: 'f1',
+      status: 'pending', published: false, reviewedBy: null, reviewedAt: null, reviewNote: null, alertId: null, createdAt: at, updatedAt: at };
+    await assertFails(as('f1').doc('disasters/x1').set({ ...r, status: 'verified' }));
+    await assertFails(as('f1').doc('disasters/x1').set({ ...r, published: true }));
+    await assertFails(as('f1').doc('disasters/x1').set({ ...r, reporterId: 'f2' }));
+    await assertFails(as('f1').doc('disasters/x1').set({ ...r, type: 'earthquake' }));
+    await assertSucceeds(as('f1').doc('disasters/x1').set(r));
+    await assertFails(as('f2').doc('disasters/x1').get());
+    await assertFails(as('f1').doc('disasters/x1').update({ status: 'verified', published: true }));
+    await assertFails(as('a1').doc('disasters/x1').update({ status: 'reviewing', published: true, reviewedBy: 'a1', updatedAt: at }));
+    await assertFails(as('a1').doc('disasters/x1').update({ status: 'verified', published: true, reviewedBy: 'a2', updatedAt: at }));
+    await assertSucceeds(as('a1').doc('disasters/x1').update({ status: 'verified', published: true, reviewedBy: 'a1', reviewedAt: at, updatedAt: at }));
+    await assertSucceeds(as('f2').doc('disasters/x1').get());
+    await assertFails(as('f1').doc('disasters/x1').delete());
+  });
+
   it('only admins write the statistics, and only the one document', async () => {
     const stats = { share: [], valueAdded: [], growth: [], subsectors: [], note: '', updatedAt: at };
     await assertFails(as('f1').doc('stats/agri').set({ ...stats, updatedBy: 'f1' }));

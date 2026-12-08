@@ -1,19 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { DOC_CATS, subcategoriesFor } from '../../data/knowledge';
-import { inputCls } from '../../components/ui/form';
-import { FileText, BookMarked, BookOpen, Bookmark, BookmarkCheck, CloudOff, Download, ExternalLink, LogIn, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { DOC_CATS, subcategoriesFor, subcategoryLabel } from '../../data/knowledge';
+import { TextInput, inputCls } from '../../components/ui/form';
+import { ArrowUpDown, BookMarked, BookOpen, Bookmark, BookmarkCheck, Bug, CalendarDays, ChevronLeft, ChevronRight, CloudOff, Download, Droplets, ExternalLink, FileBarChart, FileText, Filter, Fish, FlaskConical, Info, Leaf, LogIn, Mountain, PawPrint, Search, ShieldCheck, Stethoscope, Trash2, Trees, Warehouse, Wheat } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
-import { Badge, Button, Card, Segmented, Skeleton } from '../../components/ui/primitives';
+import { Button, Card, Segmented, Skeleton } from '../../components/ui/primitives';
 import { EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { api, apiEnabled, type Doc, type DocCategory, type DocSummary } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { readStore, writeStore } from '../../lib/storage';
-import { useApi } from '../../lib/useApi';
-import { formatLongDate } from '../../lib/format';
+import { useApi, useDebounced } from '../../lib/useApi';
+import { formatLongDate, formatNumericDate } from '../../lib/format';
+import { readerLink } from './PdfReaderPage';
 
 const CATS = DOC_CATS as readonly DocCategory[];
 
@@ -26,23 +27,127 @@ export const offlineDocs = {
 };
 
 const title = (d: DocSummary, lang: 'km' | 'en') => (lang === 'en' && d.titleEn) || d.titleKm;
-const summary = (d: DocSummary, lang: 'km' | 'en') => (lang === 'en' && d.summaryEn) || d.summaryKm;
+
+/** Icon and colour per category, for cards without a cover image. */
+const CAT_LOOK: Record<DocCategory, { Icon: typeof Wheat; tint: string }> = {
+  crops: { Icon: Wheat, tint: 'bg-leaf-50 text-leaf-700' }, livestock: { Icon: PawPrint, tint: 'bg-harvest-50 text-harvest-700' },
+  aquaculture: { Icon: Fish, tint: 'bg-sky-50 text-sky-700' }, rubber: { Icon: Trees, tint: 'bg-leaf-50 text-leaf-800' },
+  diseases: { Icon: Stethoscope, tint: 'bg-alert-50 text-alert-700' }, pests: { Icon: Bug, tint: 'bg-alert-50 text-alert-700' },
+  soil: { Icon: Mountain, tint: 'bg-soil-50 text-soil-700' }, fertilizer: { Icon: FlaskConical, tint: 'bg-soil-50 text-soil-700' },
+  pesticide_safety: { Icon: ShieldCheck, tint: 'bg-harvest-50 text-harvest-700' }, organic: { Icon: Leaf, tint: 'bg-leaf-50 text-leaf-700' },
+  post_harvest: { Icon: Warehouse, tint: 'bg-harvest-50 text-harvest-700' }, water: { Icon: Droplets, tint: 'bg-sky-50 text-sky-700' },
+  report: { Icon: FileBarChart, tint: 'bg-sky-50 text-sky-800' }, other: { Icon: FileText, tint: 'bg-cream-100 text-ink-soft' },
+};
+
+export function docCategoryLabel(d: Pick<DocSummary, 'category' | 'subcategory' | 'categoryOther'>, t: (k: MessageKey) => string, lang: string) {
+  return subcategoryLabel(d.category, d.subcategory, lang) ?? (d.category === 'other' && d.categoryOther ? d.categoryOther : t(`dc.${d.category}` as MessageKey));
+}
+
+/** Where a card goes: straight to the PDF reader when there is a PDF, otherwise the document page. */
+export const docLink = (d: DocSummary, lang: 'km' | 'en') => (d.pdfUrl ? readerLink(d.pdfUrl, title(d, lang), d.id) : `/library/${d.id}`);
 
 function DocCard({ d, offline }: { d: DocSummary; offline?: boolean }) {
   const { t, lang } = useI18n();
+  const look = CAT_LOOK[d.category] ?? CAT_LOOK.other;
+  const date = d.publishedOn ? new Date(`${d.publishedOn}T00:00:00`) : new Date(d.updatedAt);
   return (
-    <Link to={`/library/${d.id}`}>
-      <Card className="flex h-full flex-col gap-2 p-4 transition-shadow hover:shadow-lift">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="green">{t(`dc.${d.category}` as MessageKey)}</Badge>
-          {d.isDemo && <Badge tone="amber">{t('common.demo')}</Badge>}
-          {offline && <Badge tone="blue"><CloudOff size={12} aria-hidden />{t('lib.savedOffline')}</Badge>}
+    <Link to={docLink(d, lang)} className="block min-w-0">
+      <Card className="flex h-full gap-2 p-2 transition-shadow hover:shadow-lift">
+        <div className="relative aspect-[3/4] w-[34%] shrink-0 overflow-hidden rounded-xl">
+          {d.thumbnail
+            ? <img src={d.thumbnail} alt="" loading="lazy" className="h-full w-full object-cover" />
+            : <span className={clsx('flex h-full w-full items-center justify-center', look.tint)}><look.Icon size={30} aria-hidden /></span>}
+          {d.pdfUrl && <span className="absolute bottom-1 left-1 rounded bg-alert-600 px-1 text-[9px] font-bold leading-4 text-white">PDF</span>}
         </div>
-        <p className="font-bold leading-snug">{title(d, lang)}</p>
-        {summary(d, lang) && <p className="line-clamp-2 text-sm text-ink-muted">{summary(d, lang)}</p>}
-        <p className="mt-auto text-xs text-ink-faint">{d.publisher}{d.publishedOn ? ` · ${formatLongDate(new Date(`${d.publishedOn}T00:00:00`), lang)}` : ''}</p>
+        <div className="flex min-w-0 flex-1 flex-col gap-1 py-0.5">
+          <span className={clsx('inline-flex max-w-full items-center gap-1 self-start truncate rounded-full px-2 py-0.5 text-[11px] font-semibold', look.tint)}>
+            <look.Icon size={11} className="shrink-0" aria-hidden /><span className="truncate">{docCategoryLabel(d, t, lang)}</span>
+          </span>
+          <p className="line-clamp-2 text-sm font-bold leading-snug">{title(d, lang)}</p>
+          <div className="mt-auto flex items-center gap-1 text-ink-muted">
+            <CalendarDays size={11} className="hidden shrink-0 min-[400px]:block" aria-hidden />
+            <span className="whitespace-nowrap text-[10.5px] tabular-nums">{formatNumericDate(date, lang)}</span>
+            {offline && <CloudOff size={12} className="shrink-0 text-sky-700" aria-label={t('lib.savedOffline')} />}
+            {d.isDemo && <span className="shrink-0 font-semibold text-harvest-700">{t('common.demo')}</span>}
+            <span className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-leaf-50 text-leaf-700"><ChevronRight size={14} aria-hidden /></span>
+          </div>
+        </div>
       </Card>
     </Link>
+  );
+}
+
+const PER_PAGE = [10, 15, 20] as const;
+type Sort = 'new' | 'old' | 'az';
+
+/** Page numbers to show: always 1 and the last, the current one and its neighbours, with … between. */
+export function pageItems(current: number, total: number): (number | '…')[] {
+  const set = new Set([1, total, current - 1, current, current + 1].filter((p) => p >= 1 && p <= total));
+  if (current <= 3) [2, 3].forEach((p) => p <= total && set.add(p));
+  const sorted = [...set].sort((a, b) => a - b);
+  const out: (number | '…')[] = [];
+  sorted.forEach((p, i) => { if (i && p - sorted[i - 1] > 1) out.push('…'); out.push(p); });
+  return out;
+}
+
+function Pager({ page, pages, total, onPage }: { page: number; pages: number; total: number; onPage: (p: number) => void }) {
+  const { t, n } = useI18n();
+  return (
+    <nav aria-label={t('lib.pages')} className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <Button variant="secondary" disabled={page <= 1} onClick={() => onPage(page - 1)} className="px-3"><ChevronLeft size={18} aria-hidden />{t('lib.prev')}</Button>
+        <div className="flex items-center gap-1.5">
+          {pageItems(page, pages).map((p, i) => p === '…'
+            ? <span key={`e${i}`} className="px-1 text-ink-muted" aria-hidden>…</span>
+            : <button key={p} type="button" onClick={() => onPage(p)} aria-current={p === page ? 'page' : undefined} aria-label={t('lib.pageN', { n: p })}
+                className={clsx('h-10 min-w-[40px] rounded-full px-2 font-semibold tabular-nums', p === page ? 'bg-leaf-700 text-white' : 'border border-line bg-white')}>{n(p)}</button>)}
+        </div>
+        <Button variant="secondary" disabled={page >= pages} onClick={() => onPage(page + 1)} className="px-3">{t('lib.next')}<ChevronRight size={18} aria-hidden /></Button>
+      </div>
+      <p className="flex items-center justify-center gap-2 rounded-2xl bg-leaf-50 px-3 py-2 text-sm text-ink-soft"><Info size={16} aria-hidden />{t('lib.totalLine', { total, page, pages })}</p>
+    </nav>
+  );
+}
+
+/** Cards two per row, with page size, sort and page numbers. */
+export function DocGrid({ docs, offlineIds }: { docs: DocSummary[]; offlineIds?: Set<string> }) {
+  const { t, lang } = useI18n();
+  const [perPage, setPerPage] = useState<number>(() => readStore('libPerPage', 10));
+  const [sort, setSort] = useState<Sort>('new');
+  const [page, setPage] = useState(1);
+  const top = useRef<HTMLDivElement>(null);
+  const sorted = useMemo(() => {
+    const at = (d: DocSummary) => d.publishedOn ?? d.updatedAt.slice(0, 10);
+    const copy = [...docs];
+    if (sort === 'az') copy.sort((a, b) => title(a, lang).localeCompare(title(b, lang), lang));
+    else copy.sort((a, b) => (sort === 'new' ? at(b).localeCompare(at(a)) : at(a).localeCompare(at(b))));
+    return copy;
+  }, [docs, sort, lang]);
+  const pages = Math.max(1, Math.ceil(sorted.length / perPage));
+  const current = Math.min(page, pages);
+  useEffect(() => setPage(1), [docs, perPage, sort]);
+  const go = (p: number) => { setPage(p); top.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  return (
+    <div ref={top} className="scroll-mt-24 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <label className="flex h-11 items-center gap-2 rounded-2xl border border-line bg-white pl-3 pr-2 text-sm">
+          <Filter size={16} className="text-leaf-700" aria-hidden /><span className="text-ink-muted">{t('lib.perPage')}</span>
+          <select value={perPage} onChange={(e) => { const v = Number(e.target.value); setPerPage(v); writeStore('libPerPage', v); }} className="bg-transparent font-bold text-leaf-800 focus:outline-none">
+            {PER_PAGE.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </label>
+        <label className="flex h-11 items-center gap-1.5 rounded-2xl border border-line bg-white pl-3 pr-2 text-sm">
+          <ArrowUpDown size={16} aria-hidden /><span className="sr-only">{t('lib.sort')}</span>
+          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="bg-transparent font-semibold focus:outline-none">
+            <option value="new">{t('lib.sortNew')}</option><option value="old">{t('lib.sortOld')}</option><option value="az">{t('lib.sortAz')}</option>
+          </select>
+        </label>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
+        {sorted.slice((current - 1) * perPage, current * perPage).map((d) => <DocCard key={d.id} d={d} offline={offlineIds?.has(d.id)} />)}
+      </div>
+      <Pager page={current} pages={pages} total={sorted.length} onPage={go} />
+    </div>
   );
 }
 
@@ -54,11 +159,14 @@ export function LibraryPage() {
   const [tab, setTab] = useState<'all' | 'bookmarks' | 'offline'>(live ? 'all' : 'offline');
   const [cat, setCat] = useState<DocCategory | ''>('');
   const [sub, setSub] = useState('');
-  const [q, setQ] = useState('');
-  const query = useMemo(() => { const p = new URLSearchParams(); if (cat) p.set('category', cat); if (sub) p.set('subcategory', sub); if (q.trim()) p.set('q', q.trim()); const s = p.toString(); return s ? `?${s}` : ''; }, [cat, sub, q]);
+  const [typed, setTyped] = useState('');
+  const [otherTyped, setOtherTyped] = useState('');
+  const q = useDebounced([typed, cat === 'other' ? otherTyped : ''].map((x) => x.trim()).filter(Boolean).join(' '));
+  const query = useMemo(() => { const p = new URLSearchParams(); if (cat) p.set('category', cat); if (sub) p.set('subcategory', sub); if (q) p.set('q', q); const s = p.toString(); return s ? `?${s}` : ''; }, [cat, sub, q]);
   const subs = cat ? subcategoriesFor(cat) : [];
   const list = useApi(() => (tab === 'bookmarks' ? api.bookmarks() : api.library(query)).then((r) => r.documents), [tab, query], live && tab !== 'offline');
   const saved = Object.values(offlineDocs.all());
+  const offlineIds = new Set(saved.map((d) => d.id));
 
   return (
     <>
@@ -71,10 +179,10 @@ export function LibraryPage() {
             <div className="relative">
               <Search size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-faint" aria-hidden />
               <label htmlFor="lib-q" className="sr-only">{t('lib.search')}</label>
-              <input id="lib-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('lib.search')} className="h-12 w-full rounded-2xl border border-line bg-white pl-12 pr-4 text-base focus:border-leaf-500 focus:outline-none" />
+              <input id="lib-q" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={t('lib.search')} className="h-12 w-full rounded-2xl border border-line bg-white pl-12 pr-4 text-base focus:border-leaf-500 focus:outline-none" />
             </div>
             {/* Filters under the search: category, then the item within it (e.g. Crops → Rice). */}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="lib-cat" className="mb-1.5 block text-sm font-semibold text-ink-soft">{t('lib.category')}</label>
                 <select id="lib-cat" value={cat} onChange={(e) => { setCat(e.target.value as DocCategory | ''); setSub(''); }} className={inputCls}>
@@ -95,6 +203,9 @@ export function LibraryPage() {
                   </select>
                 </div>
               )}
+              {cat === 'other' && (
+                <TextInput label={t('common.otherSpecify')} value={otherTyped} autoFocus onChange={(e) => setOtherTyped(e.target.value)} placeholder={t('common.otherPlaceholder')} />
+              )}
             </div>
           </>
         )}
@@ -105,15 +216,15 @@ export function LibraryPage() {
         {tab !== 'offline' && live && (
           <>
             {list.failed && <Card><ErrorState onRetry={list.reload} /></Card>}
-            {!list.data && !list.failed && <div className="grid gap-3 sm:grid-cols-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-32" />)}</div>}
+            {!list.data && !list.failed && <div className="grid grid-cols-2 gap-2.5">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-36" />)}</div>}
             {list.data?.length === 0 && <Card><EmptyState icon={<BookMarked size={28} />} title={t('lib.empty')} body={t('lib.emptySub')} /></Card>}
-            {list.data && list.data.length > 0 && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.data.map((d) => <DocCard key={d.id} d={d} offline={!!offlineDocs.get(d.id)} />)}</div>}
+            {list.data && list.data.length > 0 && <DocGrid docs={list.data} offlineIds={offlineIds} />}
           </>
         )}
         {tab === 'offline' && (
           saved.length === 0
             ? <Card><EmptyState icon={<CloudOff size={28} />} title={t('lib.offlineEmpty')} /></Card>
-            : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{saved.map((d) => <DocCard key={d.id} d={d} offline />)}</div>
+            : <DocGrid docs={saved} offlineIds={offlineIds} />
         )}
       </Page>
     </>
@@ -165,9 +276,9 @@ export function DocumentPage() {
               : <Button variant="secondary" onClick={() => { offlineDocs.save(doc); setSaved(true); }}><Download size={18} aria-hidden />{t('lib.saveOffline')}</Button>}
           </div>
           {doc.pdfUrl && (
-            <a href={doc.pdfUrl} target="_blank" rel="noreferrer noopener" className="flex min-h-[56px] items-center gap-3 rounded-2xl bg-leaf-700 px-4 font-semibold text-white">
-              <FileText size={22} aria-hidden /><span className="flex-1">{t('lib.openPdf')}</span><ExternalLink size={18} aria-hidden />
-            </a>
+            <Link to={readerLink(doc.pdfUrl, title(doc, lang), doc.id)} className="flex min-h-[56px] items-center gap-3 rounded-2xl bg-leaf-700 px-4 font-semibold text-white">
+              <FileText size={22} aria-hidden /><span className="flex-1">{t('lib.openPdf')}</span><ChevronRight size={18} aria-hidden />
+            </Link>
           )}
           <div className={clsx('space-y-4 text-[1.05rem] leading-8 text-ink-soft')}>
             {body.split(/\n{2,}/).map((para, i) => <p key={i} className="whitespace-pre-line">{para}</p>)}

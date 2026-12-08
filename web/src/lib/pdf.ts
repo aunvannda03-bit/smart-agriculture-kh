@@ -1,0 +1,157 @@
+// PDF helpers: load a PDF (from a Google Drive link or any https link), render pages with PDF.js,
+// make a cover thumbnail from page 1, and save or share the file on the phone.
+// PDF.js is loaded only when needed, so it does not slow down the rest of the app.
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { webConfig } from './firebase';
+
+export const MAX_PDF_BYTES = 50 * 1024 * 1024;
+
+export class PdfError extends Error {
+  constructor(public code: 'pdf_download_failed' | 'pdf_too_large' | 'pdf_unreadable', public detail?: string) { super(code); }
+}
+
+let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
+/** PDF.js (legacy build: works on older Android WebViews too). */
+export function pdfjs() {
+  pdfjsPromise ??= (async () => {
+    const lib = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const worker = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
+    lib.GlobalWorkerOptions.workerSrc = worker;
+    return lib as unknown as typeof import('pdfjs-dist');
+  })();
+  return pdfjsPromise;
+}
+
+/** The file id in a Google Drive link (…/file/d/ID/…, ?id=ID, open?id=ID), or null. */
+export function driveFileId(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (!/(^|\.)drive\.google\.com$|(^|\.)docs\.google\.com$|drive\.usercontent\.google\.com$/.test(u.hostname)) return null;
+    const m = u.pathname.match(/\/d\/([A-Za-z0-9_-]{10,})/);
+    return m?.[1] ?? u.searchParams.get('id');
+  } catch { return null; }
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64.replace(/^data:[^,]*,/, ''));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+const looksLikePdf = (b: Uint8Array) => b.length > 4 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46; // "%PDF"
+
+/** Downloads the PDF bytes. On the phone the request is made natively (no browser CORS limits). */
+export async function fetchPdfBytes(url: string): Promise<Uint8Array> {
+  const id = driveFileId(url);
+  const candidates = id
+    ? (Capacitor.isNativePlatform()
+      ? [`https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`, `https://drive.google.com/uc?export=download&id=${id}`]
+      : [`https://www.googleapis.com/drive/v3/files/${id}?alt=media&key=${encodeURIComponent(webConfig.apiKey)}`])
+    : [url];
+  let lastDetail = '';
+  for (const u of candidates) {
+    try {
+      let bytes: Uint8Array;
+      if (Capacitor.isNativePlatform()) {
+        const r = await CapacitorHttp.get({ url: u, responseType: 'blob', connectTimeout: 20_000, readTimeout: 120_000 });
+        if (r.status >= 400) { lastDetail = `HTTP ${r.status}`; continue; }
+        bytes = typeof r.data === 'string' ? base64ToBytes(r.data) : new Uint8Array(r.data as ArrayBuffer);
+      } else {
+        const r = await fetch(u);
+        if (!r.ok) { lastDetail = `HTTP ${r.status}`; continue; }
+        bytes = new Uint8Array(await r.arrayBuffer());
+      }
+      if (bytes.length > MAX_PDF_BYTES) throw new PdfError('pdf_too_large');
+      if (!looksLikePdf(bytes)) { lastDetail = 'not a PDF (the file may not be shared publicly)'; continue; }
+      return bytes;
+    } catch (e) {
+      if (e instanceof PdfError) throw e;
+      lastDetail = e instanceof Error ? e.message : String(e);
+    }
+  }
+  throw new PdfError('pdf_download_failed', lastDetail);
+}
+
+/** Opens a PDF from bytes with PDF.js. */
+export async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
+  const lib = await pdfjs();
+  try {
+    // PDF.js takes ownership of the buffer, so give it a copy and keep ours for saving/sharing.
+    return await lib.getDocument({
+      data: data.slice(), cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/',
+    }).promise;
+  } catch (e) {
+    throw new PdfError('pdf_unreadable', e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** A small cover image of page 1 (WebP, JPEG where WebP is not supported), as a data URL. */
+export async function pdfThumbnail(source: Blob | Uint8Array, width = 360): Promise<string> {
+  const bytes = source instanceof Uint8Array ? source : new Uint8Array(await source.arrayBuffer());
+  const doc = await openPdf(bytes);
+  try {
+    const page = await doc.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: width / base.width });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.min(Math.round(viewport.height), Math.round(width * 1.5));
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, canvas, viewport }).promise;
+    let url = canvas.toDataURL('image/webp', 0.72);
+    if (!url.startsWith('data:image/webp')) url = canvas.toDataURL('image/jpeg', 0.75);
+    // Keep the stored record small (Firestore documents are limited to 1 MB).
+    if (url.length > 180_000) url = canvas.toDataURL('image/jpeg', 0.55);
+    return url;
+  } finally { void doc.destroy(); }
+}
+
+const safeName = (s: string) => (s.replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'document');
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Saves the PDF on the device: Documents/Smart Agriculture on the phone, a normal download in a browser. */
+export async function downloadPdf(bytes: Uint8Array, title: string): Promise<string> {
+  const name = `${safeName(title)}.pdf`;
+  if (!Capacitor.isNativePlatform()) {
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return name;
+  }
+  const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  const path = `Smart Agriculture/${name}`;
+  await Filesystem.writeFile({ path, data: bytesToBase64(bytes), directory: Directory.Documents, recursive: true });
+  return `Documents/${path}`;
+}
+
+/** Opens the phone's share sheet with the PDF file (or the link where files cannot be shared). */
+export async function sharePdf(bytes: Uint8Array | null, title: string, link: string): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    const { Share } = await import('@capacitor/share');
+    if (bytes) {
+      const { Filesystem, Directory } = await import('@capacitor/filesystem');
+      const w = await Filesystem.writeFile({ path: `share/${safeName(title)}.pdf`, data: bytesToBase64(bytes), directory: Directory.Cache, recursive: true });
+      await Share.share({ title, files: [w.uri] });
+    } else {
+      await Share.share({ title, url: link });
+    }
+    return;
+  }
+  if (navigator.share) {
+    const file = bytes ? new File([bytes as BlobPart], `${safeName(title)}.pdf`, { type: 'application/pdf' }) : null;
+    if (file && navigator.canShare?.({ files: [file] })) await navigator.share({ title, files: [file] });
+    else await navigator.share({ title, url: link });
+    return;
+  }
+  await navigator.clipboard?.writeText(link);
+}

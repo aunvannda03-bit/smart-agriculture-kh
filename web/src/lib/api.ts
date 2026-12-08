@@ -68,10 +68,10 @@ export interface FinanceSummary {
   byCategory: { currency: Currency; kind: 'income' | 'expense'; category: TxCategory; total: number; count: number }[];
 }
 
-export type DocCategory = 'crops' | 'livestock' | 'aquaculture' | 'rubber' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'post_harvest' | 'water' | 'other';
+export type DocCategory = 'crops' | 'livestock' | 'aquaculture' | 'rubber' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'post_harvest' | 'water' | 'report' | 'other';
 export type ReviewStatus = 'draft' | 'in_review' | 'approved' | 'archived';
-export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null }
-export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null; pdfUrl?: string | null; subcategory?: string | null }
+export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null; pdfUrl?: string | null; subcategory?: string | null; thumbnail?: string | null; categoryOther?: string | null }
+export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null }
 export interface Officer { id: string; name: string; title: string; organization: string; provinceCode: string; district: string | null; commune: string | null; expertise: string[]; phone: string | null; email: string | null; officeAddress: string | null; verifiedAt: string | null; status?: 'pending' | 'verified' | 'rejected'; createdBy?: string | null; verificationSource?: string; photo?: string | null; communes?: string[]; workingHours?: string | null; canReceiveCases?: boolean }
 export type CaseType = 'crop_problem' | 'animal_health' | 'outbreak' | 'poisoning' | 'mass_deaths' | 'other';
 export type CaseStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
@@ -81,15 +81,23 @@ export interface MarketPrice { id: string; product: string; productKm: string; p
 export type ListingStatus = 'pending' | 'active' | 'rejected' | 'sold' | 'removed';
 export interface Listing { id: string; title: string; description: string | null; quantity: number; unit: string; price: number | null; currency: Currency; provinceCode: string; district: string | null; status: ListingStatus; moderationNote: string | null; reportCount: number; createdAt: string; sellerName?: string | null; sellerPhone?: string | null; mine?: boolean; reports?: { reason: string; details: string | null }[] }
 export type PostTopic = 'crops' | 'livestock' | 'fish' | 'water_soil' | 'market' | 'other';
-export interface CommunityPost { id: string; topic: PostTopic; text: string; provinceCode: string | null; authorName: string | null; authorRole: 'farmer' | 'officer' | 'staff'; status: 'active' | 'hidden' | 'removed'; commentCount: number; reportCount: number; createdAt: string; mine: boolean; reports?: { reason: string; details: string | null }[] }
+export interface CommunityPost { id: string; topic: PostTopic; text: string; provinceCode: string | null; authorName: string | null; authorRole: 'farmer' | 'officer' | 'staff'; status: 'active' | 'hidden' | 'removed'; commentCount: number; reportCount: number; createdAt: string; mine: boolean; reports?: { reason: string; details: string | null }[]; match?: 'exact' | 'similar' }
 export interface CommunityComment { id: string; text: string; authorName: string | null; authorRole: 'farmer' | 'officer' | 'staff'; status: string; createdAt: string; mine: boolean }
 export interface AdminStats { users: { total: number; newThisWeek: number; guests: number; byRole: Record<string, number> }; cases: { open: number; urgent: number; thisWeek: number }; queues: { listings: number; documents: number; officers: number; posts: number } }
 export interface AuditEntry { id: string; action: string; targetType: string; targetId: string; metadata: Record<string, unknown>; createdAt: string; actorName: string | null }
-export type CoopType = 'rice' | 'vegetables' | 'fruit' | 'cash_crops' | 'livestock' | 'fishery' | 'mixed' | 'other';
-export interface Coop { id: string; name: string; provinceCode: string; district: string | null; commune: string | null; village: string | null; type: CoopType; memberCount: number; products: string[]; contactName: string | null; contactPhone: string | null; description: string | null; joinInfo: string | null; photo: string | null; establishedYear: number | null; status: 'active' | 'archived' }
+export type DisasterType = 'heavy_rain' | 'flood' | 'landslide' | 'storm' | 'drought';
+export type DisasterSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type DisasterStatus = 'pending' | 'reviewing' | 'verified' | 'unconfirmed' | 'resolved';
+export interface DisasterReport {
+  id: string; type: DisasterType; severity: DisasterSeverity; provinceCode: string; district: string | null; commune: string | null; village: string | null;
+  lat: number | null; lng: number | null; description: string; photos: string[]; thumb: string | null; videoUrl: string | null;
+  status: DisasterStatus; published: boolean; reviewNote: string | null; reporterName: string | null; mine: boolean; createdAt: string; updatedAt: string;
+}
+export type CoopType = 'vegetables' | 'rice' | 'mango' | 'banana' | 'pepper' | 'pineapple' | 'fruit' | 'livestock' | 'fishery' | 'cash_crops' | 'mixed' | 'other';
+export interface Coop { id: string; name: string; provinceCode: string; district: string | null; commune: string | null; village: string | null; type: CoopType; typeOther: string | null; memberCount: number; products: string[]; contactName: string | null; contactPhone: string | null; description: string | null; joinInfo: string | null; photo: string | null; establishedYear: number | null; status: 'active' | 'archived' }
 export interface CoopNews { id: string; title: string; body: string; createdAt: string }
 export interface CoopApplication { id: string; coopId: string; coopName: string; userId: string; name: string; phone: string; village: string | null; message: string | null; status: 'pending' | 'approved' | 'rejected' | 'withdrawn'; note: string | null; createdAt: string; decidedAt: string | null }
-export type AlertKind = 'weather' | 'flood' | 'drought' | 'pest' | 'disease' | 'livestock' | 'market' | 'tip' | 'other';
+export type AlertKind = 'announcement' | 'weather' | 'heavy_rain' | 'flood' | 'landslide' | 'storm' | 'drought' | 'pest' | 'disease' | 'livestock' | 'market' | 'tip' | 'other';
 export interface FarmAlert { id: string; title: string; body: string; kind: AlertKind; severity: 'info' | 'warning' | 'danger'; provinces: string[]; validUntil: string | null; source: string | null; sourceUrl: string | null; status: 'active' | 'archived'; createdAt: string }
 export interface KnowledgeArticle { id: string; sector: string; item: string; topic: string; bodyKm: string; bodyEn: string | null; images: string[]; pdfUrl: string | null; source: string | null; updatedAt: string }
 export type OpportunityType = 'credit' | 'aid' | 'scholarship' | 'training' | 'market' | 'project';
@@ -301,6 +309,16 @@ export const api = {
     list: (sector: string, item?: string) => request<{ articles: KnowledgeArticle[] }>(`/knowledge?sector=${sector}${item ? `&item=${item}` : ''}`),
     save: (d: Record<string, unknown>) => request<{ article: KnowledgeArticle }>('/admin/knowledge', json('PUT', d)),
     remove: (id: string) => request<{ ok: true }>(`/admin/knowledge/${id}`, { method: 'DELETE' }),
+  },
+  disasters: {
+    list: (p: { type?: string; province?: string } = {}) => request<{ reports: DisasterReport[] }>(`/disasters?${new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString()}`),
+    mine: () => request<{ reports: DisasterReport[] }>('/disasters/mine'),
+    get: (id: string) => request<{ report: DisasterReport }>(`/disasters/${id}`),
+    create: (d: Record<string, unknown>) => request<{ report: DisasterReport }>('/disasters', json('POST', d)),
+    withdraw: (id: string) => request<{ ok: true }>(`/disasters/${id}`, { method: 'DELETE' }),
+    adminList: (status = '') => request<{ reports: DisasterReport[] }>(`/admin/disasters${status ? `?status=${status}` : ''}`),
+    review: (id: string, d: { status: Exclude<DisasterStatus, 'pending'>; note?: string | null; publish?: boolean }) => request<{ ok: true; published: boolean }>(`/admin/disasters/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/disasters/${id}`, { method: 'DELETE' }),
   },
   stats: {
     get: () => request<{ stats: AgriStats; saved: boolean }>('/stats/agri'),

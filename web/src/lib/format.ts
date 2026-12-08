@@ -26,6 +26,18 @@ export function formatLongDate(date: Date, lang: Lang): string {
   return `ថ្ងៃ${KM_DAYS[date.getDay()]} ទី${d} ខែ${KM_MONTHS[date.getMonth()]} ឆ្នាំ${y}`;
 }
 
+/** "05 ឧសភា ២០២៦" / "05 May 2026": for cards and lists. */
+export function formatShortDate(date: Date, lang: Lang): string {
+  if (lang === 'en') return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return `${toKhmerDigits(String(date.getDate()).padStart(2, '0'))} ${KM_MONTHS[date.getMonth()]} ${toKhmerDigits(String(date.getFullYear()))}`;
+}
+
+/** "05/12/2026" in the right numerals: for narrow cards. */
+export function formatNumericDate(date: Date, lang: Lang): string {
+  const s = `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`;
+  return lang === 'km' ? toKhmerDigits(s) : s;
+}
+
 /** "07:30" in the right numerals. */
 export function formatTime(hhmm: string, lang: Lang): string {
   return lang === 'km' ? toKhmerDigits(hhmm) : hhmm;

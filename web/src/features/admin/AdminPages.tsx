@@ -1,15 +1,16 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { BarChart3, BellRing, BookOpenText, Building2, Handshake, BookOpen, CheckCircle2, ChevronRight, History, Landmark, MessagesSquare, Pencil, Plus, Siren, Sparkles, Store, Tag, Trash2, UsersRound, XCircle } from 'lucide-react';
+import { BarChart3, BellRing, CloudRain, BookOpenText, Building2, Handshake, BookOpen, CheckCircle2, ChevronRight, History, Landmark, MessagesSquare, Pencil, Plus, Siren, Sparkles, Store, Tag, Trash2, UsersRound, XCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
-import { Badge, Button, Card, Chip, IconTile, Segmented, Skeleton, type Tone } from '../../components/ui/primitives';
+import { Badge, Button, Card, IconTile, Segmented, Skeleton, type Tone } from '../../components/ui/primitives';
 import { ConfirmDialog, EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { NumberInput, SelectInput, Sheet, TextInput, inputCls, num, todayIso } from '../../components/ui/form';
 import { PhotoPicker } from '../../components/ui/PhotoPicker';
-import { PdfField } from '../../components/ui/PdfField';
+import { CoverField, PdfField } from '../../components/ui/PdfField';
 import { DOC_CATS, subcategoriesFor } from '../../data/knowledge';
 import { useI18n } from '../../i18n/I18nProvider';
+import { EXPERTISE, isListed } from '../../data/officers';
 import type { MessageKey } from '../../i18n/km';
 import { api, cloudMode, type AdminStats, type DocCategory, type MarketPrice, type ReviewStatus } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
@@ -45,6 +46,7 @@ export function AdminHubPage() {
     { to: '/admin/market', key: 'adm.moderation', icon: <Store size={22} />, perm: 'content:moderate' },
     { to: '/admin/prices', key: 'adm.prices', icon: <Tag size={22} />, perm: 'knowledge:manage' },
     { to: '/admin/users', key: 'admin.title', icon: <UsersRound size={22} />, perm: 'users:read' },
+    ...(cloudMode ? [{ to: '/admin/disasters', key: 'dis.adminTitle', icon: <CloudRain size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/stats', key: 'stats.title', icon: <BarChart3 size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/alerts', key: 'adm.alerts', icon: <BellRing size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/opportunities', key: 'opp.title', icon: <Handshake size={22} />, perm: 'knowledge:manage' }] : []),
@@ -210,7 +212,7 @@ export function AdminLibraryPage() {
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const emptyDoc = { titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: '', pdfUrl: '', subcategory: '' };
+  const emptyDoc = { titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: '', pdfUrl: '', subcategory: '', thumbnail: null as string | null, categoryOther: '' };
   const [f, setF] = useState(emptyDoc);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
@@ -218,7 +220,7 @@ export function AdminLibraryPage() {
     setMsg(null);
     try {
       const { document: d } = await api.doc(id);
-      setF({ titleKm: d.titleKm, titleEn: d.titleEn ?? '', summaryKm: d.summaryKm ?? '', bodyKm: d.bodyKm, category: d.category, publisher: d.publisher, sourceUrl: d.sourceUrl ?? '', publishedOn: d.publishedOn ?? '', pdfUrl: d.pdfUrl ?? '', subcategory: d.subcategory ?? '' });
+      setF({ titleKm: d.titleKm, titleEn: d.titleEn ?? '', summaryKm: d.summaryKm ?? '', bodyKm: d.bodyKm, category: d.category, publisher: d.publisher, sourceUrl: d.sourceUrl ?? '', publishedOn: d.publishedOn ?? '', pdfUrl: d.pdfUrl ?? '', subcategory: d.subcategory ?? '', thumbnail: d.thumbnail ?? null, categoryOther: d.categoryOther ?? '' });
       setEditing(id); setCreating(true);
     } catch (e) { setMsg(errorMessage(lang, e)); }
   };
@@ -231,7 +233,7 @@ export function AdminLibraryPage() {
   const create = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null);
     try {
-      const body = { ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn || null, pdfUrl: f.pdfUrl.trim() || null, subcategory: subcategoriesFor(f.category).length && f.subcategory ? f.subcategory : null };
+      const body = { ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn || null, pdfUrl: f.pdfUrl.trim() || null, subcategory: subcategoriesFor(f.category).length && f.subcategory ? f.subcategory : null, categoryOther: f.category === 'other' && f.categoryOther.trim() ? f.categoryOther.trim() : null };
       if (editing) await api.admin.editDoc(editing, body); else await api.admin.createDoc(body);
       setCreating(false); setEditing(null); setF(emptyDoc); setStatus('draft'); list.reload();
     } catch (er) { setMsg(errorMessage(lang, er)); }
@@ -271,6 +273,7 @@ export function AdminLibraryPage() {
           <TextInput label={t('adm.titleKm')} value={f.titleKm} onChange={(e) => setF({ ...f, titleKm: e.target.value })} />
           <TextInput label={t('adm.titleEn')} optional value={f.titleEn} onChange={(e) => setF({ ...f, titleEn: e.target.value })} />
           <SelectInput label={t('fin.category')} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value as DocCategory, subcategory: '' })} options={CATS.map((c) => ({ value: c, label: t(`dc.${c}` as MessageKey) }))} />
+          {f.category === 'other' && <TextInput label={t('common.otherSpecify')} maxLength={80} value={f.categoryOther} onChange={(e) => setF({ ...f, categoryOther: e.target.value })} />}
           {subcategoriesFor(f.category).length > 0 && (
             <SelectInput label={t('lib.subcategory')} optional value={f.subcategory} onChange={(e) => setF({ ...f, subcategory: e.target.value })}
               options={[{ value: '', label: '—' }, ...subcategoriesFor(f.category).flatMap((g) => g.items.map((it) => ({ value: it.id, label: `${lang === 'km' ? g.group.km : g.group.en} › ${lang === 'km' ? it.km : it.en}` })))]} />
@@ -281,7 +284,9 @@ export function AdminLibraryPage() {
           <TextInput label={t('lib.publisher')} value={f.publisher} placeholder="MAFF, CARDI, FAO…" onChange={(e) => setF({ ...f, publisher: e.target.value })} />
           <TextInput label={t('adm.sourceUrl')} optional type="url" value={f.sourceUrl} onChange={(e) => setF({ ...f, sourceUrl: e.target.value })} />
           <TextInput label={t('adm.publishedOn')} optional type="date" value={f.publishedOn} onChange={(e) => setF({ ...f, publishedOn: e.target.value })} />
-          {cloudMode && <PdfField value={f.pdfUrl} onChange={(v) => setF({ ...f, pdfUrl: v })} />}
+          {cloudMode && <PdfField value={f.pdfUrl} onChange={(v) => setF((p) => ({ ...p, pdfUrl: v }))}
+            onFile={(file) => { void import('../../lib/pdf').then(({ pdfThumbnail }) => pdfThumbnail(file)).then((th) => setF((p) => ({ ...p, thumbnail: th }))).catch(() => undefined); }} />}
+          {cloudMode && <CoverField value={f.thumbnail} onChange={(v) => setF((p) => ({ ...p, thumbnail: v }))} pdfUrl={f.pdfUrl} />}
           {err(msg)}
           <Button type="submit" size="lg" block>{t('form.save')}</Button>
         </form>
@@ -291,7 +296,7 @@ export function AdminLibraryPage() {
 }
 
 /* ---------------- Officer verification ---------------- */
-export const EXPERTISE = ['crops', 'livestock', 'veterinary', 'aquaculture', 'irrigation', 'soil', 'plant_protection', 'extension'] as const;
+
 export function AdminOfficersPage() {
   const { t, lang } = useI18n();
   const myId = useAuth().me?.user.id;
@@ -299,14 +304,15 @@ export function AdminOfficersPage() {
   const list = useApi(() => api.admin.officers(status).then((r) => r.officers), [status]);
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const emptyOfficer = { name: '', title: '', organization: '', provinceCode: 'PP', district: '', phone: '', email: '', verificationSource: '', accountPhone: '', officeAddress: '', communes: '', workingHours: '', expertise: [] as string[], photo: null as string | null };
+  const emptyOfficer = { name: '', title: '', organization: '', provinceCode: 'PP', district: '', phone: '', email: '', verificationSource: '', accountPhone: '', officeAddress: '', communes: '', workingHours: '', expertise: [] as string[], expertiseOther: '', otherOn: false, photo: null as string | null };
   const [f, setF] = useState(emptyOfficer);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
   const create = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null);
-    const { accountPhone, ...rest } = f;
-    const body = { ...rest, district: f.district || null, phone: f.phone || null, email: f.email || null,
+    const { accountPhone, expertiseOther, otherOn, ...rest } = f;
+    const typed = otherOn ? expertiseOther.split(/[,،\n]/).map((x) => x.trim()).filter((x) => x.length >= 2) : [];
+    const body = { ...rest, expertise: [...new Set([...f.expertise, ...typed])], district: f.district || null, phone: f.phone || null, email: f.email || null,
       officeAddress: f.officeAddress || null, workingHours: f.workingHours || null,
       communes: f.communes.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean),
       // When editing, an empty account field keeps the current link.
@@ -335,7 +341,7 @@ export function AdminOfficersPage() {
               <p className="rounded-xl bg-cream px-3 py-2 text-xs text-ink-soft">{t('adm.verificationSource')}: {o.verificationSource}</p>
               <div className="flex flex-wrap gap-2">
                 <EditDelete
-                  onEdit={() => { setF({ name: o.name, title: o.title, organization: o.organization, provinceCode: o.provinceCode, district: o.district ?? '', phone: o.phone ?? '', email: o.email ?? '', verificationSource: o.verificationSource ?? '', accountPhone: '', officeAddress: o.officeAddress ?? '', communes: (o.communes ?? []).join(', '), workingHours: o.workingHours ?? '', expertise: o.expertise ?? [], photo: o.photo ?? null }); setEditing(o.id); setCreating(true); }}
+                  onEdit={() => { setF({ name: o.name, title: o.title, organization: o.organization, provinceCode: o.provinceCode, district: o.district ?? '', phone: o.phone ?? '', email: o.email ?? '', verificationSource: o.verificationSource ?? '', accountPhone: '', officeAddress: o.officeAddress ?? '', communes: (o.communes ?? []).join(', '), workingHours: o.workingHours ?? '', expertise: (o.expertise ?? []).filter(isListed), expertiseOther: (o.expertise ?? []).filter((x) => !isListed(x)).join(', '), otherOn: (o.expertise ?? []).some((x) => !isListed(x)), photo: o.photo ?? null }); setEditing(o.id); setCreating(true); }}
                   onDelete={() => setDeleting({ id: o.id, title: o.name })} />
               </div>
               {o.status === 'pending' && (
@@ -366,8 +372,24 @@ export function AdminOfficersPage() {
           {cloudMode && <TextInput label={t('off.hours')} optional placeholder={t('off.hoursPh')} value={f.workingHours} onChange={(e) => setF({ ...f, workingHours: e.target.value })} />}
           <fieldset>
             <legend className="mb-2 text-sm font-semibold text-ink-soft">{t('off.expertise')}</legend>
-            <div className="flex flex-wrap gap-2">
-              {EXPERTISE.map((x) => <Chip key={x} selected={f.expertise.includes(x)} onClick={() => setF({ ...f, expertise: f.expertise.includes(x) ? f.expertise.filter((y) => y !== x) : [...f.expertise, x] })}>{t(`off.ex.${x}` as MessageKey)}</Chip>)}
+            <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white">
+              {EXPERTISE.map((x) => (
+                <label key={x} className="flex min-h-[48px] cursor-pointer items-center gap-3 px-4 py-2 hover:bg-cream">
+                  <input type="checkbox" className="h-5 w-5 accent-leaf-700" checked={f.expertise.includes(x)} onChange={() => setF({ ...f, expertise: f.expertise.includes(x) ? f.expertise.filter((y) => y !== x) : [...f.expertise, x] })} />
+                  <span>{t(`off.ex.${x}` as MessageKey)}</span>
+                </label>
+              ))}
+              <label className="flex min-h-[48px] cursor-pointer items-center gap-3 px-4 py-2 hover:bg-cream">
+                <input type="checkbox" className="h-5 w-5 accent-leaf-700" checked={f.otherOn} onChange={() => setF({ ...f, otherOn: !f.otherOn })} />
+                <span>{t('coop.type.other')}</span>
+              </label>
+              {f.otherOn && (
+                <div className="px-4 py-3">
+                  <input aria-label={t('common.otherSpecify')} placeholder={t('common.otherSpecify')} value={f.expertiseOther} maxLength={180} autoFocus
+                    onChange={(e) => setF({ ...f, expertiseOther: e.target.value })} className={inputCls} />
+                  <p className="mt-1 text-xs text-ink-muted">{t('off.otherHelp')}</p>
+                </div>
+              )}
             </div>
           </fieldset>
           {cloudMode && <PhotoPicker label={t('off.photo')} value={f.photo} onChange={(v) => setF({ ...f, photo: v })} max={400} />}

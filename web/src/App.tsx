@@ -13,6 +13,8 @@ import { KnowledgeHome, KnowledgeItem, KnowledgeSector } from './features/knowle
 import { AdminOpportunitiesPage, OpportunitiesPage, OpportunityPage } from './features/opportunities/OpportunityPages';
 import { AboutPage } from './features/about/AboutPage';
 import { AdminStatsPage, StatsPage } from './features/stats/StatsPage';
+import { PdfReaderPage } from './features/library/PdfReaderPage';
+import { AdminDisastersPage, DisasterDetailPage, DisastersPage, NewDisasterPage } from './features/disasters/DisasterPages';
 import { AdminAlertsPage, AdminCoopsPage } from './features/admin/AdminContentPages';
 import { ScannerPage } from './features/scanner/ScannerPage';
 import { MyFarmPage } from './features/farm/MyFarmPage';
@@ -128,6 +130,11 @@ export function AppRoutes() {
         <Route path="admin/opportunities" element={<AdminOpportunitiesPage />} />
         <Route path="about" element={<AboutPage />} />
         <Route path="stats" element={<StatsPage />} />
+        <Route path="reader" element={<PdfReaderPage />} />
+        <Route path="disasters" element={<DisastersPage />} />
+        <Route path="disasters/new" element={<NewDisasterPage />} />
+        <Route path="disasters/:id" element={<DisasterDetailPage />} />
+        <Route path="admin/disasters" element={<AdminDisastersPage />} />
         <Route path="admin/stats" element={<AdminStatsPage />} />
         <Route path="admin/coops" element={<AdminCoopsPage />} />
         <Route path="admin/alerts" element={<AdminAlertsPage />} />

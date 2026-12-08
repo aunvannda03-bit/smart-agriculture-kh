@@ -69,7 +69,7 @@ export function NewCasePage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [type, setType] = useState<CaseType>((params.get('type') as CaseType) || 'crop_problem');
-  const [title, setTitle] = useState(''); const [desc, setDesc] = useState('');
+  const [title, setTitle] = useState(params.get('title') ?? ''); const [desc, setDesc] = useState('');
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   if (auth.status !== 'signedIn') return <SignInFirst titleKey="case.new" />;
   const officerId = params.get('officer');

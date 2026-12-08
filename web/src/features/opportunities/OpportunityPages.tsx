@@ -2,6 +2,7 @@
 // Admins publish them (AdminOpportunitiesPage); farmers see those for their province or the whole country.
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { readerLink } from '../library/PdfReaderPage';
 import { Banknote, CalendarClock, ExternalLink, FileText, GraduationCap, Handshake, HeartHandshake, Landmark, LogIn, Phone, Plus, School, Store } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
@@ -122,7 +123,7 @@ export function OpportunityPage() {
             <div className="flex flex-wrap gap-2">
               {o.contactPhone && <a href={`tel:${o.contactPhone.replace(/\s/g, '')}`} className="inline-flex h-12 items-center gap-2 rounded-2xl bg-leaf-700 px-4 font-semibold text-white"><Phone size={18} aria-hidden />{o.contactName ? `${o.contactName} · ` : ''}{o.contactPhone}</a>}
               {o.link && <a href={o.link} target="_blank" rel="noreferrer noopener" className="inline-flex h-12 items-center gap-2 rounded-2xl bg-leaf-50 px-4 font-semibold text-leaf-800"><ExternalLink size={18} aria-hidden />{t('opp.moreInfo')}</a>}
-              {o.pdfUrl && <a href={o.pdfUrl} target="_blank" rel="noreferrer noopener" className="inline-flex h-12 items-center gap-2 rounded-2xl bg-leaf-50 px-4 font-semibold text-leaf-800"><FileText size={18} aria-hidden />{t('lib.openPdf')}</a>}
+              {o.pdfUrl && <Link to={readerLink(o.pdfUrl, o.title)} className="inline-flex h-12 items-center gap-2 rounded-2xl bg-leaf-50 px-4 font-semibold text-leaf-800"><FileText size={18} aria-hidden />{t('lib.openPdf')}</Link>}
             </div>
             <Notice tone="info">{t('opp.checkNote')}</Notice>
           </>

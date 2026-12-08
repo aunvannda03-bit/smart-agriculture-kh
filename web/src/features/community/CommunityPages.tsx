@@ -1,9 +1,9 @@
 // Farmer community (Phase 5): questions and experience from farmers, with replies marked when they come
 // from an officer or staff. Not verified advice — the page says so. Three reports hide a post until a
 // moderator decides.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Flag, LogIn, MessageCircle, Plus, SendHorizonal, ShieldCheck, Trash2, UsersRound } from 'lucide-react';
+import { Flag, LogIn, MessageCircle, Plus, Search, SendHorizonal, ShieldCheck, Trash2, UsersRound, X } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, Chip, Skeleton } from '../../components/ui/primitives';
@@ -52,6 +52,7 @@ function PostCard({ p }: { p: CommunityPost }) {
       <Card className="space-y-2 p-4 transition-shadow hover:shadow-lift">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="blue">{t(`com.topic.${p.topic}` as MessageKey)}</Badge>
+          {p.match && <Badge tone={p.match === 'exact' ? 'green' : 'gray'}>{t(p.match === 'exact' ? 'com.matchExact' : 'com.matchSimilar')}</Badge>}
           {prov && <span className="text-xs text-ink-muted">{lang === 'km' ? prov.km : prov.en}</span>}
         </div>
         <p className="line-clamp-4 whitespace-pre-line">{p.text}</p>
@@ -68,7 +69,14 @@ export function CommunityPage() {
   const { t, lang } = useI18n();
   const live = useAuth().status === 'signedIn';
   const [topic, setTopic] = useState<PostTopic | ''>('');
-  const list = useApi(() => api.community.posts({ topic }).then((r) => r.posts), [topic], live);
+  const [searching, setSearching] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [q, setQ] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  // Search a moment after typing stops, so each letter does not start a new request.
+  useEffect(() => { const id = setTimeout(() => setQ(typed.trim()), 350); return () => clearTimeout(id); }, [typed]);
+  useEffect(() => { if (searching) searchRef.current?.focus(); }, [searching]);
+  const list = useApi(() => api.community.posts({ topic, q }).then((r) => r.posts), [topic, q], live);
   const [writing, setWriting] = useState(false);
   const [f, setF] = useState<{ topic: PostTopic; text: string }>({ topic: 'crops', text: '' });
   const [msg, setMsg] = useState<string | null>(null);
@@ -84,16 +92,32 @@ export function CommunityPage() {
   return (
     <>
       <PageHeader back title={t('com.title')} subtitle={t('com.subtitle')}
-        actions={<Button size="icon" aria-label={t('com.new')} onClick={() => setWriting(true)}><Plus size={22} aria-hidden /></Button>} />
+        actions={<>
+          <Button size="icon" variant="ghost" aria-label={t('com.search')} aria-expanded={searching} onClick={() => { setSearching((v) => !v); if (searching) setTyped(''); }}>
+            {searching ? <X size={22} aria-hidden /> : <Search size={22} aria-hidden />}
+          </Button>
+          <Button size="icon" aria-label={t('com.new')} onClick={() => setWriting(true)}><Plus size={22} aria-hidden /></Button>
+        </>} />
       <Page className="space-y-4 pt-5">
-        <Notice tone="info">{t('com.notice')}</Notice>
+        {searching && (
+          <form role="search" onSubmit={(e) => { e.preventDefault(); setQ(typed.trim()); }}>
+            <label className="relative block">
+              <span className="sr-only">{t('com.search')}</span>
+              <Search size={20} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" aria-hidden />
+              <input ref={searchRef} type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={t('com.searchPlaceholder')} className={clsx(inputCls, 'pl-10')} />
+            </label>
+            {q && list.data && <p className="mt-2 text-sm text-ink-muted" aria-live="polite">{t('com.searchResults', { count: list.data.length })}</p>}
+          </form>
+        )}
+        {!q && <Notice tone="info">{t('com.notice')}</Notice>}
         <div className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4" role="group" aria-label={t('com.topic')}>
           <Chip selected={topic === ''} onClick={() => setTopic('')}>{t('com.all')}</Chip>
           {TOPICS.map((k) => <Chip key={k} selected={topic === k} onClick={() => setTopic(k)}>{t(`com.topic.${k}` as MessageKey)}</Chip>)}
         </div>
         {list.failed && <Card><ErrorState onRetry={list.reload} /></Card>}
         {!list.data && !list.failed && <Skeleton className="h-40" />}
-        {list.data?.length === 0 && <Card><EmptyState icon={<UsersRound size={28} />} title={t('com.empty')} body={t('com.emptySub')}
+        {list.data?.length === 0 && q && <Card><EmptyState icon={<Search size={28} />} title={t('com.searchNone')} body={t('com.searchNoneSub')} /></Card>}
+        {list.data?.length === 0 && !q && <Card><EmptyState icon={<UsersRound size={28} />} title={t('com.empty')} body={t('com.emptySub')}
           action={<Button onClick={() => setWriting(true)}><Plus size={18} aria-hidden />{t('com.new')}</Button>} /></Card>}
         <div className="space-y-3">{list.data?.map((p) => <PostCard key={p.id} p={p} />)}</div>
       </Page>

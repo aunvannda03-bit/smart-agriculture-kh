@@ -1,31 +1,46 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, CheckCheck, Moon } from 'lucide-react';
+import { Bell, CheckCheck, ChevronRight, CloudRain, Megaphone, Moon } from 'lucide-react';
+import { usePendingDisasters } from '../disasters/DisasterPages';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
-import { Button, Card, Skeleton, Toggle } from '../../components/ui/primitives';
+import { Button, Card, Segmented, Skeleton, Toggle } from '../../components/ui/primitives';
 import { EmptyState, ErrorState, Notice } from '../../components/ui/states';
-import { TextInput } from '../../components/ui/form';
+import { SelectInput, Sheet, TextInput, inputCls, todayIso } from '../../components/ui/form';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
-import { api, type NotificationPrefs } from '../../lib/api';
-import { useAuth } from '../../lib/auth';
+import { api, cloudMode, type FarmAlert, type NotificationPrefs } from '../../lib/api';
+import { AlertCard } from '../alerts/AlertsPage';
+import { errorMessage, useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { formatLongDate } from '../../lib/format';
 import { readStore, writeStore } from '../../lib/storage';
 
-/** Unread count for the bell on Home. Polls gently (every 2 minutes) while the app is open. */
+/** Notices and alerts already seen on the bell page, so the badge counts only new ones. */
+const seenAlerts = {
+  get: () => new Set(readStore<string[]>('seenAlerts', [])),
+  mark: (ids: string[]) => writeStore('seenAlerts', [...new Set([...readStore<string[]>('seenAlerts', []), ...ids])].slice(-300)),
+};
+
+/** Unread count for the bell on Home: personal notifications plus notices not seen yet. Polls every 2 minutes. */
 export function useUnreadCount() {
-  const live = useAuth().status === 'signedIn';
+  const auth = useAuth();
+  const live = auth.status === 'signedIn';
+  const reviewer = live && cloudMode && auth.can('knowledge:manage');
   const [n, setN] = useState(0);
   useEffect(() => {
     if (!live) return;
     let alive = true;
-    const load = () => api.notifications().then((r) => alive && setN(r.unread)).catch(() => undefined);
+    const load = () => Promise.all([
+      api.notifications().then((r) => r.unread).catch(() => 0),
+      cloudMode ? api.alerts.list().then((r) => { const seen = seenAlerts.get(); return r.alerts.filter((a) => !seen.has(a.id)).length; }).catch(() => 0) : Promise.resolve(0),
+      // Admins: disaster reports waiting for a check.
+      reviewer ? api.disasters.adminList('pending').then((r) => r.reports.length).catch(() => 0) : Promise.resolve(0),
+    ]).then(([a, b, c]) => alive && setN(a + b + c));
     load();
     const id = setInterval(load, 120_000);
     return () => { alive = false; clearInterval(id); };
-  }, [live]);
+  }, [live, reviewer]);
   return n;
 }
 
@@ -38,7 +53,13 @@ export const localPrefs = {
 export function NotificationsPage() {
   const { t, lang } = useI18n();
   const live = useAuth().status === 'signedIn';
+  const auth = useAuth();
   const list = useApi(() => api.notifications(), [], live);
+  const notices = useApi(() => api.alerts.list().then((r) => r.alerts), [], live && cloudMode);
+  const canSend = live && cloudMode && auth.can('knowledge:manage');
+  const [sending, setSending] = useState(false);
+  useEffect(() => { if (notices.data) seenAlerts.mark(notices.data.map((a) => a.id)); }, [notices.data]);
+  const pendingReports = usePendingDisasters(canSend);
   const prefsQ = useApi(() => api.notificationPrefs().then((r) => r.prefs), [], live);
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [local, setLocal] = useState(localPrefs.get());
@@ -59,8 +80,23 @@ export function NotificationsPage() {
     <>
       <PageHeader back title={t('notif.title')} actions={live && list.data?.unread ? <Button variant="ghost" size="icon" aria-label={t('notif.markAll')} onClick={async () => { await api.markRead(); list.reload(); }}><CheckCheck size={20} aria-hidden /></Button> : undefined} />
       <Page className="space-y-6 pt-5">
+        {canSend && (
+          <Button size="lg" block onClick={() => setSending(true)}><Megaphone size={20} aria-hidden />{t('notif.broadcast')}</Button>
+        )}
+        {pendingReports > 0 && (
+          <Link to="/admin/disasters" className="flex min-h-[56px] items-center gap-3 rounded-2xl border-2 border-harvest-100 bg-harvest-50 px-4 py-3 font-semibold text-harvest-700">
+            <CloudRain size={22} aria-hidden /><span className="flex-1">{t('dis.pendingNotice', { n: pendingReports })}</span><ChevronRight size={18} aria-hidden />
+          </Link>
+        )}
+        {notices.data && notices.data.length > 0 && (
+          <section className="space-y-3" aria-labelledby="nn">
+            <h2 id="nn" className="text-lg font-bold">{t('notif.notices')}</h2>
+            {notices.data.map((a) => <AlertCard key={a.id} a={a} clamp />)}
+          </section>
+        )}
         {live && (
           <section className="space-y-3">
+            {notices.data && notices.data.length > 0 && <h2 className="text-lg font-bold">{t('notif.mine')}</h2>}
             {list.failed && <Card><ErrorState onRetry={list.reload} /></Card>}
             {!list.data && !list.failed && <Skeleton className="h-32" />}
             {list.data?.notifications.length === 0 && <Card><EmptyState icon={<Bell size={28} />} title={t('notif.empty')} /></Card>}
@@ -102,6 +138,50 @@ export function NotificationsPage() {
           <Notice tone="integration">{t('notif.pushNote')}</Notice>
         </section>
       </Page>
+      {canSend && <BroadcastSheet open={sending} onClose={() => setSending(false)} onSent={notices.reload} />}
     </>
+  );
+}
+
+const DURATIONS = [1, 3, 7, 14, 30] as const;
+const plusDays = (iso: string, days: number) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/** Admin: a notice to every user, shown on everyone's bell page until the chosen day ends. */
+function BroadcastSheet({ open, onClose, onSent }: { open: boolean; onClose: () => void; onSent: () => void }) {
+  const { t, n, lang } = useI18n();
+  const [f, setF] = useState({ title: '', body: '', severity: 'info' as FarmAlert['severity'], days: '3', until: '' });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const today = todayIso();
+  // "N days" counts today as the first day.
+  const until = f.days === 'custom' ? f.until : plusDays(today, Number(f.days) - 1);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setMsg(null);
+    if (!until || until < today) { setMsg(t('notif.badUntil')); return; }
+    setBusy(true);
+    try {
+      await api.alerts.create({ title: f.title.trim(), body: f.body.trim(), kind: 'announcement', severity: f.severity, provinces: [], validUntil: until });
+      setF({ title: '', body: '', severity: 'info', days: '3', until: '' }); onSent(); onClose();
+    } catch (er) { setMsg(errorMessage(lang, er)); } finally { setBusy(false); }
+  };
+  return (
+    <Sheet open={open} title={t('notif.broadcast')} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        <p className="text-sm text-ink-muted">{t('notif.broadcastHelp')}</p>
+        <TextInput label={t('adm.alertTitle')} value={f.title} maxLength={160} onChange={(e) => setF({ ...f, title: e.target.value })} />
+        <div>
+          <label htmlFor="bc-body" className="mb-1.5 block text-sm font-semibold text-ink-soft">{t('notif.message')}</label>
+          <textarea id="bc-body" rows={5} maxLength={4000} className={clsx(inputCls, 'h-auto py-3')} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
+        </div>
+        <Segmented label={t('alert.severity')} value={f.severity} onChange={(v) => setF({ ...f, severity: v })}
+          options={(['info', 'warning', 'danger'] as const).map((v) => ({ value: v, label: t(`alert.sev.${v}` as MessageKey) }))} />
+        <SelectInput label={t('notif.duration')} value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })}
+          options={[...DURATIONS.map((d) => ({ value: String(d), label: t('notif.days', { n: d }) })), { value: 'custom', label: t('notif.pickDate') }]} />
+        {f.days === 'custom' && <TextInput label={t('notif.until')} type="date" min={today} value={f.until} onChange={(e) => setF({ ...f, until: e.target.value })} />}
+        {until && until >= today && <p className="text-sm text-ink-muted">{t('alert.until', { d: formatLongDate(new Date(`${until}T00:00:00`), lang) })}{f.days !== 'custom' && ` · ${t('notif.days', { n: n(Number(f.days)) })}`}</p>}
+        {msg && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{msg}</p>}
+        <Button type="submit" size="lg" block disabled={busy || f.title.trim().length < 3 || f.body.trim().length < 5}><Megaphone size={18} aria-hidden />{t('notif.send')}</Button>
+      </form>
+    </Sheet>
   );
 }

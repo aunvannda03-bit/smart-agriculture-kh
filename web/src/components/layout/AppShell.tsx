@@ -151,7 +151,7 @@ function SideNav() {
 }
 
 /** Full-height screens without the tab bar (the AI chat needs the room for its composer and the keyboard). */
-const NO_TAB_BAR = ['/assistant'];
+const NO_TAB_BAR = ['/assistant', '/reader'];
 
 /**
  * Android back button: go back one screen at a time, as on any app; on Home it closes the app.

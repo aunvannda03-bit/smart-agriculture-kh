@@ -552,6 +552,64 @@ export function scenarios(env: Env) {
       expect((await guest.get('/knowledge?sector=cultivation&item=rice')).body.articles).toHaveLength(1);
     });
 
+    it('takes disaster reports, lets admins verify and publish them to the map and the warnings', async () => {
+      const f = await farmer('f1', 'KCH');
+      const other = await farmer('f2', 'KCH');
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const body = { type: 'flood', severity: 'high', provinceCode: 'KCH', district: 'Rolea Bier', lat: 12.25, lng: 104.66, description: 'River over the banks, rice fields under water', photos: [] };
+      expect((await f.post('/disasters', { ...body, type: 'earthquake' })).status).toBe(400);
+      const r = (await f.post('/disasters', body)).body.report;
+      expect(r).toMatchObject({ status: 'pending', published: false, mine: true });
+      // Not on the map yet, and other farmers cannot open it.
+      expect((await other.get('/disasters')).body.reports).toHaveLength(0);
+      expect((await other.get(`/disasters/${r.id}`)).status).toBe(404);
+      expect((await f.get('/disasters/mine')).body.reports).toHaveLength(1);
+      // Farmers cannot review.
+      expect((await f.patch(`/admin/disasters/${r.id}`, { status: 'verified', publish: true })).status).toBe(403);
+      expect((await a.get('/admin/disasters?status=pending')).body.reports).toHaveLength(1);
+      // "Being checked" cannot be published.
+      expect((await a.patch(`/admin/disasters/${r.id}`, { status: 'reviewing', publish: true })).body.published).toBe(false);
+      expect((await f.del(`/disasters/${r.id}`)).status).toBe(409);
+      expect((await a.patch(`/admin/disasters/${r.id}`, { status: 'verified', publish: true, note: 'Checked with the district office' })).body.published).toBe(true);
+      const seen = (await other.get('/disasters')).body.reports;
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({ type: 'flood', status: 'verified', reporterName: null, mine: false });
+      expect(seen[0]).not.toHaveProperty('reporterId');
+      const alerts = (await other.get('/alerts')).body.alerts;
+      expect(alerts.some((x: { kind: string; provinces: string[] }) => x.kind === 'flood' && x.provinces.includes('KCH'))).toBe(true);
+      const notes = (await f.get('/me/notifications')).body.notifications;
+      expect(notes[0]).toMatchObject({ titleKey: 'notif.disasterStatus', link: `/disasters/${r.id}` });
+      // Unpublishing takes it off the map and archives the warning.
+      await a.patch(`/admin/disasters/${r.id}`, { status: 'unconfirmed' });
+      expect((await other.get('/disasters')).body.reports).toHaveLength(0);
+      expect((await other.get('/alerts')).body.alerts.some((x: { kind: string }) => x.kind === 'flood')).toBe(false);
+    });
+
+    it('lets admins send a notice to everyone for a set time', async () => {
+      const f = await farmer('f1', 'KCH');
+      const far = await farmer('f3', 'RTK');
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const until = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+      expect((await f.post('/admin/alerts', { title: 'Notice', body: 'Office closed Monday', kind: 'announcement', provinces: [], validUntil: until })).status).toBe(403);
+      expect((await a.post('/admin/alerts', { title: 'Notice', body: 'Office closed Monday', kind: 'announcement', provinces: [], validUntil: until })).status).toBe(201);
+      for (const who of [f, far]) expect((await who.get('/alerts')).body.alerts.map((x: { kind: string }) => x.kind)).toContain('announcement');
+    });
+
+    it('accepts typed "other" values: cooperative type, officer expertise, library category', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const k = (await a.post('/admin/coops', { name: 'Durian Growers', provinceCode: 'KPT', type: 'other', typeOther: 'ធូរេន', memberCount: 12 })).body.coop;
+      expect(k).toMatchObject({ type: 'other', typeOther: 'ធូរេន' });
+      const f = await farmer('f1');
+      expect((await f.get('/coops?q=ធូរេន')).body.coops.map((x: { id: string }) => x.id)).toEqual([k.id]);
+      expect((await a.post('/admin/coops', { name: 'Mango Group', provinceCode: 'KPT', type: 'mango', memberCount: 5 })).status).toBe(201);
+      const doc = await a.post('/admin/library', { titleKm: 'Annual report 2025', bodyKm: 'Summary of the year for the province farmers.', category: 'report', publisher: 'PDA', thumbnail: 'data:image/webp;base64,AAAA' });
+      expect(doc.status).toBe(201);
+      expect((await a.post('/admin/library', { titleKm: 'Odd one', bodyKm: 'Text that is long enough for a document.', category: 'other', categoryOther: 'ធូរេន', publisher: 'PDA' })).status).toBe(201);
+    });
+
     it('shows everyone the agricultural statistics and lets only admins change them', async () => {
       const f = await farmer('f1');
       const first = (await f.get('/stats/agri')).body;

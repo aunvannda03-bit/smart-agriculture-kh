@@ -2,7 +2,8 @@
 // Every topic can be taken to the AI assistant, which also reads these articles as references.
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { BookOpenText, ChevronDown, ChevronRight, ExternalLink, FileText, Fish, LogIn, Pencil, Sparkles, Sprout, Trash2, Trees } from 'lucide-react';
+import { readerLink } from '../library/PdfReaderPage';
+import { BookOpenText, ChevronDown, ChevronRight, FileText, Fish, LogIn, Pencil, Sparkles, Sprout, Trash2, Trees } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, IconTile, Skeleton, type Tone } from '../../components/ui/primitives';
@@ -177,9 +178,9 @@ export function KnowledgeItem() {
                             {((lang === 'en' && a.bodyEn) || a.bodyKm).split(/\n{2,}/).map((p, i) => <p key={i} className="whitespace-pre-line">{p}</p>)}
                           </div>
                           {a.pdfUrl && (
-                            <a href={a.pdfUrl} target="_blank" rel="noreferrer noopener" className="flex min-h-[48px] items-center gap-3 rounded-2xl bg-white px-4 font-semibold text-leaf-800 shadow-card">
-                              <FileText size={20} aria-hidden /><span className="flex-1">{t('lib.openPdf')}</span><ExternalLink size={16} aria-hidden />
-                            </a>
+                            <Link to={readerLink(a.pdfUrl, `${itemName} · ${topicName(tp)}`)} className="flex min-h-[48px] items-center gap-3 rounded-2xl bg-white px-4 font-semibold text-leaf-800 shadow-card">
+                              <FileText size={20} aria-hidden /><span className="flex-1">{t('lib.openPdf')}</span><ChevronRight size={16} aria-hidden />
+                            </Link>
                           )}
                           <p className="text-xs text-ink-muted">{a.source ? `${t('adm.source')}: ${a.source} · ` : ''}{t('know.updated', { d: formatLongDate(new Date(a.updatedAt), lang) })}</p>
                         </>

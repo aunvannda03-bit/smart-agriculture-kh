@@ -26,7 +26,7 @@ const area = (label: string, id: string, value: string, onChange: (v: string) =>
 );
 
 /* ---------------- Cooperatives ---------------- */
-const emptyCoop = { name: '', provinceCode: 'PP', district: '', commune: '', village: '', type: 'rice' as CoopType, memberCount: '', products: '', contactName: '', contactPhone: '', description: '', joinInfo: '', photo: null as string | null, establishedYear: '' };
+const emptyCoop = { name: '', provinceCode: 'PP', district: '', commune: '', village: '', type: 'vegetables' as CoopType, typeOther: '', memberCount: '', products: '', contactName: '', contactPhone: '', description: '', joinInfo: '', photo: null as string | null, establishedYear: '' };
 
 export function AdminCoopsPage() {
   const { t, n, lang } = useI18n();
@@ -47,14 +47,14 @@ export function AdminCoopsPage() {
     setMsg(null);
     try {
       const full = (await api.coops.get(k.id)).coop; // the list leaves photos out to stay light
-      setF({ name: full.name, provinceCode: full.provinceCode, district: full.district ?? '', commune: full.commune ?? '', village: full.village ?? '', type: full.type, memberCount: String(full.memberCount), products: full.products.join(', '), contactName: full.contactName ?? '', contactPhone: full.contactPhone ?? '', description: full.description ?? '', joinInfo: full.joinInfo ?? '', photo: full.photo, establishedYear: full.establishedYear ? String(full.establishedYear) : '' });
+      setF({ name: full.name, provinceCode: full.provinceCode, district: full.district ?? '', commune: full.commune ?? '', village: full.village ?? '', type: full.type, typeOther: full.typeOther ?? '', memberCount: String(full.memberCount), products: full.products.join(', '), contactName: full.contactName ?? '', contactPhone: full.contactPhone ?? '', description: full.description ?? '', joinInfo: full.joinInfo ?? '', photo: full.photo, establishedYear: full.establishedYear ? String(full.establishedYear) : '' });
       setEditing(k.id); setOpen(true);
     } catch (e) { setMsg(errorMessage(lang, e)); }
   };
   const save = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null); setBusy(true);
     const body = {
-      ...f, memberCount: Math.round(num(f.memberCount || '0')), establishedYear: f.establishedYear ? Math.round(num(f.establishedYear)) : null,
+      ...f, typeOther: f.type === 'other' && f.typeOther.trim() ? f.typeOther.trim() : null, memberCount: Math.round(num(f.memberCount || '0')), establishedYear: f.establishedYear ? Math.round(num(f.establishedYear)) : null,
       products: f.products.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean),
       district: f.district || null, commune: f.commune || null, village: f.village || null, contactName: f.contactName || null, contactPhone: f.contactPhone || null,
       description: f.description || null, joinInfo: f.joinInfo || null,
@@ -78,7 +78,7 @@ export function AdminCoopsPage() {
             {list.data?.map((k) => (
               <Card key={k.id} className="space-y-2 p-4">
                 <Link to={`/coops/${k.id}`} className="block font-bold hover:underline">{k.name}</Link>
-                <p className="text-sm text-ink-muted">{t(`coop.type.${k.type}` as MessageKey)} · {[k.district, provinceName(k.provinceCode, lang)].filter(Boolean).join(', ')} · {t('coop.members', { n: n(k.memberCount) })}</p>
+                <p className="text-sm text-ink-muted">{k.type === 'other' && k.typeOther ? k.typeOther : t(`coop.type.${k.type}` as MessageKey)} · {[k.district, provinceName(k.provinceCode, lang)].filter(Boolean).join(', ')} · {t('coop.members', { n: n(k.memberCount) })}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="secondary" className="h-11 text-sm" onClick={() => { setNewsFor(k); setNews({ title: '', body: '' }); }}><Megaphone size={16} aria-hidden />{t('adm.coopPostNews')}</Button>
                   <EditDelete onEdit={() => void startEdit(k)} onDelete={() => setDeleting(k)} />
@@ -110,7 +110,8 @@ export function AdminCoopsPage() {
       <Sheet open={open} title={editing ? t('adm.editCoop') : t('adm.newCoop')} onClose={() => { setOpen(false); setEditing(null); }}>
         <form onSubmit={save} className="space-y-4" noValidate>
           <TextInput label={t('coop.name')} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-          <SelectInput label={t('coop.typeLabel')} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as CoopType })} options={COOP_TYPES.map((k) => ({ value: k, label: t(`coop.type.${k}` as MessageKey) }))} />
+          <SelectInput label={t('coop.typeLabel')} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as CoopType })} options={(COOP_TYPES.includes(f.type) ? COOP_TYPES : [f.type, ...COOP_TYPES]).map((k) => ({ value: k, label: t(`coop.type.${k}` as MessageKey) }))} />
+          {f.type === 'other' && <TextInput label={t('common.otherSpecify')} value={f.typeOther} maxLength={80} onChange={(e) => setF({ ...f, typeOther: e.target.value })} />}
           <SelectInput label={t('onb.province')} value={f.provinceCode} onChange={(e) => setF({ ...f, provinceCode: e.target.value })} options={PROVINCES.map((p) => ({ value: p.code, label: lang === 'km' ? p.km : p.en }))} />
           <div className="grid grid-cols-2 gap-3">
             <TextInput label={t('onb.district')} optional value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} />
@@ -155,7 +156,7 @@ export function AdminCoopsPage() {
 }
 
 /* ---------------- Alerts: news, tips and warnings ---------------- */
-export const ALERT_KINDS: AlertKind[] = ['weather', 'flood', 'drought', 'pest', 'disease', 'livestock', 'market', 'tip', 'other'];
+export const ALERT_KINDS: AlertKind[] = ['announcement', 'weather', 'heavy_rain', 'flood', 'landslide', 'storm', 'drought', 'pest', 'disease', 'livestock', 'market', 'tip', 'other'];
 const emptyAlert = { title: '', body: '', kind: 'weather' as AlertKind, severity: 'warning' as FarmAlert['severity'], provinces: [] as string[], validUntil: '', source: '', sourceUrl: '' };
 
 export function AdminAlertsPage() {

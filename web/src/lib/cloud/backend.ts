@@ -12,6 +12,7 @@ import { fieldAdvice, openMeteoUrl, parseOpenMeteo, PROVINCE_CENTROIDS } from '.
 import { normalizeCambodianPhone } from '../phone';
 import { PROVINCES } from '../../data/provinces';
 import { DEFAULT_AGRI_STATS } from '../../data/agriStats';
+import { matchKind, searchItems, searchScore } from '../../shared/search';
 
 export const CONSENT_VERSION = '2026-12-v1';
 const PROVINCE_CODES = PROVINCES.map((p) => p.code) as [string, ...string[]];
@@ -88,7 +89,7 @@ const soilBody = z.object({
   ecMethod: z.enum(['saturated_paste', '1:5', '1:2.5', 'other']).nullish(), nitrogen: optText(60), phosphorus: optText(60), potassium: optText(60),
   organicMatterPct: z.number().min(0).max(100).nullish(), texture: optText(60), notes: optText(2000),
 });
-const DOC_CATEGORIES = ['crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'other'] as const;
+const DOC_CATEGORIES = ['crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other'] as const;
 const docBody = z.object({
   titleKm: z.string().trim().min(3).max(200), titleEn: optText(200), summaryKm: optText(600), summaryEn: optText(600),
   bodyKm: z.string().trim().min(20).max(50_000), bodyEn: optText(50_000), category: z.enum(DOC_CATEGORIES),
@@ -97,11 +98,16 @@ const docBody = z.object({
   pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
   /** Item within the category, from the knowledge structure (e.g. crops → rice). */
   subcategory: z.string().regex(/^[a-z_]{2,40}$/).nullish(),
+  /** Cover image: page 1 of the PDF (made in the app with PDF.js) or a photo; small, stored with the record. */
+  thumbnail: z.string().max(200_000).regex(/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/).nullish(),
+  /** Free text when the category is "other". */
+  categoryOther: optText(80),
 });
 const officerBody = z.object({
   name: z.string().trim().min(2).max(120), title: z.string().trim().min(2).max(120), organization: z.string().trim().min(2).max(160),
   provinceCode: z.enum(PROVINCE_CODES), district: optText(80), commune: optText(80),
-  expertise: z.array(z.enum(['crops', 'livestock', 'veterinary', 'aquaculture', 'irrigation', 'soil', 'plant_protection', 'extension'])).max(8).default([]),
+  // Listed fields by key, plus any the admin typed under "Other".
+  expertise: z.array(z.string().trim().min(2).max(60)).max(12).default([]),
   phone: optText(30), email: z.string().email().max(160).nullish(), officeAddress: optText(300),
   verificationSource: z.string().trim().min(5).max(300),
   photo: z.string().max(400_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).nullish(),
@@ -313,6 +319,7 @@ route('GET', '/me/export', 'self:read', async ({ ctx, uid, now, setHeaders }) =>
   data.listings = (await ctx.store.query('listings', [['sellerId', '==', uid]])).map(withId);
   data.coopApplications = (await ctx.store.query('coopApplications', [['userId', '==', uid]])).map(withId);
   data.communityPosts = (await ctx.store.query('posts', [['authorId', '==', uid]])).map(withId);
+  data.disasterReports = (await ctx.store.query('disasters', [['reporterId', '==', uid]])).map(withId);
   setHeaders({ 'Content-Disposition': `attachment; filename="smart-agriculture-data-${now.toISOString().slice(0, 10)}.json"` });
   return data;
 });
@@ -332,6 +339,10 @@ route('DELETE', '/me', 'self:write', async ({ ctx, uid, body }) => {
   for (const r of await ctx.store.query('cases', [['farmerId', '==', uid]])) writes.push({ type: 'update', path: `cases/${r.id}`, data: { farmerName: null, farmerPhone: null, status: 'closed' } });
   for (const r of await ctx.store.query('coopApplications', [['userId', '==', uid]])) writes.push({ type: 'delete', path: `coopApplications/${r.id}` });
   for (const r of await ctx.store.query('posts', [['authorId', '==', uid]])) writes.push({ type: 'update', path: `posts/${r.id}`, data: { status: 'removed', authorName: null } });
+  // Disaster reports: unchecked ones go; checked ones stay for other farmers' safety, without the name.
+  for (const r of await ctx.store.query('disasters', [['reporterId', '==', uid]])) {
+    writes.push(r.data.status === 'pending' ? { type: 'delete', path: `disasters/${r.id}` } : { type: 'update', path: `disasters/${r.id}`, data: { reporterName: null } });
+  }
   writes.push({ type: 'delete', path: `profiles/${uid}` }, { type: 'delete', path: userPath(uid) });
   for (let i = 0; i < writes.length; i += 400) await ctx.store.commit(writes.slice(i, i + 400));
   return { ok: true };
@@ -613,15 +624,16 @@ const summary = (d: Data & { id: string }) => {
   return { isDemo: false, reviewedAt: null, ...s };
 };
 const docFilter = (c: Call) => (d: Data) => {
-  const cat = c.q.get('category'), sub = c.q.get('subcategory'), q = c.q.get('q')?.trim().toLowerCase();
+  const cat = c.q.get('category'), sub = c.q.get('subcategory'), q = c.q.get('q')?.trim();
   if (cat && d.category !== cat) return false;
   if (sub && d.subcategory !== sub) return false;
-  if (q && ![d.titleKm, d.titleEn, d.summaryKm, d.summaryEn].some((v) => typeof v === 'string' && v.toLowerCase().includes(q))) return false;
+  // Same or similar words in the title, summary, publisher or the typed "other" category.
+  if (q && searchScore(q, [d.titleKm, d.titleEn, d.summaryKm, d.summaryEn, d.publisher, d.categoryOther].filter((v) => typeof v === 'string').join(' \n ')) === 0) return false;
   return true;
 };
 route('GET', '/library', 'self:read', async (c) => ({
   documents: (await c.ctx.store.query('library', [['status', '==', 'approved']])).map(withId).filter(docFilter(c))
-    .sort((a, b) => byDesc((x: Data) => x.publishedOn as string)(a, b) || byDesc((x: Data) => x.updatedAt as string)(a, b)).slice(0, 100).map(summary),
+    .sort((a, b) => byDesc((x: Data) => x.publishedOn as string)(a, b) || byDesc((x: Data) => x.updatedAt as string)(a, b)).slice(0, 500).map(summary),
 }));
 route('GET', '/library/bookmarks', 'self:read', async (c) => {
   const marks = (await list(c, 'bookmarks')).sort(byDesc((x: Data) => x.createdAt as string));
@@ -1193,10 +1205,13 @@ async function ownRecentCount(c: Call, coll: string, field = 'authorId') {
 }
 
 route('GET', '/community/posts', 'self:read', async (c) => {
-  const topic = c.q.get('topic'), province = c.q.get('province'), q = c.q.get('q')?.trim().toLowerCase();
+  const topic = c.q.get('topic'), province = c.q.get('province'), q = c.q.get('q')?.trim() ?? '';
   const rows = (await c.ctx.store.query('posts', [['status', '==', 'active']])).map(withId)
-    .filter((p) => (!topic || p.topic === topic) && (!province || p.provinceCode === province) && (!q || String(p.text).toLowerCase().includes(q)));
-  return { posts: rows.sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 100).map((p) => presentPost(p, c.uid)) };
+    .filter((p) => (!topic || p.topic === topic) && (!province || p.provinceCode === province))
+    .sort(byDesc((x: Data) => x.createdAt as string));
+  // With a search, the same words come first, then similar words; newest first within each.
+  const found = q ? searchItems(rows, q, (p) => String(p.text)) : rows.map((item) => ({ item, score: 1 }));
+  return { posts: found.slice(0, 100).map(({ item, score }) => ({ ...presentPost(item, c.uid), ...(q ? { match: matchKind(score) } : {}) })) };
 });
 route('POST', '/community/posts', 'self:write', async (c) => {
   const b = postBody.parse(c.body);
@@ -1340,12 +1355,13 @@ route('GET', '/admin/audit', 'audit:read', async (c) => {
 // Admins keep the list (name, place, type, members, products, contact, photo) and post news. Farmers
 // search by province/district, apply to join, follow the request, and get the cooperative's news once
 // they are members.
-const COOP_TYPES = ['rice', 'vegetables', 'fruit', 'cash_crops', 'livestock', 'fishery', 'mixed', 'other'] as const;
+// cash_crops and mixed are no longer offered in the app, but older records may still carry them.
+const COOP_TYPES = ['vegetables', 'rice', 'mango', 'banana', 'pepper', 'pineapple', 'fruit', 'livestock', 'fishery', 'cash_crops', 'mixed', 'other'] as const;
 /** Photos are kept small and stored with the record (Firestore, free plan): a JPEG data URL. */
 const photo = z.string().max(400_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).nullish();
 const coopBody = z.object({
   name: z.string().trim().min(3).max(160), provinceCode: z.enum(PROVINCE_CODES), district: optText(80), commune: optText(80), village: optText(80),
-  type: z.enum(COOP_TYPES), memberCount: z.number().int().min(0).max(1_000_000), products: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  type: z.enum(COOP_TYPES), typeOther: optText(80), memberCount: z.number().int().min(0).max(1_000_000), products: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
   contactName: optText(120), contactPhone: optText(30), description: optText(4000), joinInfo: optText(2000), photo,
   establishedYear: z.number().int().min(1950).max(2100).nullish(),
 });
@@ -1354,13 +1370,13 @@ const applyBody = z.object({ name: z.string().trim().min(2).max(120), phone: z.s
 
 const presentCoop = (r: Data & { id: string }, withPhoto = true) => {
   const { createdBy: _c, ...rest } = r;
-  return { district: null, commune: null, village: null, contactName: null, contactPhone: null, description: null, joinInfo: null, photo: null, establishedYear: null, products: [], ...rest, ...(withPhoto ? {} : { photo: null }) };
+  return { typeOther: null, district: null, commune: null, village: null, contactName: null, contactPhone: null, description: null, joinInfo: null, photo: null, establishedYear: null, products: [], ...rest, ...(withPhoto ? {} : { photo: null }) };
 };
 route('GET', '/coops', 'self:read', async (c) => {
   const province = c.q.get('province'), district = c.q.get('district')?.trim().toLowerCase(), type = c.q.get('type'), q = c.q.get('q')?.trim().toLowerCase();
   const rows = (await c.ctx.store.query('coops', [['status', '==', 'active'], ...(province ? [['provinceCode', '==', province] as [string, '==', string]] : [])])).map(withId)
     .filter((r) => (!type || r.type === type) && (!district || String(r.district ?? '').toLowerCase().includes(district))
-      && (!q || [r.name, ...(r.products as string[] ?? [])].some((v) => String(v).toLowerCase().includes(q))));
+      && (!q || searchScore(q, [r.name, r.typeOther ?? '', ...(r.products as string[] ?? []), r.description ?? ''].join(' ')) > 0));
   return { coops: rows.sort((a, b) => String(a.name).localeCompare(String(b.name))).map((r) => presentCoop(r)) };
 });
 route('GET', '/coops/mine', 'self:read', async (c) => ({
@@ -1473,7 +1489,7 @@ route('POST', '/admin/coop-applications/:id/decide', 'knowledge:manage', async (
 });
 
 /* ---------------- Alerts: news, tips and warnings from staff (weather, floods, pests, market…) ---------------- */
-const ALERT_KINDS = ['weather', 'flood', 'drought', 'pest', 'disease', 'livestock', 'market', 'tip', 'other'] as const;
+const ALERT_KINDS = ['announcement', 'weather', 'heavy_rain', 'flood', 'landslide', 'storm', 'drought', 'pest', 'disease', 'livestock', 'market', 'tip', 'other'] as const;
 const alertBody = z.object({
   title: z.string().trim().min(3).max(160), body: z.string().trim().min(5).max(4000), kind: z.enum(ALERT_KINDS),
   severity: z.enum(['info', 'warning', 'danger']).default('info'), provinces: z.array(z.enum(PROVINCE_CODES)).max(25).default([]),
@@ -1558,6 +1574,109 @@ const oppBody = z.object({
   deadline: isoDate.nullish(), contactName: optText(120), contactPhone: optText(30), link: z.string().url().max(500).regex(/^https:\/\//).nullish(),
   photo, pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
 });
+/* ---------------- Disaster reports: farmers report, admins check, verified ones go on the map ---------------- */
+// A farmer reports heavy rain, flood, landslide, storm or drought where they are. Admins mark it as being
+// checked, verified, or not confirmable; a verified report can be published, which puts it on the map and
+// in the warnings (an alert for that province). Reporters are told when the status changes.
+export const DISASTER_TYPES = ['heavy_rain', 'flood', 'landslide', 'storm', 'drought'] as const;
+const DISASTER_SEVERITY = ['low', 'medium', 'high', 'critical'] as const;
+const DISASTERS_PER_DAY = 10;
+const smallImage = (max: number) => z.string().max(max).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/);
+const disasterBody = z.object({
+  type: z.enum(DISASTER_TYPES), severity: z.enum(DISASTER_SEVERITY),
+  provinceCode: z.enum(PROVINCE_CODES), district: optText(80), commune: optText(80), village: optText(80),
+  lat: z.number().min(9).max(15.5).nullish(), lng: z.number().min(102).max(108.5).nullish(),
+  description: z.string().trim().min(10).max(2000),
+  photos: z.array(smallImage(250_000)).max(3).default([]),
+  thumb: smallImage(40_000).nullish(),
+  videoUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
+});
+const presentDisaster = (r: Data & { id: string }, full: boolean, mine: boolean) => {
+  const { reporterId: _r, photos, reviewedBy: _rv, ...rest } = r;
+  return { district: null, commune: null, village: null, lat: null, lng: null, thumb: null, videoUrl: null, reviewNote: null, alertId: null,
+    ...rest, photos: full ? (photos ?? []) : [], mine, reporterName: full || mine ? r.reporterName ?? null : null };
+};
+route('GET', '/disasters', 'self:read', async (c) => {
+  const type = c.q.get('type'), province = c.q.get('province');
+  const rows = (await c.ctx.store.query('disasters', [['published', '==', true]])).map(withId)
+    .filter((r) => (!type || r.type === type) && (!province || r.provinceCode === province))
+    .sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 300);
+  return { reports: rows.map((r) => presentDisaster(r, false, r.reporterId === c.uid)) };
+});
+route('GET', '/disasters/mine', 'self:read', async (c) => ({
+  reports: (await c.ctx.store.query('disasters', [['reporterId', '==', c.uid]])).map(withId).sort(byDesc((x: Data) => x.createdAt as string)).map((r) => presentDisaster(r, false, true)),
+}));
+route('POST', '/disasters', 'self:write', async (c) => {
+  const b = disasterBody.parse(c.body);
+  if (await ownRecentCount(c, 'disasters', 'reporterId') >= DISASTERS_PER_DAY) throw new HttpError(429, 'report_daily_limit');
+  const u = await c.ctx.store.get(`users/${c.uid}`);
+  const id = c.ctx.store.newId('disasters');
+  const at = c.now.toISOString();
+  const d = { ...b, lat: b.lat ?? null, lng: b.lng ?? null, thumb: b.thumb ?? null, videoUrl: b.videoUrl ?? null,
+    reporterId: c.uid, reporterName: (u?.displayName as string | undefined) ?? null, status: 'pending', published: false,
+    reviewedBy: null, reviewedAt: null, reviewNote: null, alertId: null, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `disasters/${id}`, data: d }]);
+  return { report: presentDisaster({ ...d, id }, true, true) };
+});
+route('GET', '/disasters/:id', 'self:read', async (c) => {
+  const r = await c.ctx.store.get(`disasters/${c.params[0]}`).catch(() => null);
+  const admin = can(c.role, 'knowledge:manage');
+  if (!r || !(r.published === true || r.reporterId === c.uid || admin)) throw notFound();
+  return { report: presentDisaster({ ...r, id: c.params[0] }, true, r.reporterId === c.uid) };
+});
+route('DELETE', '/disasters/:id', 'self:write', async (c) => {
+  const r = await c.ctx.store.get(`disasters/${c.params[0]}`).catch(() => null);
+  if (!r || r.reporterId !== c.uid) throw notFound();
+  if (r.status !== 'pending') throw new HttpError(409, 'already_reviewed');
+  await c.ctx.store.commit([{ type: 'delete', path: `disasters/${c.params[0]}` }]);
+  return { ok: true };
+});
+route('GET', '/admin/disasters', 'knowledge:manage', async (c) => {
+  const status = c.q.get('status');
+  const rows = (await c.ctx.store.query('disasters')).map(withId).filter((r) => !status || r.status === status)
+    .sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 300);
+  return { reports: rows.map((r) => presentDisaster(r, false, false)).map((r, i) => ({ ...r, reporterName: rows[i].reporterName ?? null })) };
+});
+const SEVERITY_TO_ALERT: Record<string, 'info' | 'warning' | 'danger'> = { low: 'info', medium: 'warning', high: 'danger', critical: 'danger' };
+route('PATCH', '/admin/disasters/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const b = z.object({ status: z.enum(['reviewing', 'verified', 'unconfirmed', 'resolved']), note: optText(1000), publish: z.boolean().default(false) }).parse(c.body);
+  const r = await c.ctx.store.get(`disasters/${id}`);
+  if (!r) throw notFound();
+  // Only verified (or later resolved) reports can be on the map.
+  const publish = (b.status === 'verified' || b.status === 'resolved') && (b.publish || (b.status === 'resolved' && r.published === true));
+  const at = c.now.toISOString();
+  const writes: Write[] = [];
+  let alertId = (r.alertId as string | null) ?? null;
+  if (publish && !alertId && b.status === 'verified') {
+    // A warning for that province, shown for 7 days (admins can edit or remove it under Alerts).
+    alertId = c.ctx.store.newId('alerts');
+    const until = new Date(c.now.getTime() + 7 * 86_400_000 + 7 * 3_600_000).toISOString().slice(0, 10);
+    const place = [r.village, r.commune, r.district].filter(Boolean).join(', ');
+    writes.push({ type: 'set', path: `alerts/${alertId}`, data: {
+      title: `${DISASTER_TITLE[r.type as string] ?? r.type}${place ? ` · ${place}` : ''}`, body: String(r.description),
+      kind: r.type, severity: SEVERITY_TO_ALERT[r.severity as string] ?? 'warning', provinces: [r.provinceCode], validUntil: until,
+      source: null, sourceUrl: null, status: 'active', disasterId: id, createdBy: c.uid, createdAt: at, updatedAt: at } });
+  }
+  if (!publish && alertId) { writes.push({ type: 'update', path: `alerts/${alertId}`, data: { status: 'archived', updatedAt: at } }); alertId = null; }
+  writes.push({ type: 'update', path: `disasters/${id}`, data: { status: b.status, published: publish, reviewNote: b.note ?? null, reviewedBy: c.uid, reviewedAt: at, alertId, updatedAt: at } });
+  writes.push(await audit(c, `disaster.${b.status}`, 'disaster', id, { published: publish }));
+  await c.ctx.store.commit(writes);
+  await notify(c, r.reporterId as string, 'cases', 'disaster', 'notif.disasterStatus', { status: b.status }, `/disasters/${id}`).catch(() => undefined);
+  return { ok: true, published: publish };
+});
+route('DELETE', '/admin/disasters/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const r = await c.ctx.store.get(`disasters/${id}`);
+  if (!r) throw notFound();
+  const writes: Write[] = [{ type: 'delete', path: `disasters/${id}` }, await audit(c, 'disaster.deleted', 'disaster', id)];
+  if (r.alertId) writes.push({ type: 'update', path: `alerts/${r.alertId}`, data: { status: 'archived', updatedAt: c.now.toISOString() } });
+  await c.ctx.store.commit(writes);
+  return { ok: true };
+});
+/** Khmer titles for the warning made from a verified report (the warning is read by farmers in Khmer). */
+const DISASTER_TITLE: Record<string, string> = { heavy_rain: 'ភ្លៀងធ្លាក់ខ្លាំង', flood: 'ទឹកជំនន់', landslide: 'បាក់ដី', storm: 'ព្យុះ', drought: 'គ្រោះរាំងស្ងួត' };
+
 /* ---------------- Agricultural statistics: one document, edited by admins ---------------- */
 const yearN = z.number().int().min(1990).max(2100);
 const pct = z.number().min(-100).max(100);

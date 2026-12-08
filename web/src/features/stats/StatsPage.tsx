@@ -23,6 +23,10 @@ const SUB_COLOR: Record<Subsector, string> = { crops: '#1F8352', livestock: '#D0
 const SUB_KEY: Record<Subsector, MessageKey> = { crops: 'stats.crops', livestock: 'stats.livestock', fisheries: 'stats.fisheries', forestry: 'stats.forestry' };
 
 const last = <T,>(a: T[]): T | undefined => a[a.length - 1];
+/** Charts show the five most recent years; the detailed data lists every year, newest first. */
+const CHART_YEARS = 5;
+const lastYears = <T extends { year: number }>(a: T[]) => [...a].sort((x, y) => x.year - y.year).slice(-CHART_YEARS);
+const desc = <T extends { year: number }>(a: T[]) => [...a].sort((x, y) => y.year - x.year);
 
 function useStats() {
   const auth = useAuth();
@@ -220,10 +224,11 @@ export function StatsPage() {
   const yr = (v: number) => n(v, 0).replace(/[,  ]/g, '');
   const pct1 = (v: number) => `${n(v, 1, 1)}%`;
   const canEdit = cloudMode && auth.can('knowledge:manage');
+  const recent = useMemo(() => stats && ({ share: lastYears(stats.share), valueAdded: lastYears(stats.valueAdded), growth: lastYears(stats.growth), subsectors: lastYears(stats.subsectors) }), [stats]);
 
   const kpis = useMemo(() => {
     if (!stats) return [];
-    const share = last(stats.share), va = last(stats.valueAdded), g = last(stats.growth), sub = last(stats.subsectors);
+    const share = last(lastYears(stats.share)), va = last(lastYears(stats.valueAdded)), g = last(lastYears(stats.growth)), sub = last(lastYears(stats.subsectors));
     return [
       share && { label: t('stats.kpiShare'), value: pct1(share.current), sub: `${yr(share.year)} · ${t('stats.currentPrice')}` },
       va && { label: t('stats.kpiValue'), value: n(va.value, 0), sub: `${yr(va.year)} · ${t('stats.unitBillion')}` },
@@ -239,7 +244,7 @@ export function StatsPage() {
       <Page className="space-y-4 pb-10 pt-5">
         {failed && <ErrorState onRetry={reload} />}
         {loading && <><Skeleton className="h-28" /><Skeleton className="h-64" /></>}
-        {stats && (
+        {stats && recent && (
           <>
             <div className="grid grid-cols-2 gap-3">
               {kpis.map((k) => (
@@ -253,34 +258,34 @@ export function StatsPage() {
 
             {stats.share.length > 0 && (
               <ChartCard title={t('stats.shareTitle')} unit={t('stats.unitPercent')}
-                table={<DataTable head={[t('stats.year'), t('stats.currentPrice'), t('stats.constantPrice')]} rows={stats.share.map((r) => [yr(r.year), pct1(r.current), pct1(r.constant)])} />}>
+                table={<DataTable head={[t('stats.year'), t('stats.currentPrice'), t('stats.constantPrice')]} rows={desc(stats.share).map((r) => [yr(r.year), pct1(r.current), pct1(r.constant)])} />}>
                 <Legend items={[{ label: t('stats.currentPrice'), color: C.current }, { label: t('stats.constantPrice'), color: C.constant }]} />
-                <BarChart label={t('stats.shareTitle')} years={stats.share.map((r) => r.year)} fmt={pct1} axisFmt={(v) => `${n(v, 0)}%`}
-                  series={[{ key: 'current', label: t('stats.currentPrice'), color: C.current, values: stats.share.map((r) => r.current) },
-                    { key: 'constant', label: t('stats.constantPrice'), color: C.constant, values: stats.share.map((r) => r.constant) }]} />
+                <BarChart label={t('stats.shareTitle')} years={recent.share.map((r) => r.year)} fmt={pct1} axisFmt={(v) => `${n(v, 0)}%`}
+                  series={[{ key: 'current', label: t('stats.currentPrice'), color: C.current, values: recent.share.map((r) => r.current) },
+                    { key: 'constant', label: t('stats.constantPrice'), color: C.constant, values: recent.share.map((r) => r.constant) }]} />
               </ChartCard>
             )}
 
             {stats.valueAdded.length > 0 && (
               <ChartCard title={t('stats.valueTitle')} unit={t('stats.unitBillion')}
-                table={<DataTable head={[t('stats.year'), t('stats.unitBillion')]} rows={stats.valueAdded.map((r) => [yr(r.year), n(r.value, 0)])} />}>
-                <BarChart label={t('stats.valueTitle')} years={stats.valueAdded.map((r) => r.year)} fmt={(v) => n(v, 0)}
+                table={<DataTable head={[t('stats.year'), t('stats.unitBillion')]} rows={desc(stats.valueAdded).map((r) => [yr(r.year), n(r.value, 0)])} />}>
+                <BarChart label={t('stats.valueTitle')} years={recent.valueAdded.map((r) => r.year)} fmt={(v) => n(v, 0)}
                   axisFmt={(v) => n(v, 0)}
-                  series={[{ key: 'value', label: t('stats.unitBillion'), color: C.value, values: stats.valueAdded.map((r) => r.value) }]} />
+                  series={[{ key: 'value', label: t('stats.unitBillion'), color: C.value, values: recent.valueAdded.map((r) => r.value) }]} />
               </ChartCard>
             )}
 
             {stats.growth.length > 0 && (
               <ChartCard title={t('stats.growthTitle')} unit={t('stats.unitPercent')}
-                table={<DataTable head={[t('stats.year'), t('stats.growthCol')]} rows={stats.growth.map((r) => [yr(r.year), pct1(r.value)])} />}>
-                <BarChart label={t('stats.growthTitle')} years={stats.growth.map((r) => r.year)} fmt={pct1} axisFmt={(v) => `${n(v, 1)}%`}
-                  series={[{ key: 'growth', label: t('stats.growthCol'), color: C.growth, values: stats.growth.map((r) => r.value) }]} />
+                table={<DataTable head={[t('stats.year'), t('stats.growthCol')]} rows={desc(stats.growth).map((r) => [yr(r.year), pct1(r.value)])} />}>
+                <BarChart label={t('stats.growthTitle')} years={recent.growth.map((r) => r.year)} fmt={pct1} axisFmt={(v) => `${n(v, 1)}%`}
+                  series={[{ key: 'growth', label: t('stats.growthCol'), color: C.growth, values: recent.growth.map((r) => r.value) }]} />
               </ChartCard>
             )}
 
             {stats.subsectors.length > 0 && (
               <ChartCard title={t('stats.subTitle')} unit={t('stats.unitSub')}
-                table={<DataTable head={[t('stats.year'), ...SUBSECTORS.map((k) => t(SUB_KEY[k]))]} rows={stats.subsectors.map((r) => [yr(r.year), ...SUBSECTORS.map((k) => pct1(r[k]))])} />}>
+                table={<DataTable head={[t('stats.year'), ...SUBSECTORS.map((k) => t(SUB_KEY[k]))]} rows={desc(stats.subsectors).map((r) => [yr(r.year), ...SUBSECTORS.map((k) => pct1(r[k]))])} />}>
                 <StackedChart label={t('stats.subTitle')} rows={stats.subsectors} />
               </ChartCard>
             )}
