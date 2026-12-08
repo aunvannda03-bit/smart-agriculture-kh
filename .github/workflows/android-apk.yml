@@ -74,7 +74,7 @@ jobs:
               process.exit(1);
             }
             const app = j.client.find((c) => c.client_info.android_client_info.package_name === "kh.smartagri.app");
-            // Google sign-in needs the project's Web OAuth client (type 3). Firebase adds it to the file only
+            // Google sign-in needs the Web OAuth client of the project (type 3). Firebase adds it to the file only
             // after Google sign-in is enabled — a file downloaded earlier makes the account picker fail.
             const web = (app.oauth_client || []).concat(app.services?.appinvite_service?.other_platform_oauth_client || []).some((o) => o.client_type === 3);
             if (!web) console.error("::warning title=Firebase::google-services.json has no Web OAuth client: Google sign-in will fail. Enable Google in Authentication, add the SHA-1, download google-services.json again and update the GOOGLE_SERVICES_JSON secret.");
