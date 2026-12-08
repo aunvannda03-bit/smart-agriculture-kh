@@ -267,3 +267,161 @@ export const soilTests = pgTable('soil_tests', {
   notes: text('notes'),
   ...timestamps,
 }, (t) => [index('soil_user_date_idx').on(t.userId, t.sampledOn)]);
+
+/* ================= Phase 3C: library, officers & cases, market, notifications ================= */
+export const reviewStatusEnum = pgEnum('review_status', ['draft', 'in_review', 'approved', 'archived']);
+export const docCategoryEnum = pgEnum('doc_category', [
+  'crops', 'livestock', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'aquaculture', 'post_harvest', 'water', 'other',
+]);
+export const verifyStatusEnum = pgEnum('verify_status', ['pending', 'verified', 'rejected']);
+export const caseTypeEnum = pgEnum('case_type', ['crop_problem', 'animal_health', 'outbreak', 'poisoning', 'mass_deaths', 'other']);
+export const caseStatusEnum = pgEnum('case_status', ['open', 'in_progress', 'resolved', 'closed']);
+export const listingStatusEnum = pgEnum('listing_status', ['pending', 'active', 'rejected', 'sold', 'removed']);
+export const priceSourceKindEnum = pgEnum('price_source_kind', ['official', 'market_survey', 'other']);
+
+/** Library documents. Farmers only ever see `approved`; approval requires knowledge:manage and is audited. */
+export const documents = pgTable('documents', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  titleKm: text('title_km').notNull(),
+  titleEn: text('title_en'),
+  summaryKm: text('summary_km'),
+  summaryEn: text('summary_en'),
+  bodyKm: text('body_km').notNull(),   // plain text with blank-line paragraphs
+  bodyEn: text('body_en'),
+  category: docCategoryEnum('category').notNull(),
+  publisher: text('publisher').notNull(), // e.g. MAFF, CARDI, FAO
+  sourceUrl: text('source_url'),
+  publishedOn: date('published_on'),
+  status: reviewStatusEnum('status').notNull().default('draft'),
+  isDemo: boolean('is_demo').notNull().default(false),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  ...timestamps,
+}, (t) => [index('docs_status_cat_idx').on(t.status, t.category)]);
+
+export const bookmarks = pgTable('bookmarks', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  documentId: uuid('document_id').notNull().references(() => documents.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('bookmarks_uq').on(t.userId, t.documentId)]);
+
+/** Officer directory. Entries are published only after a second administrator verifies them (four-eyes). */
+export const officers = pgTable('officers', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }), // linked app account, if any
+  name: text('name').notNull(),
+  title: text('title').notNull(),          // official role
+  organization: text('organization').notNull(),
+  provinceCode: text('province_code').notNull(),
+  district: text('district'),
+  commune: text('commune'),
+  expertise: jsonb('expertise').$type<string[]>().notNull().default([]),
+  phone: text('phone'),
+  email: text('email'),
+  officeAddress: text('office_address'),
+  verificationSource: text('verification_source').notNull(), // how the entry was confirmed (letter, official list, call)
+  status: verifyStatusEnum('status').notNull().default('pending'),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  verifiedBy: uuid('verified_by').references(() => users.id, { onDelete: 'set null' }),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }),
+  ...timestamps,
+}, (t) => [index('officers_prov_status_idx').on(t.provinceCode, t.status)]);
+
+/** Farmer cases sent to agricultural officers of a province. */
+export const cases = pgTable('cases', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  farmerId: uuid('farmer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  provinceCode: text('province_code').notNull(),
+  officerId: uuid('officer_id').references(() => officers.id, { onDelete: 'set null' }),
+  type: caseTypeEnum('type').notNull(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  uploadIds: jsonb('upload_ids').$type<string[]>().notNull().default([]),
+  urgent: boolean('urgent').notNull().default(false),
+  status: caseStatusEnum('status').notNull().default('open'),
+  ...timestamps,
+}, (t) => [index('cases_prov_status_idx').on(t.provinceCode, t.status), index('cases_farmer_idx').on(t.farmerId)]);
+
+export const caseMessages = pgTable('case_messages', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  caseId: uuid('case_id').notNull().references(() => cases.id, { onDelete: 'cascade' }),
+  authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+  authorRole: text('author_role').notNull(), // 'farmer' | 'officer'
+  body: text('body').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('case_messages_case_idx').on(t.caseId, t.createdAt)]);
+
+/** Price records entered by staff with a named source and date. Never shown without them. */
+export const marketPrices = pgTable('market_prices', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  product: text('product').notNull(),       // key such as 'paddy_phka_rumduol' or a staff-written name
+  productKm: text('product_km').notNull(),
+  productEn: text('product_en'),
+  market: text('market').notNull(),
+  provinceCode: text('province_code'),
+  unit: text('unit').notNull(),             // 'kg', 'head', 'tonne'
+  priceMinor: integer('price_minor').notNull(),
+  currency: currencyEnum('currency').notNull().default('KHR'),
+  observedOn: date('observed_on').notNull(),
+  source: text('source').notNull(),
+  sourceKind: priceSourceKindEnum('source_kind').notNull(),
+  sourceUrl: text('source_url'),
+  isDemo: boolean('is_demo').notNull().default(false),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('prices_product_date_idx').on(t.product, t.observedOn)]);
+
+/** Farmer product listings. New listings wait for moderation; reports can auto-hide them. */
+export const listings = pgTable('listings', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  sellerId: uuid('seller_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  description: text('description'),
+  quantity: doublePrecision('quantity').notNull(),
+  unit: text('unit').notNull(),
+  priceMinor: integer('price_minor'),       // optional asking price
+  currency: currencyEnum('currency').notNull().default('KHR'),
+  provinceCode: text('province_code').notNull(),
+  district: text('district'),
+  showPhone: boolean('show_phone').notNull().default(false),
+  status: listingStatusEnum('status').notNull().default('pending'),
+  moderatedBy: uuid('moderated_by').references(() => users.id, { onDelete: 'set null' }),
+  moderationNote: text('moderation_note'),
+  reportCount: integer('report_count').notNull().default(0),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  ...timestamps,
+}, (t) => [index('listings_status_prov_idx').on(t.status, t.provinceCode), index('listings_seller_idx').on(t.sellerId)]);
+
+export const listingReports = pgTable('listing_reports', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  listingId: uuid('listing_id').notNull().references(() => listings.id, { onDelete: 'cascade' }),
+  reporterId: uuid('reporter_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  reason: text('reason').notNull(),         // 'fraud' | 'wrong_price' | 'prohibited' | 'duplicate' | 'other'
+  details: text('details'),
+  resolved: boolean('resolved').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('listing_reports_once_uq').on(t.listingId, t.reporterId)]);
+
+/** In-app notifications. Push delivery (FCM) plugs in later through the same table. */
+export const notifications = pgTable('notifications', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),             // 'case_reply' | 'case_status' | 'listing_moderated' | 'announcement'
+  titleKey: text('title_key').notNull(),    // i18n key; the app renders it in the reader's language
+  params: jsonb('params').$type<Record<string, string>>().notNull().default({}),
+  link: text('link'),
+  readAt: timestamp('read_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('notifications_user_idx').on(t.userId, t.createdAt)]);
+
+export const notificationPrefs = pgTable('notification_prefs', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  tasks: boolean('tasks').notNull().default(true),
+  weather: boolean('weather').notNull().default(true),
+  cases: boolean('cases').notNull().default(true),
+  market: boolean('market').notNull().default(true),
+  quietStart: text('quiet_start').default('21:00'), // HH:MM local
+  quietEnd: text('quiet_end').default('05:30'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

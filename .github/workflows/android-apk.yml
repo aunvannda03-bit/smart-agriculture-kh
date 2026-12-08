@@ -1,0 +1,106 @@
+# Builds an installable Android test APK and publishes it as a GitHub pre-release.
+# The APK bundles the web app. With no API URL configured it runs in demo mode (no account needed).
+# To point test builds at a hosted API, set repository variable APK_API_URL (Settings → Variables → Actions).
+name: Android test APK
+
+on:
+  push:
+    branches: [main, android, 'phase-*']
+    paths: ['web/**', '.github/workflows/android-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # ubuntu-latest ships the Android SDK (ANDROID_HOME); accept licences so Gradle can add missing platforms.
+      - name: Android SDK
+        run: |
+          echo "::notice title=Android SDK::ANDROID_HOME=$ANDROID_HOME"
+          mkdir -p ../logs
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > ../logs/sdk.log 2>&1 || true
+
+      - name: Install
+        run: set -o pipefail; npm ci 2>&1 | tee ../logs/install.log
+
+      - name: Test
+        run: set -o pipefail; npx vitest run 2>&1 | tee ../logs/test.log
+
+      - name: Build web app
+        env:
+          VITE_API_URL: ${{ vars.APK_API_URL }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.APK_GOOGLE_CLIENT_ID }}
+        run: set -o pipefail; npm run build 2>&1 | tee ../logs/web.log
+
+      - name: Sync into Android project
+        run: set -o pipefail; npx cap sync android 2>&1 | tee ../logs/sync.log
+
+      - name: Build debug APK
+        working-directory: web/android
+        run: set -o pipefail; ./gradlew assembleDebug --no-daemon --stacktrace -PversionCode=${{ github.run_number }} -PversionName=0.3.${{ github.run_number }} 2>&1 | tee ../../logs/gradle.log
+
+      # Surface the end of each failed log as annotations (readable through the checks API).
+      - name: Report failure
+        if: failure()
+        working-directory: .
+        run: |
+          for f in logs/*.log; do
+            [ -s "$f" ] || continue
+            tail -n 40 "$f" | sed -e 's/%/%25/g' | awk -v f="$f" 'BEGIN{ORS="%0A"} {print} END{}' > /tmp/msg
+            echo "::error title=$(basename "$f")::$(cat /tmp/msg)"
+          done
+
+      - name: Name the APK
+        id: apk
+        run: |
+          name="smart-agriculture-${GITHUB_REF_NAME//\//-}-${{ github.run_number }}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$name"
+          echo "path=web/$name" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          ls -la "$name"
+
+      # The APK is published as a GitHub Release (below) rather than an Actions artifact:
+      # releases don't count against the account's Actions artifact storage quota.
+
+      - name: Publish as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ vars.APK_API_URL != '' && 'Connected to the API configured in APK_API_URL' || 'Demo mode (no server, sample data clearly labelled)' }}
+        run: |
+          cat > notes.md <<NOTES
+          Test build of Smart Agriculture (កសិកម្មឆ្លាតវៃ) from \`${GITHUB_REF_NAME}\` (${GITHUB_SHA::7}).
+
+          **Mode:** ${MODE}
+
+          **Install on Android 8 or newer**
+          1. Download the .apk below on your phone.
+          2. Open it. If asked, allow your browser or Files app to "install unknown apps".
+          3. Later builds install over this one (same app).
+
+          This is a debug-signed test build, not for the Play Store.
+          NOTES
+          gh release create "apk-${GITHUB_REF_NAME//\//-}-${{ github.run_number }}" "${{ steps.apk.outputs.name }}" \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Test APK #${{ github.run_number }} (${GITHUB_REF_NAME})" --notes-file notes.md

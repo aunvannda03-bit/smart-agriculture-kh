@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import { animalEvents, animalGroups, auditLogs, consents, cropCycles, farmerProfiles, farmTasks, irrigationEquipment, irrigationLogs, plots, sessions, soilTests, transactions, uploads, users, waterSources, type ConsentType } from '../../db/schema';
+import { animalEvents, animalGroups, auditLogs, bookmarks, caseMessages, cases, consents, listings, notifications, notificationPrefs, cropCycles, farmerProfiles, farmTasks, irrigationEquipment, irrigationLogs, plots, sessions, soilTests, transactions, uploads, users, waterSources, type ConsentType } from '../../db/schema';
 import type { Db } from '../../db/client';
 import { badRequest, forbidden, normalizeCambodianPhone, notFound } from '../../lib/core';
 import { ROLE_PERMISSIONS } from '../../lib/rbac';
@@ -223,6 +223,12 @@ export async function meRoutes(app: FastifyInstance, deps: AppDeps) {
       irrigationEquipment: await db.select().from(irrigationEquipment).where(eq(irrigationEquipment.userId, userId)),
       irrigationLogs: await db.select().from(irrigationLogs).where(eq(irrigationLogs.userId, userId)),
       soilTests: await db.select().from(soilTests).where(eq(soilTests.userId, userId)),
+      bookmarks: await db.select().from(bookmarks).where(eq(bookmarks.userId, userId)),
+      cases: await db.select().from(cases).where(eq(cases.farmerId, userId)),
+      caseMessagesWritten: await db.select().from(caseMessages).where(eq(caseMessages.authorId, userId)),
+      listings: await db.select().from(listings).where(eq(listings.sellerId, userId)),
+      notifications: await db.select().from(notifications).where(eq(notifications.userId, userId)),
+      notificationPrefs: await db.select().from(notificationPrefs).where(eq(notificationPrefs.userId, userId)),
       transactions: (await db.select().from(transactions).where(eq(transactions.userId, userId)))
         .map(({ amountMinor, ...t }) => ({ ...t, amount: t.currency === 'USD' ? amountMinor / 100 : amountMinor })),
       uploads: await db.select({ id: uploads.id, mimeType: uploads.mimeType, sizeBytes: uploads.sizeBytes, purpose: uploads.purpose, createdAt: uploads.createdAt })

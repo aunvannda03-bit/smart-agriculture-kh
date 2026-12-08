@@ -117,7 +117,7 @@ describe('core journeys', () => {
     const { unmount } = renderAt('/more', 'en', { status: 'signedIn', me: realMe() });
     expect(screen.queryByText('Administration')).not.toBeInTheDocument();
     unmount();
-    renderAt('/more', 'en', { status: 'signedIn', me: realMe({ permissions: ['self:read', 'users:read', 'users:manage'] }) });
+    renderAt('/more', 'en', { status: 'signedIn', me: realMe({ permissions: ['self:read', 'users:read', 'users:manage', 'content:moderate'] }) });
     expect(screen.getByText('Administration')).toBeInTheDocument();
   });
 

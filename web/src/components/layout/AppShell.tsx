@@ -1,6 +1,7 @@
 import clsx from 'clsx';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, type ReactNode } from 'react';
+import { ErrorBoundary } from '../ErrorBoundary';
 import { ArrowLeft, House, LayoutGrid, MessageCircleMore, ScanLine, Tractor } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
@@ -155,7 +156,8 @@ export function AppShell() {
     <div className="min-h-screen">
       <SideNav />
       <main className="pb-28 md:pb-10 md:pl-24 lg:pl-72">
-        <Outlet />
+        {/* Reset on navigation, so moving to another tab recovers from a page error */}
+        <ErrorBoundary inline resetKey={pathname}><Outlet /></ErrorBoundary>
       </main>
       <BottomNav />
     </div>

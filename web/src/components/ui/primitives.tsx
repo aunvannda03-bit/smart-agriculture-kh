@@ -195,7 +195,7 @@ export function Chip({ selected, onClick, children }: { selected: boolean; onCli
       aria-pressed={selected}
       onClick={onClick}
       className={clsx(
-        'min-h-[44px] rounded-full border px-4 text-sm font-medium transition-colors',
+        'min-h-[44px] shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors',
         selected ? 'border-leaf-600 bg-leaf-600 text-white' : 'border-line bg-white text-ink-soft hover:border-leaf-300',
       )}
     >

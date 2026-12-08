@@ -1,5 +1,6 @@
 import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { I18nProvider } from './i18n/I18nProvider';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppStateProvider } from './lib/AppState';
 import { AuthProvider, useAuth } from './lib/auth';
 import { AppShell, BrandMark } from './components/layout/AppShell';
@@ -20,6 +21,11 @@ import { LiveWeatherPage } from './features/weather/weather';
 import { CalendarPage } from './features/calendar/CalendarPage';
 import { WaterPage } from './features/water/WaterPage';
 import { SoilPage } from './features/soil/SoilPage';
+import { DocumentPage, LibraryPage } from './features/library/LibraryPages';
+import { CaseDetailPage, CasesPage, NewCasePage, OfficerInboxPage } from './features/cases/CasePages';
+import { LiveMarketPage } from './features/market/LiveMarket';
+import { NotificationsPage } from './features/notifications/NotificationsPage';
+import { AdminHubPage, AdminLibraryPage, AdminMarketPage, AdminOfficersPage, AdminPricesPage } from './features/admin/AdminPages';
 
 // Single-file previews have no server rewrites, so they use hash routing; production uses clean URLs.
 const Router = import.meta.env.MODE === 'single' ? HashRouter : BrowserRouter;
@@ -36,6 +42,11 @@ function Splash() {
 /** Live forecast for signed-in farmers; the clearly labelled demo page in demo mode. */
 function WeatherRoute() {
   return useAuth().status === 'signedIn' ? <LiveWeatherPage /> : <WeatherPage />;
+}
+
+/** Sourced prices and moderated listings when signed in; the labelled sample page in demo mode. */
+function MarketRoute() {
+  return useAuth().status === 'signedIn' ? <LiveMarketPage /> : <MarketPage />;
 }
 
 function SessionGate() {
@@ -80,7 +91,20 @@ export function AppRoutes() {
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="water" element={<WaterPage />} />
         <Route path="soil" element={<SoilPage />} />
-        <Route path="market" element={<MarketPage />} />
+        <Route path="market" element={<MarketRoute />} />
+        <Route path="library" element={<LibraryPage />} />
+        <Route path="library/:id" element={<DocumentPage />} />
+        <Route path="cases" element={<CasesPage />} />
+        <Route path="cases/new" element={<NewCasePage />} />
+        <Route path="cases/:id" element={<CaseDetailPage />} />
+        <Route path="officer/cases" element={<OfficerInboxPage />} />
+        <Route path="officer/cases/:id" element={<CaseDetailPage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="admin" element={<AdminHubPage />} />
+        <Route path="admin/library" element={<AdminLibraryPage />} />
+        <Route path="admin/officers" element={<AdminOfficersPage />} />
+        <Route path="admin/market" element={<AdminMarketPage />} />
+        <Route path="admin/prices" element={<AdminPricesPage />} />
         <Route path="officers" element={<OfficersPage />} />
         <Route path="report" element={<ReportPage />} />
         <Route path="settings" element={<SettingsPage />} />
@@ -95,6 +119,7 @@ export function AppRoutes() {
 
 export default function App() {
   return (
+    <ErrorBoundary>
     <I18nProvider>
       <AuthProvider>
         <AppStateProvider>
@@ -104,5 +129,6 @@ export default function App() {
         </AppStateProvider>
       </AuthProvider>
     </I18nProvider>
+    </ErrorBoundary>
   );
 }
