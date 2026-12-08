@@ -182,6 +182,7 @@ export async function handle(ctx: Ctx, method: string, url: string, body: unknow
     if (err instanceof HttpError) return { status: err.status, body: { error: err.code, message: err.message } };
     if (err instanceof ZodError) return { status: 400, body: { error: 'validation_error', message: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') } };
     const code = (err as { code?: string } | null)?.code ?? '';
+    if (/app.?check/i.test(`${code} ${(err as Error)?.message ?? ''}`)) return { status: 403, body: { error: 'app_check' } };
     if (/permission-denied/.test(code)) return { status: 403, body: { error: 'forbidden' } };
     if (/unavailable|failed-precondition|deadline/.test(code)) return { status: 0, body: { error: 'network_error' } };
     console.error('[cloud]', err);
@@ -662,6 +663,26 @@ route('POST', '/admin/library/:id/(submit|approve|archive|return)', 'knowledge:m
   return { document: { id, ...d, ...patch } };
 });
 
+/** Editing text sends it back to draft: whoever wrote the current text can't also approve it. */
+route('PATCH', '/admin/library/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const b = docBody.partial().parse(c.body);
+  const d = await c.ctx.store.get(`library/${id}`);
+  if (!d) throw notFound();
+  if (d.status === 'archived') throw new HttpError(409, 'invalid_transition', 'Archived documents cannot be edited');
+  const at = c.now.toISOString();
+  const patch = { ...nulls(b), status: 'draft', createdBy: c.uid, reviewedBy: null, reviewedAt: null, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'update', path: `library/${id}`, data: patch }, await audit(c, 'document.edited', 'document', id, { previousStatus: d.status })]);
+  return { document: { id, ...d, ...patch } };
+});
+route('DELETE', '/admin/library/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const d = await c.ctx.store.get(`library/${id}`);
+  if (!d) throw notFound();
+  await c.ctx.store.commit([{ type: 'delete', path: `library/${id}` }, await audit(c, 'document.deleted', 'document', id, { titleKm: d.titleKm })]);
+  return { ok: true };
+});
+
 /* ---------------- Officer directory (four-eyes verification) ---------------- */
 const publicOfficer = (o: Data & { id: string }) => ({
   id: o.id, name: o.name, title: o.title, organization: o.organization, provinceCode: o.provinceCode, district: o.district ?? null, commune: o.commune ?? null,
@@ -726,6 +747,41 @@ route('POST', '/admin/officers/:id/reject', 'directory:verify', async (c) => {
   const patch = { status: 'rejected', updatedAt: c.now.toISOString() };
   await c.ctx.store.commit([{ type: 'update', path: `officers/${id}`, data: patch }, await audit(c, 'officer.rejected', 'officer', id, { reason })]);
   return { officer: { id, ...o, ...patch } };
+});
+
+/** Provinces an officer's account answers cases for = their remaining verified entries. */
+async function provincesWrite(c: Call, userId: string | null | undefined, without: string): Promise<Write[]> {
+  if (!userId) return [];
+  const u = await c.ctx.store.get(`users/${userId}`);
+  if (!u) return [];
+  const rows = await c.ctx.store.query('officers', [['userId', '==', userId]]);
+  const provinces = [...new Set(rows.filter((r) => r.id !== without && r.data.status === 'verified').map((r) => r.data.provinceCode as string))];
+  return [{ type: 'update', path: `users/${userId}`, data: { officerProvinces: provinces, updatedAt: c.now.toISOString() } }];
+}
+/** Changing an entry needs a second admin to verify it again (it leaves the public directory until then). */
+route('PATCH', '/admin/officers/:id', 'directory:verify', async (c) => {
+  const id = c.params[0];
+  const { accountPhone, ...b } = officerBody.partial().parse(c.body);
+  const o = await c.ctx.store.get(`officers/${id}`);
+  if (!o) throw notFound();
+  const userId = accountPhone === undefined ? (o.userId as string | null) ?? null : await resolveAccount(c.ctx.store, accountPhone);
+  const at = c.now.toISOString();
+  const patch = { ...nulls(b), userId, status: 'pending', createdBy: c.uid, verifiedBy: null, verifiedAt: null, updatedAt: at };
+  const writes: Write[] = [{ type: 'update', path: `officers/${id}`, data: patch }, await audit(c, 'officer.edited', 'officer', id, { previousStatus: o.status })];
+  if (o.status === 'verified') writes.push(...await provincesWrite(c, o.userId as string, id));
+  await c.ctx.store.commit(writes);
+  return { officer: { id, ...o, ...patch } };
+});
+route('DELETE', '/admin/officers/:id', 'directory:verify', async (c) => {
+  const id = c.params[0];
+  const o = await c.ctx.store.get(`officers/${id}`);
+  if (!o) throw notFound();
+  await c.ctx.store.commit([
+    { type: 'delete', path: `officers/${id}` },
+    ...(o.status === 'verified' ? await provincesWrite(c, o.userId as string, id) : []),
+    await audit(c, 'officer.deleted', 'officer', id, { name: o.name }),
+  ]);
+  return { ok: true };
 });
 
 /* ---------------- Cases (farmer ↔ officers of the farm's province) ---------------- */
@@ -845,6 +901,30 @@ route('POST', '/admin/market/prices', 'knowledge:manage', async (c) => {
   await c.ctx.store.commit([{ type: 'set', path: `prices/${id}`, data: row }, await audit(c, 'price.recorded', 'market_price', id, { product: b.product, source: b.source })]);
   c.setStatus(201);
   return { price: { id, ...row, price } };
+});
+route('GET', '/admin/market/prices', 'knowledge:manage', async (c) => ({
+  prices: (await c.ctx.store.query('prices')).map(withId)
+    .sort((a, b) => byDesc((x: Data) => x.observedOn as string)(a, b) || byDesc((x: Data) => x.createdAt as string)(a, b)).slice(0, 300)
+    .map(({ priceMinor, ...p }) => ({ isDemo: false, productEn: null, provinceCode: null, sourceUrl: null, ...p, price: fromMinor(priceMinor as number, p.currency as string) })),
+}));
+route('PATCH', '/admin/market/prices/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const { price, ...b } = priceBody.partial().parse(c.body);
+  const p = await c.ctx.store.get(`prices/${id}`);
+  if (!p) throw notFound();
+  const currency = (b.currency ?? p.currency) as string;
+  const amount = price ?? fromMinor(p.priceMinor as number, p.currency as string);
+  const patch = { ...nulls(b), priceMinor: toMinor(amount, currency), updatedBy: c.uid, updatedAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'update', path: `prices/${id}`, data: patch }, await audit(c, 'price.edited', 'market_price', id, { product: (b.product ?? p.product) as string })]);
+  const { priceMinor: _m, ...rest } = { ...p, ...patch };
+  return { price: { id, ...rest, price: amount } };
+});
+route('DELETE', '/admin/market/prices/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const p = await c.ctx.store.get(`prices/${id}`);
+  if (!p) throw notFound();
+  await c.ctx.store.commit([{ type: 'delete', path: `prices/${id}` }, await audit(c, 'price.deleted', 'market_price', id, { product: p.product as string })]);
+  return { ok: true };
 });
 const presentListing = (l: Data & { id: string }, uid?: string) => {
   const { priceMinor, sellerPhone, ...rest } = l;

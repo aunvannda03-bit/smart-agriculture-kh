@@ -12,6 +12,7 @@ import { dayPart, formatLongDate } from '../../lib/format';
 import { useSpeechInput, useTextToSpeech } from '../../lib/speech';
 import { demoAnimals, demoCrops, demoTips } from '../../data/demo';
 import { useAuth } from '../../lib/auth';
+import { apiEnabled } from '../../lib/api';
 import { useFarmer } from '../../lib/useFarmer';
 import { AnimalCard, CropCard, TasksCard, WeatherCard } from '../farm/widgets';
 import { LiveWeatherCard } from '../weather/weather';
@@ -48,15 +49,22 @@ function OverdueReminder() {
 function DemoStrip() {
   const { t } = useI18n();
   const { demoStripHidden, hideDemoStrip } = useAppState();
-  const { status } = useAuth();
-  if (demoStripHidden || status !== 'demo') return null;
+  const { status, exitDemo } = useAuth();
+  const navigate = useNavigate();
+  // With accounts available, the strip stays until the person signs in, and offers the way to do it.
+  if ((demoStripHidden && !apiEnabled) || status !== 'demo') return null;
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-dashed border-harvest-500 bg-harvest-50 py-2 pl-4 pr-1 text-sm text-harvest-700">
       <FlaskConical size={18} className="shrink-0" aria-hidden />
       <p className="flex-1">{t('demoStrip.text')}</p>
-      <button type="button" onClick={hideDemoStrip} aria-label={t('demoStrip.dismiss')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl hover:bg-harvest-100">
+      {apiEnabled && (
+        <button type="button" onClick={() => { exitDemo(); navigate('/welcome'); }} className="shrink-0 rounded-xl bg-leaf-700 px-3 py-2 text-sm font-bold text-white hover:bg-leaf-800">
+          {t('privacy.signIn')}
+        </button>
+      )}
+      {!apiEnabled && <button type="button" onClick={hideDemoStrip} aria-label={t('demoStrip.dismiss')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl hover:bg-harvest-100">
         <X size={18} aria-hidden />
-      </button>
+      </button>}
     </div>
   );
 }

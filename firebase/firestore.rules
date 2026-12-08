@@ -108,7 +108,12 @@ service cloud.firestore {
         || (resource.data.status == 'in_review' && data().status == 'approved' && resource.data.createdBy != uid()
             && data().reviewedBy == uid() && changedOnly(['status', 'updatedAt', 'reviewedBy', 'reviewedAt']))
         || (resource.data.status == 'in_review' && data().status == 'draft' && changedOnly(['status', 'updatedAt']))
-        || (resource.data.status != 'archived' && data().status == 'archived' && changedOnly(['status', 'updatedAt'])));
+        || (resource.data.status != 'archived' && data().status == 'archived' && changedOnly(['status', 'updatedAt']))
+        // Editing: back to draft, with the editor as author, so a different person must approve the new text.
+        || (resource.data.status != 'archived' && data().status == 'draft' && data().createdBy == uid()
+            && data().reviewedBy == null && data().reviewedAt == null
+            && changedOnly(['titleKm', 'titleEn', 'summaryKm', 'summaryEn', 'bodyKm', 'bodyEn', 'category', 'publisher', 'sourceUrl', 'publishedOn', 'status', 'createdBy', 'reviewedBy', 'reviewedAt', 'updatedAt'])));
+      allow delete: if isAdmin();
     }
 
     /* ---------------- Officer directory: verified by someone other than the creator ---------------- */
@@ -118,7 +123,11 @@ service cloud.firestore {
       allow update: if isAdmin() && (
         (resource.data.status == 'pending' && data().status == 'verified' && resource.data.createdBy != uid()
           && data().verifiedBy == uid() && changedOnly(['status', 'verifiedBy', 'verifiedAt', 'updatedAt']))
-        || (data().status == 'rejected' && changedOnly(['status', 'updatedAt'])));
+        || (data().status == 'rejected' && changedOnly(['status', 'updatedAt']))
+        // Editing: back to pending, with the editor as creator, so another admin must verify it again.
+        || (data().status == 'pending' && data().createdBy == uid() && data().verifiedBy == null && data().verifiedAt == null
+          && changedOnly(['name', 'title', 'organization', 'provinceCode', 'district', 'commune', 'expertise', 'phone', 'email', 'officeAddress', 'verificationSource', 'userId', 'status', 'createdBy', 'verifiedBy', 'verifiedAt', 'updatedAt'])));
+      allow delete: if isAdmin();
     }
 
     /* ---------------- Cases: the farmer, officers covering the province, admins ---------------- */
@@ -157,6 +166,8 @@ service cloud.firestore {
     match /prices/{priceId} {
       allow read: if active();
       allow create: if isAdmin() && data().createdBy == uid() && str(data().source, 200) && data().observedOn is string;
+      allow update: if isAdmin() && data().updatedBy == uid() && str(data().source, 200)
+        && changedOnly(['product', 'productKm', 'productEn', 'market', 'provinceCode', 'unit', 'priceMinor', 'currency', 'observedOn', 'source', 'sourceKind', 'sourceUrl', 'updatedBy', 'updatedAt']);
       allow delete: if isAdmin();
     }
 

@@ -125,12 +125,20 @@ export async function libraryRoutes(app: FastifyInstance, deps: AppDeps) {
   app.patch('/admin/library/:id', { preHandler: manage }, async (req) => {
     const { id } = idParam.parse(req.params);
     const body = docBody.partial().parse(req.body);
-    // Any edit to published text sends it back to review: approved text is never changed silently.
-    const [doc] = await db.update(documents).set({ ...body, status: sql`case when ${documents.status} = 'approved' then 'in_review'::review_status else ${documents.status} end`, reviewedBy: null, reviewedAt: null, updatedAt: new Date() })
-      .where(eq(documents.id, id)).returning();
+    // Any edit sends the text back to draft with the editor as author: someone else must approve it again.
+    const [doc] = await db.update(documents).set({ ...body, status: 'draft', createdBy: uid(req), reviewedBy: null, reviewedAt: null, updatedAt: new Date() })
+      .where(and(eq(documents.id, id), sql`${documents.status} <> 'archived'`)).returning();
     if (!doc) throw notFound();
     await audit(db, { actorId: uid(req), action: 'document.edited', targetType: 'document', targetId: id });
     return { document: doc };
+  });
+  app.delete('/admin/library/:id', { preHandler: manage }, async (req) => {
+    const { id } = idParam.parse(req.params);
+    await db.delete(bookmarks).where(eq(bookmarks.documentId, id));
+    const [doc] = await db.delete(documents).where(eq(documents.id, id)).returning({ id: documents.id, titleKm: documents.titleKm });
+    if (!doc) throw notFound();
+    await audit(db, { actorId: uid(req), action: 'document.deleted', targetType: 'document', targetId: id, metadata: { titleKm: doc.titleKm } });
+    return { ok: true };
   });
   const transition = (path: string, from: string[], to: 'in_review' | 'approved' | 'archived', action: string, fourEyes = false) =>
     app.post(`/admin/library/:id/${path}`, { preHandler: manage }, async (req) => {

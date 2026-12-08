@@ -305,4 +305,60 @@ export function scenarios(env: Env) {
     });
   });
 
+
+  describe('Firebase mode: admin edit and delete', () => {
+    async function admins() {
+      await farmer('a1'); await farmer('a2'); await setRole('a1', 'admin'); await setRole('a2', 'admin');
+      return [as(person('a1')), as(person('a2'))] as const;
+    }
+    const docBody = { titleKm: 'ការដាំស្រូវ', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' };
+
+    it('sends an edited library document back for a second approval, and deletes it', async () => {
+      const [a1, a2] = await admins();
+      const reader = await farmer('f1');
+      const d = (await a1.post('/admin/library', docBody)).body.document;
+      await a1.post(`/admin/library/${d.id}/submit`);
+      await a2.post(`/admin/library/${d.id}/approve`);
+      // a2 edits the approved text: it leaves the library until someone other than a2 approves it.
+      const e = (await a2.patch(`/admin/library/${d.id}`, { titleKm: 'ការដាំស្រូវ (កែ)' })).body.document;
+      expect(e).toMatchObject({ status: 'draft', createdBy: 'a2', reviewedBy: null, titleKm: 'ការដាំស្រូវ (កែ)' });
+      expect((await reader.get('/library')).body.documents).toEqual([]);
+      await a2.post(`/admin/library/${d.id}/submit`);
+      expect((await a2.post(`/admin/library/${d.id}/approve`)).body.error).toBe('reviewer_must_differ');
+      expect((await a1.post(`/admin/library/${d.id}/approve`)).body.document.status).toBe('approved');
+      expect((await reader.patch(`/admin/library/${d.id}`, { titleKm: 'hack' })).status).toBe(403);
+      expect((await reader.del(`/admin/library/${d.id}`)).status).toBe(403);
+      expect((await a1.del(`/admin/library/${d.id}`)).status).toBe(200);
+      expect((await reader.get(`/library/${d.id}`)).status).toBe(404);
+    });
+
+    it('re-verifies an edited officer and updates the provinces they answer for', async () => {
+      const [a1, a2] = await admins();
+      await farmer('off', 'PP'); await setRole('off', 'officer');
+      const o = (await a1.post('/admin/officers', { name: 'Dara', title: 'Extension officer', organization: 'PDAFF', provinceCode: 'KCH', verificationSource: 'PDAFF staff list 2026', accountPhone: 'off@gmail.com' })).body.officer;
+      await a2.post(`/admin/officers/${o.id}/verify`);
+      expect((await env.read('users/off'))!.officerProvinces).toEqual(['KCH']);
+      const e = (await a2.patch(`/admin/officers/${o.id}`, { provinceCode: 'TKO', phone: '012 345 678' })).body.officer;
+      expect(e).toMatchObject({ status: 'pending', provinceCode: 'TKO', userId: 'off', createdBy: 'a2' });
+      expect((await env.read('users/off'))!.officerProvinces).toEqual([]);
+      expect((await a2.post(`/admin/officers/${o.id}/verify`)).body.error).toBe('verifier_must_differ');
+      await a1.post(`/admin/officers/${o.id}/verify`);
+      expect((await env.read('users/off'))!.officerProvinces).toEqual(['TKO']);
+      await a1.del(`/admin/officers/${o.id}`);
+      expect((await env.read('users/off'))!.officerProvinces).toEqual([]);
+      expect((await a1.get('/admin/officers')).body.officers).toEqual([]);
+    });
+
+    it('edits and deletes market prices', async () => {
+      const [a1] = await admins();
+      const p = (await a1.post('/admin/market/prices', { product: 'paddy', productKm: 'ស្រូវ', market: 'Battambang', unit: 'kg', currency: 'KHR', price: 1100, observedOn: '2026-12-01', source: 'MAFF AMIS', sourceKind: 'official' })).body.price;
+      expect((await a1.patch(`/admin/market/prices/${p.id}`, { price: 1180, currency: 'KHR' })).body.price.price).toBe(1180);
+      expect((await a1.get('/admin/market/prices')).body.prices[0]).toMatchObject({ price: 1180, source: 'MAFF AMIS' });
+      expect((await a1.get('/market/prices')).body.prices[0].price).toBe(1180);
+      expect((await (await farmer('f1')).del(`/admin/market/prices/${p.id}`)).status).toBe(403);
+      await a1.del(`/admin/market/prices/${p.id}`);
+      expect((await a1.get('/market/prices')).body.prices).toEqual([]);
+    });
+  });
+
 }

@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ImagePlus, Loader2, Mic, PlugZap, RotateCcw, SendHorizonal, ShieldAlert, Sparkles, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertTriangle, ImagePlus, Loader2, LogIn, Mic, PlugZap, RotateCcw, SendHorizonal, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { PageHeader } from '../../components/layout/AppShell';
 import { Button } from '../../components/ui/primitives';
 import { ConfirmDialog } from '../../components/ui/states';
@@ -30,6 +30,9 @@ export function AssistantPage() {
   const auth = useAuth();
   // Gemini through Firebase, as in Digital Care: only in Firebase mode with someone signed in.
   const aiReady = cloudMode && auth.status === 'signedIn';
+  // Firebase is set up but the person is looking at the sample farm: the AI needs their account.
+  const needsSignIn = cloudMode && auth.status === 'demo';
+  const navigate = useNavigate();
   const [thinking, setThinking] = useState(false);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [usesFarm, setUsesFarm] = useState(false);
@@ -98,15 +101,16 @@ export function AssistantPage() {
   const onSubmit = (e: FormEvent) => { e.preventDefault(); send(input, photo); };
 
   return (
-    <div className="flex min-h-[calc(100vh-7rem)] flex-col md:min-h-screen">
+    <div className="flex min-h-[calc(100vh-var(--sat))] flex-col">
       <PageHeader
+        back
         title={t('ai.title')}
         subtitle={t('ai.subtitle')}
         actions={messages.length > 0 && (
           <Button variant="ghost" size="icon" aria-label={t('ai.clear')} onClick={() => setConfirmClear(true)}><RotateCcw size={20} aria-hidden /></Button>
         )}
       />
-      <div className="mx-auto w-full max-w-3xl flex-1 px-4 pb-40 pt-4 sm:px-6 md:pb-32">
+      <div className="mx-auto w-full max-w-3xl flex-1 px-4 pb-[calc(8rem+var(--sab))] pt-4 sm:px-6">
         <div className="mb-4 flex gap-2 rounded-2xl bg-leaf-50 p-3 text-xs text-leaf-800">
           <ShieldAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
           <p>{t('ai.safety')}</p>
@@ -168,8 +172,11 @@ export function AssistantPage() {
               <li key={m.id} className="flex gap-3">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-cream-100 text-ink-muted"><PlugZap size={20} aria-hidden /></span>
                 <div className="max-w-[85%] rounded-3xl rounded-tl-md border border-dashed border-ink-faint/60 bg-cream-100 px-4 py-3">
-                  <p className="font-bold text-ink-soft">{t('ai.notConnectedTitle')}</p>
-                  <p className="mt-1 text-sm text-ink-muted">{t('ai.notConnectedBody')}</p>
+                  <p className="font-bold text-ink-soft">{t(needsSignIn ? 'ai.signInTitle' : 'ai.notConnectedTitle')}</p>
+                  <p className="mt-1 text-sm text-ink-muted">{t(needsSignIn ? 'ai.signInBody' : 'ai.notConnectedBody')}</p>
+                  {needsSignIn && (
+                    <Button className="mt-3" onClick={() => { auth.exitDemo(); navigate('/welcome'); }}><LogIn size={18} aria-hidden />{t('privacy.signIn')}</Button>
+                  )}
                 </div>
               </li>
             ),
@@ -191,7 +198,7 @@ export function AssistantPage() {
       </div>
 
       {/* Composer */}
-      <form onSubmit={onSubmit} className="fixed inset-x-0 bottom-16 z-30 border-t border-line bg-cream/95 px-3 pb-8 pt-3 backdrop-blur md:bottom-0 md:pb-3 md:left-24 lg:left-72">
+      <form onSubmit={onSubmit} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-cream/95 px-3 pb-[max(0.75rem,var(--sab))] pt-3 backdrop-blur md:left-24 lg:left-72">
         <div className="mx-auto max-w-3xl">
           {photo && (
             <div className="mb-2 flex items-center gap-2">

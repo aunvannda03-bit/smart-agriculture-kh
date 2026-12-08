@@ -7,11 +7,12 @@ export interface AiTurn { role: 'user' | 'model'; text: string }
 export interface AiImage { mimeType: 'image/jpeg'; base64: string }
 
 export class AiError extends Error {
-  constructor(public code: 'ai_not_enabled' | 'ai_busy' | 'ai_blocked' | 'network_error' | 'ai_failed') { super(code); }
+  constructor(public code: 'app_check' | 'ai_not_enabled' | 'ai_busy' | 'ai_blocked' | 'network_error' | 'ai_failed') { super(code); }
 }
 
 export function classifyAiError(err: unknown): AiError['code'] {
   const text = `${(err as { code?: string })?.code ?? ''} ${(err as Error)?.message ?? ''}`.toLowerCase();
+  if (/app-check|appcheck|app check/.test(text)) return 'app_check';
   if (/api-not-enabled|not been used|is disabled|permission_denied|403|firebasevertexai\.googleapis|firebaseml/.test(text)) return 'ai_not_enabled';
   if (/429|resource_exhausted|quota|overloaded|503|unavailable|500|internal/.test(text)) return 'ai_busy';
   if (/safety|blocked|prohibited/.test(text)) return 'ai_blocked';
@@ -41,7 +42,7 @@ export async function askGemini(models: string[], system: string, turns: AiTurn[
         return text;
       } catch (err) {
         last = classifyAiError(err);
-        if (last === 'ai_not_enabled' || last === 'ai_blocked' || last === 'network_error') throw new AiError(last);
+        if (last === 'app_check' || last === 'ai_not_enabled' || last === 'ai_blocked' || last === 'network_error') throw new AiError(last);
         if (last !== 'ai_busy') break; // e.g. model not found: try the next model
         await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
       }

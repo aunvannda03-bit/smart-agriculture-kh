@@ -65,8 +65,12 @@ One-time setup in the Firebase console (project `smart-agriculture-463bb`):
    (it has a free tier and works on the Spark plan). No API key goes into the app: requests go through the
    Firebase project, as in Digital Care. The model (default `gemini-3.5-flash`, with fallbacks) and the
    questions per farmer per day (default 20) are set by the super admin in the app (Admin → AI settings) and
-   stored in `app_config/ai`. Recommended before a wide release: turn on **App Check** (Play Integrity) for
-   AI Logic, so only the real app can use the Gemini quota.
+   stored in `app_config/ai`.
+7. **App Check:** register the apps, but keep **enforcement off** while testing sideloaded APKs — enforced App
+   Check refuses sign-in, Firestore and Gemini for any build without a valid token. To test with enforcement
+   on, create a debug token (App Check → Apps → ⋮ → *Manage debug tokens* → *Add*, any UUID) and save the same
+   value as the repository secret `APPCHECK_DEBUG_TOKEN`; test APKs then send it. For the Play Store release,
+   switch the app to Play Integrity (and the website to reCAPTCHA Enterprise, `VITE_RECAPTCHA_ENTERPRISE_KEY`).
 
 The owner's Google address (`aunvannda06@gmail.com`, as in Digital Care; set in `firebase/firestore.rules` and
 `VITE_OWNER_EMAIL`) becomes **super admin** on first sign-in. Everyone else starts as a farmer; the super admin

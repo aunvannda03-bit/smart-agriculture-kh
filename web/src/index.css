@@ -8,7 +8,16 @@
 @tailwind utilities;
 
 @layer base {
+  /* Android draws the app edge to edge: keep content clear of the status bar and gesture bar.
+     Capacitor injects --safe-area-inset-* (SystemBars insetsHandling: 'css'); browsers use env(). */
+  :root {
+    --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+    --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  }
   html { -webkit-tap-highlight-color: transparent; text-size-adjust: 100%; }
+  body { padding-top: var(--sat); }
+  /* Solid strip behind the status bar, so scrolled content never shows through it. */
+  body::before { content: ''; position: fixed; inset: 0 0 auto 0; height: var(--sat); background: theme('colors.cream.DEFAULT'); z-index: 60; }
   /* Accessibility: user-selectable larger text */
   html.text-large { font-size: 112.5%; }
   body { @apply bg-cream text-ink font-sans antialiased; }
@@ -17,7 +26,8 @@
 }
 
 @layer utilities {
-  .pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
+  .pb-safe { padding-bottom: var(--sab); }
+  .top-safe { top: var(--sat); }
   .scrollbar-none { scrollbar-width: none; }
   .scrollbar-none::-webkit-scrollbar { display: none; }
 }

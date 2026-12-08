@@ -149,17 +149,21 @@ function SideNav() {
   );
 }
 
+/** Full-height screens without the tab bar (the AI chat needs the room for its composer and the keyboard). */
+const NO_TAB_BAR = ['/assistant'];
+
 export function AppShell() {
   const { pathname } = useLocation();
+  const tabBar = !NO_TAB_BAR.some((p) => pathname.startsWith(p));
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   return (
     <div className="min-h-screen">
       <SideNav />
-      <main className="pb-28 md:pb-10 md:pl-24 lg:pl-72">
+      <main className={clsx('md:pb-10 md:pl-24 lg:pl-72', tabBar ? 'pb-[calc(7rem+var(--sab))]' : 'pb-0')}>
         {/* Reset on navigation, so moving to another tab recovers from a page error */}
         <ErrorBoundary inline resetKey={pathname}><Outlet /></ErrorBoundary>
       </main>
-      <BottomNav />
+      {tabBar && <BottomNav />}
     </div>
   );
 }
@@ -174,7 +178,7 @@ export function PageHeader({ title, subtitle, back, actions }: { title: string; 
   const navigate = useNavigate();
   const { t } = useI18n();
   return (
-    <header className="sticky top-0 z-30 border-b border-line/70 bg-cream/90 backdrop-blur">
+    <header className="sticky top-safe z-30 border-b border-line/70 bg-cream/90 backdrop-blur">
       <div className="mx-auto flex min-h-[72px] w-full max-w-6xl items-center gap-3 px-4 py-3 sm:px-6 lg:px-10">
         {back && (
           <button type="button" aria-label={t('common.back')} onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))} className="-ml-2 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl hover:bg-cream-100">

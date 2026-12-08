@@ -244,6 +244,14 @@ export const api = {
     listings: (status = 'pending') => request<{ listings: Listing[] }>(`/admin/market/listings?status=${status}`),
     moderate: (id: string, decision: 'approve' | 'reject', note?: string) => request<{ listing: Listing }>(`/admin/market/listings/${id}/moderate`, json('POST', { decision, note })),
     addPrice: (d: Record<string, unknown>) => request<{ price: MarketPrice }>('/admin/market/prices', json('POST', d)),
+    // Edit / delete (Firebase mode and server). Edits go back through review by a second person.
+    editDoc: (id: string, d: Record<string, unknown>) => request<{ document: Doc }>(`/admin/library/${id}`, json('PATCH', d)),
+    deleteDoc: (id: string) => request<{ ok: true }>(`/admin/library/${id}`, { method: 'DELETE' }),
+    editOfficer: (id: string, d: Record<string, unknown>) => request<{ officer: Officer }>(`/admin/officers/${id}`, json('PATCH', d)),
+    deleteOfficer: (id: string) => request<{ ok: true }>(`/admin/officers/${id}`, { method: 'DELETE' }),
+    prices: () => request<{ prices: MarketPrice[] }>('/admin/market/prices'),
+    editPrice: (id: string, d: Record<string, unknown>) => request<{ price: MarketPrice }>(`/admin/market/prices/${id}`, json('PATCH', d)),
+    deletePrice: (id: string) => request<{ ok: true }>(`/admin/market/prices/${id}`, { method: 'DELETE' }),
   },
   // AI consultant (Firebase mode): allowance + farm context, then the app asks Gemini itself.
   aiStatus: () => request<{ dailyLimit: number; used: number; remaining: number }>('/ai/status'),

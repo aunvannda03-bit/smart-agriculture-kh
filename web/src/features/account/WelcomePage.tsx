@@ -55,7 +55,10 @@ export function WelcomePage() {
 
   const showError = useCallback((err: unknown) => {
     // Closing Google's account picker is not an error worth shouting about.
-    if ((err as { code?: string } | null)?.code !== 'firebase_cancelled') setError(errorMessage(lang, err));
+    if ((err as { code?: string } | null)?.code !== 'firebase_cancelled') {
+      const detail = (err as { detail?: string } | null)?.detail;
+      setError(errorMessage(lang, err) + (detail ? `\n(${detail})` : ''));
+    }
   }, [lang]);
 
   const requestCode = async (e?: FormEvent) => {
@@ -135,7 +138,7 @@ export function WelcomePage() {
                   : <GoogleButton onCredential={onGoogle} onError={onGoogleError} />}
                 <p className="text-center text-xs text-ink-muted">{t('auth.googleHelp')}</p>
               </div>
-              {error && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
+              {error && <p role="alert" className="whitespace-pre-line rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
               {phoneAvailable && <>
                 <div className="flex items-center gap-3 text-sm text-ink-faint" aria-hidden><span className="h-px flex-1 bg-line" />{t('auth.or')}<span className="h-px flex-1 bg-line" /></div>
                 <Button variant="secondary" size="lg" block onClick={() => { setStep('phone'); setError(null); }}><Phone size={20} aria-hidden />{t('auth.usePhone')}</Button>
@@ -163,7 +166,7 @@ export function WelcomePage() {
                 </div>
                 <p id="phone-help" className="mt-2 text-sm text-ink-muted">{t('auth.phoneHelp')}</p>
               </div>
-              {error && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
+              {error && <p role="alert" className="whitespace-pre-line rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
               <Button type="submit" size="lg" block disabled={busy || phone.replace(/\D/g, '').length < 8}>{busy ? t('common.loading') : t('auth.sendCode')}</Button>
               <p className="flex items-start gap-2 text-xs text-ink-muted"><Lock size={14} className="mt-0.5 shrink-0" aria-hidden />{t('auth.privacyNote')}</p>
               {!googleConfigured && import.meta.env.DEV && <p className="text-xs text-ink-faint">{t('auth.googleNotConfigured')}</p>}
@@ -192,7 +195,7 @@ export function WelcomePage() {
                   className={`${inputCls} text-center text-3xl font-bold tracking-[0.5em]`} placeholder="••••••"
                 />
               </div>
-              {error && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
+              {error && <p role="alert" className="whitespace-pre-line rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
               <Button type="submit" size="lg" block disabled={busy || code.length !== 6}>{busy ? t('common.loading') : t('auth.verify')}</Button>
               <div className="text-center">
                 {resendIn > 0

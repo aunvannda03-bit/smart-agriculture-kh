@@ -29,16 +29,44 @@ export const OWNER_EMAIL: string = env.VITE_OWNER_EMAIL || 'aunvannda06@gmail.co
 let appP: Promise<FirebaseApp> | null = null;
 export function firebaseApp(): Promise<FirebaseApp> {
   if (!firebaseEnabled) return Promise.reject(new FirebaseAuthError('firebase_not_configured'));
-  appP ??= import('firebase/app').then(({ getApps, initializeApp }) => getApps()[0] ?? initializeApp(webConfig));
+  appP ??= import('firebase/app').then(async ({ getApps, initializeApp }) => {
+    const existing = getApps()[0];
+    if (existing) return existing;
+    const app = initializeApp(webConfig);
+    await startAppCheck(app);
+    return app;
+  });
   return appP;
 }
+/**
+ * App Check (optional). When it is *enforced* in the Firebase console, Firestore, sign-in and Gemini only
+ * answer requests that carry an App Check token:
+ * - test builds: a debug token (VITE_APPCHECK_DEBUG_TOKEN, from the APPCHECK_DEBUG_TOKEN secret), registered
+ *   in Firebase → App Check → Apps → ⋮ → Manage debug tokens;
+ * - website: reCAPTCHA Enterprise (VITE_RECAPTCHA_ENTERPRISE_KEY).
+ * Without either, nothing is attached — fine while enforcement is off.
+ */
+async function startAppCheck(app: FirebaseApp): Promise<void> {
+  const debugToken = env.VITE_APPCHECK_DEBUG_TOKEN;
+  const siteKey = env.VITE_RECAPTCHA_ENTERPRISE_KEY;
+  if (!debugToken && !siteKey) return;
+  const { initializeAppCheck, CustomProvider, ReCaptchaEnterpriseProvider } = await import('firebase/app-check');
+  if (debugToken) (globalThis as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string }).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
+  initializeAppCheck(app, {
+    // With a debug token the SDK never calls the provider.
+    provider: siteKey ? new ReCaptchaEnterpriseProvider(siteKey) : new CustomProvider({ getToken: () => Promise.reject(new Error('no App Check provider')) }),
+    isTokenAutoRefreshEnabled: true,
+  });
+}
+
 export async function firebaseAuth(): Promise<Auth> {
   const [{ getAuth }, app] = await Promise.all([import('firebase/auth'), firebaseApp()]);
   return getAuth(app);
 }
 
 export class FirebaseAuthError extends Error {
-  constructor(public code: string) { super(code); }
+  /** `detail`: Firebase's own error code, shown small under the message so problems can be reported. */
+  constructor(public code: string, public detail?: string) { super(code); }
 }
 
 /** Maps Firebase/plugin errors to the app's error codes (shown through i18n `err.*`). */
@@ -46,13 +74,16 @@ export function mapFirebaseError(err: unknown): FirebaseAuthError {
   if (err instanceof FirebaseAuthError) return err;
   const e = err as { code?: unknown; message?: unknown } | null;
   const text = `${typeof e?.code === 'string' ? e.code : ''} ${typeof e?.message === 'string' ? e.message : ''}`.toLowerCase();
+  const raw = typeof e?.code === 'string' ? e.code : typeof e?.message === 'string' ? e.message.slice(0, 120) : undefined;
   const code =
-    /cancel|popup-closed|user-cancelled|no credentials|12501/.test(text) ? 'firebase_cancelled'
+    /app-check|appcheck|app check/.test(text) ? 'app_check'
+    : /cancel|popup-closed|user-cancelled|no credentials|12501/.test(text) ? 'firebase_cancelled'
     : /too-many-requests|quota/.test(text) ? 'otp_hourly_limit'
     : /network|unavailable|timeout/.test(text) ? 'network_error'
     : /user-disabled/.test(text) ? 'account_suspended'
+    : /developer_error|10:|unregistered|sha-?1|invalid-credential|configuration/.test(text) ? 'firebase_config'
     : 'firebase_failed';
-  return new FirebaseAuthError(code);
+  return new FirebaseAuthError(code, raw);
 }
 
 /**

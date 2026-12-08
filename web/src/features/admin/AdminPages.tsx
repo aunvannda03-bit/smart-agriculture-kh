@@ -1,19 +1,30 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { BookOpen, CheckCircle2, ChevronRight, Landmark, Plus, Sparkles, Store, Tag, UsersRound, XCircle } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronRight, Landmark, Pencil, Plus, Sparkles, Store, Tag, Trash2, UsersRound, XCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, IconTile, Segmented, Skeleton, type Tone } from '../../components/ui/primitives';
-import { EmptyState, ErrorState, Notice } from '../../components/ui/states';
+import { ConfirmDialog, EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { NumberInput, SelectInput, Sheet, TextInput, inputCls, num, todayIso } from '../../components/ui/form';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
-import { api, cloudMode, type DocCategory, type ReviewStatus } from '../../lib/api';
+import { api, cloudMode, type DocCategory, type MarketPrice, type ReviewStatus } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { formatLongDate } from '../../lib/format';
 import { PROVINCES } from '../../data/provinces';
 import { useMoneyFmt } from '../market/LiveMarket';
+
+/** Small edit + delete buttons for an admin list item. */
+function EditDelete({ onEdit, onDelete }: { onEdit?: () => void; onDelete: () => void }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {onEdit && <Button variant="secondary" className="h-11 text-sm" onClick={onEdit}><Pencil size={16} aria-hidden />{t('adm.edit')}</Button>}
+      <Button variant="ghost" className="h-11 text-sm text-alert-700" onClick={onDelete}><Trash2 size={16} aria-hidden />{t('form.delete')}</Button>
+    </>
+  );
+}
 
 const err = (m: string | null) => m && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{m}</p>;
 function Guard({ perm, children }: { perm: string; children: ReactNode }) {
@@ -95,7 +106,18 @@ export function AdminLibraryPage() {
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [f, setF] = useState({ titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: '' });
+  const emptyDoc = { titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: '' };
+  const [f, setF] = useState(emptyDoc);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
+  const startEdit = async (id: string) => {
+    setMsg(null);
+    try {
+      const { document: d } = await api.doc(id);
+      setF({ titleKm: d.titleKm, titleEn: d.titleEn ?? '', summaryKm: d.summaryKm ?? '', bodyKm: d.bodyKm, category: d.category, publisher: d.publisher, sourceUrl: d.sourceUrl ?? '', publishedOn: d.publishedOn ?? '' });
+      setEditing(id); setCreating(true);
+    } catch (e) { setMsg(errorMessage(lang, e)); }
+  };
   const act = async (id: string, a: 'submit' | 'approve' | 'archive' | 'return') => {
     setMsg(null);
     const note = a === 'return' ? (notes[id] ?? '').trim() : undefined;
@@ -105,13 +127,14 @@ export function AdminLibraryPage() {
   const create = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null);
     try {
-      await api.admin.createDoc({ ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn || null });
-      setCreating(false); setStatus('draft'); list.reload();
+      const body = { ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn || null };
+      if (editing) await api.admin.editDoc(editing, body); else await api.admin.createDoc(body);
+      setCreating(false); setEditing(null); setF(emptyDoc); setStatus('draft'); list.reload();
     } catch (er) { setMsg(errorMessage(lang, er)); }
   };
   return (
     <Guard perm="knowledge:manage">
-      <PageHeader back title={t('adm.library')} actions={<Button size="icon" aria-label={t('adm.newDoc')} onClick={() => setCreating(true)}><Plus size={22} aria-hidden /></Button>} />
+      <PageHeader back title={t('adm.library')} actions={<Button size="icon" aria-label={t('adm.newDoc')} onClick={() => { setEditing(null); setF(emptyDoc); setCreating(true); }}><Plus size={22} aria-hidden /></Button>} />
       <Page wide className="space-y-4 pt-5">
         <Segmented<ReviewStatus> label={t('adm.library')} value={status} onChange={setStatus} options={(['draft', 'in_review', 'approved', 'archived'] as const).map((s) => ({ value: s, label: t(`adm.st.${s}` as MessageKey) }))} />
         {msg && <Notice tone="danger">{msg}</Notice>}
@@ -129,13 +152,18 @@ export function AdminLibraryPage() {
               {d.status === 'in_review' && <Button className="h-11 text-sm" disabled={d.createdBy === myId} title={d.createdBy === myId ? t('adm.fourEyes') : undefined} onClick={() => act(d.id, 'approve')}><CheckCircle2 size={16} aria-hidden />{t('adm.approve')}</Button>}
               {d.status === 'in_review' && <Button variant="secondary" className="h-11 text-sm" onClick={() => act(d.id, 'return')}>{t('adm.return')}</Button>}
               {d.status !== 'archived' && <Button variant="ghost" className="h-11 text-sm" onClick={() => act(d.id, 'archive')}>{t('adm.archive')}</Button>}
+              <EditDelete onEdit={d.status !== 'archived' ? () => void startEdit(d.id) : undefined} onDelete={() => setDeleting({ id: d.id, title: d.titleKm })} />
             </div>
             {d.status === 'in_review' && d.createdBy === myId && <p className="text-xs text-ink-muted">{t('adm.fourEyes')}</p>}
           </Card>
         ))}
       </Page>
-      <Sheet open={creating} title={t('adm.newDoc')} onClose={() => setCreating(false)}>
+      <ConfirmDialog open={!!deleting} danger title={t('adm.deleteTitle')} body={deleting ? `${deleting.title}. ${t('adm.deleteBody')}` : ''} confirmLabel={t('form.delete')}
+        onCancel={() => setDeleting(null)}
+        onConfirm={async () => { const id = deleting!.id; setDeleting(null); try { await api.admin.deleteDoc(id); list.reload(); } catch (e) { setMsg(errorMessage(lang, e)); } }} />
+      <Sheet open={creating} title={editing ? t('adm.editDoc') : t('adm.newDoc')} onClose={() => { setCreating(false); setEditing(null); }}>
         <form onSubmit={create} className="space-y-4" noValidate>
+          {editing && <p className="rounded-xl bg-harvest-50 px-3 py-2 text-sm text-harvest-700">{t('adm.editReview')}</p>}
           <TextInput label={t('adm.titleKm')} value={f.titleKm} onChange={(e) => setF({ ...f, titleKm: e.target.value })} />
           <TextInput label={t('adm.titleEn')} optional value={f.titleEn} onChange={(e) => setF({ ...f, titleEn: e.target.value })} />
           <SelectInput label={t('fin.category')} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value as DocCategory })} options={CATS.map((c) => ({ value: c, label: t(`dc.${c}` as MessageKey) }))} />
@@ -161,15 +189,24 @@ export function AdminOfficersPage() {
   const list = useApi(() => api.admin.officers(status).then((r) => r.officers), [status]);
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [f, setF] = useState({ name: '', title: '', organization: '', provinceCode: 'PP', district: '', phone: '', email: '', verificationSource: '', accountPhone: '' });
+  const emptyOfficer = { name: '', title: '', organization: '', provinceCode: 'PP', district: '', phone: '', email: '', verificationSource: '', accountPhone: '' };
+  const [f, setF] = useState(emptyOfficer);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
   const create = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null);
-    try { await api.admin.createOfficer({ ...f, district: f.district || null, phone: f.phone || null, email: f.email || null, accountPhone: f.accountPhone || null }); setCreating(false); setStatus('pending'); list.reload(); }
-    catch (er) { setMsg(errorMessage(lang, er)); }
+    const { accountPhone, ...rest } = f;
+    const body = { ...rest, district: f.district || null, phone: f.phone || null, email: f.email || null,
+      // When editing, an empty account field keeps the current link.
+      ...(editing && !accountPhone ? {} : { accountPhone: accountPhone || null }) };
+    try {
+      if (editing) await api.admin.editOfficer(editing, body); else await api.admin.createOfficer(body);
+      setCreating(false); setEditing(null); setF(emptyOfficer); setStatus('pending'); list.reload();
+    } catch (er) { setMsg(errorMessage(lang, er)); }
   };
   return (
     <Guard perm="directory:verify">
-      <PageHeader back title={t('adm.officers')} actions={<Button size="icon" aria-label={t('adm.newOfficer')} onClick={() => setCreating(true)}><Plus size={22} aria-hidden /></Button>} />
+      <PageHeader back title={t('adm.officers')} actions={<Button size="icon" aria-label={t('adm.newOfficer')} onClick={() => { setEditing(null); setF(emptyOfficer); setCreating(true); }}><Plus size={22} aria-hidden /></Button>} />
       <Page wide className="space-y-4 pt-5">
         <Segmented label={t('adm.officers')} value={status} onChange={setStatus} options={(['pending', 'verified', 'rejected'] as const).map((s) => ({ value: s, label: t(`adm.st.${s}` as MessageKey) }))} />
         {msg && <Notice tone="danger">{msg}</Notice>}
@@ -184,6 +221,11 @@ export function AdminOfficersPage() {
               <p className="text-sm text-ink-muted">{o.title} · {o.organization}</p>
               <p className="text-sm text-ink-muted">{prov ? (lang === 'km' ? prov.km : prov.en) : o.provinceCode}{o.district ? `, ${o.district}` : ''}{o.phone ? ` · ${o.phone}` : ''}</p>
               <p className="rounded-xl bg-cream px-3 py-2 text-xs text-ink-soft">{t('adm.verificationSource')}: {o.verificationSource}</p>
+              <div className="flex flex-wrap gap-2">
+                <EditDelete
+                  onEdit={() => { setF({ name: o.name, title: o.title, organization: o.organization, provinceCode: o.provinceCode, district: o.district ?? '', phone: o.phone ?? '', email: o.email ?? '', verificationSource: o.verificationSource ?? '', accountPhone: '' }); setEditing(o.id); setCreating(true); }}
+                  onDelete={() => setDeleting({ id: o.id, title: o.name })} />
+              </div>
               {o.status === 'pending' && (
                 <div className="flex flex-wrap gap-2">
                   <Button className="h-11 text-sm" disabled={o.createdBy === myId} onClick={async () => { try { await api.admin.verifyOfficer(o.id); list.reload(); } catch (e) { setMsg(errorMessage(lang, e)); } }}><CheckCircle2 size={16} aria-hidden />{t('adm.verify')}</Button>
@@ -195,8 +237,12 @@ export function AdminOfficersPage() {
           );
         })}
       </Page>
-      <Sheet open={creating} title={t('adm.newOfficer')} onClose={() => setCreating(false)}>
+      <ConfirmDialog open={!!deleting} danger title={t('adm.deleteTitle')} body={deleting ? `${deleting.title}. ${t('adm.deleteBody')}` : ''} confirmLabel={t('form.delete')}
+        onCancel={() => setDeleting(null)}
+        onConfirm={async () => { const id = deleting!.id; setDeleting(null); try { await api.admin.deleteOfficer(id); list.reload(); } catch (e) { setMsg(errorMessage(lang, e)); } }} />
+      <Sheet open={creating} title={editing ? t('adm.editOfficer') : t('adm.newOfficer')} onClose={() => { setCreating(false); setEditing(null); }}>
         <form onSubmit={create} className="space-y-4" noValidate>
+          {editing && <p className="rounded-xl bg-harvest-50 px-3 py-2 text-sm text-harvest-700">{t('adm.editVerify')}</p>}
           <TextInput label={t('adm.name')} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
           <TextInput label={t('adm.role')} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
           <TextInput label={t('adm.org')} value={f.organization} onChange={(e) => setF({ ...f, organization: e.target.value })} />
@@ -253,14 +299,25 @@ export function AdminMarketPage() {
 
 export function AdminPricesPage() {
   const { t, lang } = useI18n();
-  const [f, setF] = useState({ product: '', productKm: '', productEn: '', market: '', provinceCode: '', unit: 'kg', price: '', currency: 'KHR', observedOn: todayIso(), source: '', sourceKind: 'market_survey', sourceUrl: '' });
+  const money = useMoneyFmt();
+  const emptyPrice = { product: '', productKm: '', productEn: '', market: '', provinceCode: '', unit: 'kg', price: '', currency: 'KHR', observedOn: todayIso(), source: '', sourceKind: 'market_survey', sourceUrl: '' };
+  const [f, setF] = useState(emptyPrice);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<MarketPrice | null>(null);
+  const list = useApi(() => api.admin.prices().then((r) => r.prices), []);
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null);
+    const body = { ...f, price: num(f.price), provinceCode: f.provinceCode || null, productEn: f.productEn || null, sourceUrl: f.sourceUrl || null };
     try {
-      await api.admin.addPrice({ ...f, price: num(f.price), provinceCode: f.provinceCode || null, productEn: f.productEn || null, sourceUrl: f.sourceUrl || null });
-      setMsg({ ok: true, text: `${f.productKm} ✓` }); setF({ ...f, price: '' });
+      if (editing) await api.admin.editPrice(editing, body); else await api.admin.addPrice(body);
+      setMsg({ ok: true, text: `${f.productKm} ✓` }); setF(editing ? emptyPrice : { ...f, price: '' }); setEditing(null); list.reload();
     } catch (er) { setMsg({ ok: false, text: errorMessage(lang, er) }); }
+  };
+  const edit = (p: MarketPrice) => {
+    setF({ product: p.product, productKm: p.productKm, productEn: p.productEn ?? '', market: p.market, provinceCode: p.provinceCode ?? '', unit: p.unit, price: String(p.price), currency: p.currency, observedOn: p.observedOn, source: p.source, sourceKind: p.sourceKind, sourceUrl: p.sourceUrl ?? '' });
+    setEditing(p.id); setMsg(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   return (
     <Guard perm="knowledge:manage">
@@ -285,8 +342,27 @@ export function AdminPricesPage() {
             <TextInput label={t('adm.sourceUrl')} optional type="url" value={f.sourceUrl} onChange={(e) => setF({ ...f, sourceUrl: e.target.value })} />
           </Card>
           {msg && <Notice tone={msg.ok ? 'info' : 'danger'}>{msg.text}</Notice>}
-          <Button type="submit" size="lg" block>{t('form.save')}</Button>
+          <div className="flex gap-2">
+            <Button type="submit" size="lg" block>{editing ? t('adm.saveChanges') : t('form.save')}</Button>
+            {editing && <Button variant="secondary" size="lg" onClick={() => { setEditing(null); setF(emptyPrice); }}>{t('common.cancel')}</Button>}
+          </div>
         </form>
+        <h2 className="mb-3 mt-8 text-lg font-bold">{t('adm.priceList')}</h2>
+        {list.failed && <Card><ErrorState onRetry={list.reload} /></Card>}
+        {!list.data && !list.failed && <Skeleton className="h-32" />}
+        {list.data?.length === 0 && <Card><EmptyState title={t('adm.queueEmpty')} /></Card>}
+        <div className="space-y-3">
+          {list.data?.map((p) => (
+            <Card key={p.id} className={clsx('space-y-1 p-4', editing === p.id && 'ring-2 ring-leaf-500')}>
+              <p className="font-bold">{lang === 'km' ? p.productKm : p.productEn ?? p.productKm} · {money(p.price, p.currency)}/{t(`mk.u.${p.unit}` as MessageKey)}</p>
+              <p className="text-sm text-ink-muted">{p.market} · {formatLongDate(new Date(`${p.observedOn}T00:00:00`), lang)} · {p.source}</p>
+              <div className="flex flex-wrap gap-2 pt-1"><EditDelete onEdit={() => edit(p)} onDelete={() => setDeleting(p)} /></div>
+            </Card>
+          ))}
+        </div>
+        <ConfirmDialog open={!!deleting} danger title={t('adm.deleteTitle')} body={deleting ? `${deleting.productKm} · ${deleting.market}. ${t('adm.deleteBody')}` : ''} confirmLabel={t('form.delete')}
+          onCancel={() => setDeleting(null)}
+          onConfirm={async () => { const id = deleting!.id; setDeleting(null); try { await api.admin.deletePrice(id); list.reload(); } catch (e) { setMsg({ ok: false, text: errorMessage(lang, e) }); } }} />
       </Page>
     </Guard>
   );
