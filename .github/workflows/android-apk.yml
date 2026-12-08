@@ -1,0 +1,95 @@
+# Builds an installable Android test APK and publishes it as a GitHub pre-release.
+# The APK bundles the web app. With no API URL configured it runs in demo mode (no account needed).
+# To point test builds at a hosted API, set repository variable APK_API_URL (Settings → Variables → Actions).
+name: Android test APK
+
+on:
+  push:
+    branches: [main, android, 'phase-*']
+    paths: ['web/**', '.github/workflows/android-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npx vitest run
+
+      - name: Build web app
+        env:
+          VITE_API_URL: ${{ vars.APK_API_URL }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.APK_GOOGLE_CLIENT_ID }}
+        run: npm run build
+
+      - name: Sync into Android project
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: web/android
+        run: ./gradlew assembleDebug --no-daemon -PversionCode=${{ github.run_number }} -PversionName=0.3.${{ github.run_number }}
+
+      - name: Name the APK
+        id: apk
+        run: |
+          name="smart-agriculture-${GITHUB_REF_NAME//\//-}-${{ github.run_number }}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$name"
+          echo "path=web/$name" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          ls -la "$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.path }}
+          retention-days: 14
+
+      - name: Publish as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ vars.APK_API_URL != '' && 'Connected to the API configured in APK_API_URL' || 'Demo mode (no server, sample data clearly labelled)' }}
+        run: |
+          cat > notes.md <<NOTES
+          Test build of Smart Agriculture (កសិកម្មឆ្លាតវៃ) from \`${GITHUB_REF_NAME}\` (${GITHUB_SHA::7}).
+
+          **Mode:** ${MODE}
+
+          **Install on Android 8 or newer**
+          1. Download the .apk below on your phone.
+          2. Open it. If asked, allow your browser or Files app to "install unknown apps".
+          3. Later builds install over this one (same app).
+
+          This is a debug-signed test build, not for the Play Store.
+          NOTES
+          gh release create "apk-${GITHUB_REF_NAME//\//-}-${{ github.run_number }}" "${{ steps.apk.outputs.name }}" \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Test APK #${{ github.run_number }} (${GITHUB_REF_NAME})" --notes-file notes.md
