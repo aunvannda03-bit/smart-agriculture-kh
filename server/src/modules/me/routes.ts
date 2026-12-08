@@ -1,7 +1,7 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import { auditLogs, consents, farmerProfiles, farmTasks, sessions, uploads, users, type ConsentType } from '../../db/schema';
+import { animalEvents, animalGroups, auditLogs, consents, cropCycles, farmerProfiles, farmTasks, plots, sessions, transactions, uploads, users, type ConsentType } from '../../db/schema';
 import type { Db } from '../../db/client';
 import { badRequest, forbidden, normalizeCambodianPhone, notFound } from '../../lib/core';
 import { ROLE_PERMISSIONS } from '../../lib/rbac';
@@ -186,6 +186,12 @@ export async function meRoutes(app: FastifyInstance, deps: AppDeps) {
       consentHistory: await db.select({ type: consents.type, granted: consents.granted, version: consents.version, at: consents.createdAt })
         .from(consents).where(eq(consents.userId, userId)).orderBy(asc(consents.createdAt)),
       tasks: await db.select().from(farmTasks).where(eq(farmTasks.userId, userId)),
+      plots: await db.select().from(plots).where(eq(plots.userId, userId)),
+      cropCycles: await db.select().from(cropCycles).where(eq(cropCycles.userId, userId)),
+      animalGroups: await db.select().from(animalGroups).where(eq(animalGroups.userId, userId)),
+      animalEvents: await db.select().from(animalEvents).where(eq(animalEvents.userId, userId)),
+      transactions: (await db.select().from(transactions).where(eq(transactions.userId, userId)))
+        .map(({ amountMinor, ...t }) => ({ ...t, amount: t.currency === 'USD' ? amountMinor / 100 : amountMinor })),
       uploads: await db.select({ id: uploads.id, mimeType: uploads.mimeType, sizeBytes: uploads.sizeBytes, purpose: uploads.purpose, createdAt: uploads.createdAt })
         .from(uploads).where(eq(uploads.userId, userId)),
       sessions: await db.select({ createdAt: sessions.createdAt, expiresAt: sessions.expiresAt, revokedAt: sessions.revokedAt, userAgent: sessions.userAgent })

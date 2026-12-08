@@ -6,7 +6,9 @@ Khmer-first, mobile-first AI agricultural assistant for Cambodian farmers.
 |---|---|
 | 1. Design system, navigation, Home, 5 tabs, km/en | ✅ |
 | 2. API, PostgreSQL, Google + phone sign-in, roles, farmer profile & consent, privacy controls | ✅ |
-| 3. Core farming modules | next |
+| 3A. Crop & livestock records, farm finance, calculators | ✅ |
+| 3B. Weather provider, crop calendar & reminders, water, soil | next |
+| 3C. Agriculture library (offline), officer directory + verification, market listings + moderation | planned |
 | 4. AI integration | planned |
 | 5. Admin dashboard, community | planned |
 
@@ -44,8 +46,8 @@ Leave `VITE_API_URL` empty to run the web app alone in demo mode.
 ## Tests
 
 ```bash
-cd server && npm test   # 50 tests (incl. Google token verification): auth, OTP limits, sessions, RBAC, ownership, uploads, export/delete, config guards
-cd web && npm test      # 22 tests: formatting, i18n parity, journeys incl. sign-in and onboarding
+cd server && npm test   # 63 tests (incl. Google token verification, farm records, finance): auth, OTP limits, sessions, RBAC, ownership, uploads, export/delete, config guards
+cd web && npm test      # 38 tests (incl. calculator formulas): formatting, i18n parity, journeys incl. sign-in and onboarding
 ```
 
 ## What is real, demo, or waiting on credentials
@@ -55,7 +57,8 @@ cd web && npm test      # 22 tests: formatting, i18n parity, journeys incl. sign
 | Accounts, phone sign-in, sessions, roles, farmer profile, consents, tasks, photo uploads, data export, account deletion | **Working** (PostgreSQL) |
 | SMS delivery of codes | **Needs an SMS gateway** – dev mode shows the code on screen; production refuses dev mode |
 | Google sign-in | **Working; needs your Google OAuth client ID** (free, ~10 minutes in Google Cloud Console) |
-| Crop/livestock records, weather, market prices, tips | Demo/sample data, labelled in the UI (real modules in Phase 3) |
+| Crop cycles, animal groups & health events, farm finance (CSV export), calculators | **Working** (Phase 3A) |
+| Weather, market prices, tips | Demo/sample data, labelled in the UI (Phase 3B/3C) |
 | AI answers, image analysis | Not connected – honest "not connected" state (Phase 4) |
 | Officer directory entries | None shown until verified by an admin (Phase 3) |
 

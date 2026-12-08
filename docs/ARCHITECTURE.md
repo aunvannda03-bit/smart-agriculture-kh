@@ -82,3 +82,22 @@ Admins can only manage users and assign roles strictly below their own; nobody c
 
 ### Web app
 `AuthProvider` decides between **demo** (no account, device-only data, always used when `VITE_API_URL` is empty) and **signed in** (API data). Routes: `/welcome` → `/onboarding` (farmers without a profile; everyone must accept terms) → app. Data & Privacy (`/privacy`): consents, download my data, delete account (type phone to confirm), sign out. Users & roles (`/admin/users`) appears only with `users:read`.
+
+## Phase 3A: farm records, finance and calculators
+
+### Tables (migration `0002_farm_records_finance.sql`)
+| Table | Notes |
+|---|---|
+| `plots` | named fields with area and soil |
+| `crop_cycles` | crop (farmer's own words), variety, area, planned/growing/harvested/failed, planting and harvest dates, yield |
+| `animal_groups` | species, name, breed, head count (`CHECK >= 0`), pond area for fish/shrimp |
+| `animal_events` | vaccination, treatment, illness, death, birth, purchase, sale, weight, feed, water quality, note. Births and purchases add to the head count; deaths and sales subtract. Applied in a transaction and reversed when an event is deleted. The farmer's own words are recorded; the app never suggests medicines or doses. |
+| `transactions` | income/expense, 15 categories, **integer** amounts (whole riel or US cents), `KHR`/`USD` never converted, optional link to a crop cycle or animal group |
+
+### API (`/api/v1/me`)
+`plots`, `crop-cycles`, `animal-groups`, `animal-groups/:id/events`, `animal-events/:id`, `transactions` (CRUD) · `finance/summary?from&to&cropCycleId` (totals per currency, by category, by crop) · `finance/export.csv` (UTF-8 with BOM for Khmer in Excel; cells starting with `= + - @` are neutralised against formula injection).
+Every query filters by the signed-in user; links to plots, crops or groups must belong to the same user (`invalid_reference` otherwise).
+
+### Calculators (`web/src/lib/calculators.ts`, client-side, work offline and in demo mode)
+Land area (rectangle, triangle, m² ↔ ha) · seed · fertilizer (`product = target × area ÷ nutrient%`) · irrigation (`1 mm × 1 ha = 10 m³`, pump hours) · feed · profit (revenue, margin, per-hectare, break-even price).
+Rates (seed, nutrient target, feed per animal) are always entered by the farmer from a label, soil test or officer, and each calculator shows its formula and a warning.

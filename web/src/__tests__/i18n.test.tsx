@@ -29,3 +29,14 @@ describe('reference data', () => {
     }
   });
 });
+
+import { render } from '@testing-library/react';
+import { Card } from '../components/ui/primitives';
+describe('Card', () => {
+  it('uses a white background only when no other background is given', () => {
+    const { container } = render(<><Card className="p-4" /><Card className="bg-leaf-800 p-4" /></>);
+    const [plain, coloured] = Array.from(container.children);
+    expect(plain.className).toContain('bg-white');
+    expect(coloured.className).not.toContain('bg-white');
+  });
+});

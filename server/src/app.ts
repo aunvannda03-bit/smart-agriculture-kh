@@ -15,6 +15,7 @@ import { makeGuard, TokenService, type RequireAuth } from './plugins/auth';
 import { authRoutes } from './modules/auth/routes';
 import { meRoutes } from './modules/me/routes';
 import { adminRoutes } from './modules/admin/routes';
+import { farmRoutes } from './modules/farm/routes';
 
 export interface AppDeps {
   config: Config;
@@ -70,6 +71,7 @@ export async function buildApp(opts: { config: Config; db: Db; sms: SmsProvider;
   await app.register(async (api) => {
     await api.register((r) => authRoutes(r, deps), { prefix: '/auth' });
     await api.register((r) => meRoutes(r, deps), { prefix: '/me' });
+    await api.register((r) => farmRoutes(r, deps), { prefix: '/me' });
     await api.register((r) => adminRoutes(r, deps), { prefix: '/admin' });
   }, { prefix: '/api/v1' });
 

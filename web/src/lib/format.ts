@@ -8,8 +8,8 @@ export function toKhmerDigits(input: string): string {
 }
 
 /** Format a number with grouping; Khmer UI shows Khmer numerals. */
-export function formatNumber(value: number, lang: Lang, maxFractionDigits = 1): string {
-  const s = new Intl.NumberFormat('en-US', { maximumFractionDigits: maxFractionDigits }).format(value);
+export function formatNumber(value: number, lang: Lang, maxFractionDigits = 1, minFractionDigits = 0): string {
+  const s = new Intl.NumberFormat('en-US', { maximumFractionDigits: maxFractionDigits, minimumFractionDigits: minFractionDigits }).format(value);
   return lang === 'km' ? toKhmerDigits(s) : s;
 }
 
