@@ -67,10 +67,10 @@ export interface FinanceSummary {
   byCategory: { currency: Currency; kind: 'income' | 'expense'; category: TxCategory; total: number; count: number }[];
 }
 
-export type DocCategory = 'crops' | 'livestock' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'aquaculture' | 'post_harvest' | 'water' | 'other';
+export type DocCategory = 'crops' | 'livestock' | 'aquaculture' | 'rubber' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'post_harvest' | 'water' | 'other';
 export type ReviewStatus = 'draft' | 'in_review' | 'approved' | 'archived';
 export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null }
-export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null; pdfUrl?: string | null }
+export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null; pdfUrl?: string | null; subcategory?: string | null }
 export interface Officer { id: string; name: string; title: string; organization: string; provinceCode: string; district: string | null; commune: string | null; expertise: string[]; phone: string | null; email: string | null; officeAddress: string | null; verifiedAt: string | null; status?: 'pending' | 'verified' | 'rejected'; createdBy?: string | null; verificationSource?: string; photo?: string | null; communes?: string[]; workingHours?: string | null; canReceiveCases?: boolean }
 export type CaseType = 'crop_problem' | 'animal_health' | 'outbreak' | 'poisoning' | 'mass_deaths' | 'other';
 export type CaseStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
@@ -90,6 +90,11 @@ export interface CoopNews { id: string; title: string; body: string; createdAt: 
 export interface CoopApplication { id: string; coopId: string; coopName: string; userId: string; name: string; phone: string; village: string | null; message: string | null; status: 'pending' | 'approved' | 'rejected' | 'withdrawn'; note: string | null; createdAt: string; decidedAt: string | null }
 export type AlertKind = 'weather' | 'flood' | 'drought' | 'pest' | 'disease' | 'livestock' | 'market' | 'tip' | 'other';
 export interface FarmAlert { id: string; title: string; body: string; kind: AlertKind; severity: 'info' | 'warning' | 'danger'; provinces: string[]; validUntil: string | null; source: string | null; sourceUrl: string | null; status: 'active' | 'archived'; createdAt: string }
+export interface KnowledgeArticle { id: string; sector: string; item: string; topic: string; bodyKm: string; bodyEn: string | null; images: string[]; pdfUrl: string | null; source: string | null; updatedAt: string }
+export type OpportunityType = 'credit' | 'aid' | 'scholarship' | 'training' | 'market' | 'project';
+export interface Opportunity { id: string; type: OpportunityType; title: string; organization: string; description: string; provinces: string[]; deadline: string | null; contactName: string | null; contactPhone: string | null; link: string | null; photo?: string | null; pdfUrl: string | null; status: 'active' | 'archived'; createdAt: string }
+export interface AiReference { kind: 'knowledge' | 'library' | 'community'; title: string; text: string }
+export interface AiHistoryMessage { id: string; role: 'user' | 'assistant'; text: string; hadPhoto: boolean; createdAt: string }
 export interface AppNotification { id: string; kind: string; titleKey: string; params: Record<string, string>; link: string | null; readAt: string | null; createdAt: string }
 export interface NotificationPrefs { tasks: boolean; weather: boolean; cases: boolean; market: boolean; quietStart: string | null; quietEnd: string | null }
 
@@ -291,6 +296,24 @@ export const api = {
     applications: (status = 'pending') => request<{ applications: CoopApplication[] }>(`/admin/coop-applications?status=${status}`),
     decide: (id: string, decision: 'approve' | 'reject', note?: string) => request<{ ok: true }>(`/admin/coop-applications/${id}/decide`, json('POST', { decision, note: note || null })),
   },
+  knowledge: {
+    list: (sector: string, item?: string) => request<{ articles: KnowledgeArticle[] }>(`/knowledge?sector=${sector}${item ? `&item=${item}` : ''}`),
+    save: (d: Record<string, unknown>) => request<{ article: KnowledgeArticle }>('/admin/knowledge', json('PUT', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/knowledge/${id}`, { method: 'DELETE' }),
+  },
+  opportunities: {
+    list: (type?: string, all = false) => request<{ opportunities: Opportunity[] }>(`/opportunities?${new URLSearchParams({ ...(type ? { type } : {}), ...(all ? { all: '1' } : {}) }).toString()}`),
+    get: (id: string) => request<{ opportunity: Opportunity }>(`/opportunities/${id}`),
+    adminList: () => request<{ opportunities: Opportunity[] }>('/admin/opportunities'),
+    create: (d: Record<string, unknown>) => request<{ opportunity: Opportunity }>('/admin/opportunities', json('POST', d)),
+    edit: (id: string, d: Record<string, unknown>) => request<{ opportunity: Opportunity }>(`/admin/opportunities/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/opportunities/${id}`, { method: 'DELETE' }),
+  },
+  aiHistory: {
+    get: () => request<{ messages: AiHistoryMessage[] }>('/ai/history'),
+    add: (messages: { role: 'user' | 'assistant'; text: string; hadPhoto?: boolean }[]) => request<{ ok: true }>('/ai/history', json('POST', { messages })),
+    clear: () => request<{ ok: true }>('/ai/history', { method: 'DELETE' }),
+  },
   alerts: {
     list: () => request<{ alerts: FarmAlert[] }>('/alerts'),
     adminList: () => request<{ alerts: FarmAlert[] }>('/admin/alerts'),
@@ -302,7 +325,7 @@ export const api = {
   adminAudit: () => request<{ entries: AuditEntry[] }>('/admin/audit'),
   // AI consultant (Firebase mode): allowance + farm context, then the app asks Gemini itself.
   aiStatus: () => request<{ dailyLimit: number; used: number; remaining: number }>('/ai/status'),
-  aiStart: () => request<{ models: string[]; context: import('./cloud/backend').FarmContext | null; remaining: number }>('/ai/start', json('POST', {})),
+  aiStart: (ask: { question?: string; sector?: string; item?: string; topic?: string } = {}) => request<{ models: string[]; context: import('./cloud/backend').FarmContext | null; references?: AiReference[]; remaining: number }>('/ai/start', json('POST', ask)),
   adminAiConfig: () => request<{ config: { model: string; dailyLimit: number } }>('/admin/ai-config'),
   setAdminAiConfig: (config: { model: string; dailyLimit: number }) => request<{ config: { model: string; dailyLimit: number } }>('/admin/ai-config', json('PUT', config)),
   adminUsers: (q = '') => request<{ total: number; users: AdminUser[] }>(`/admin/users?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`),

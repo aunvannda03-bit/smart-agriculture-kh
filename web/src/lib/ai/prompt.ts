@@ -1,6 +1,6 @@
 // What the AI consultant is told. Follows the project brief's safety rules: Khmer first, practical,
 // honest about uncertainty, never invents doses, diagnoses, prices, officers or outbreaks.
-import type { FarmContext } from '../cloud/backend';
+import type { AiReference, FarmContext } from '../cloud/backend';
 import { PROVINCES } from '../../data/provinces';
 
 export type AiMode = 'chat' | 'crop' | 'animal' | 'identify';
@@ -42,7 +42,15 @@ export function farmContextText(c: FarmContext | null): string {
   return lines.length ? `\n\nThe farmer agreed to share their farm profile. Use it when relevant; don't repeat it back:\n${lines.join('\n')}` : '';
 }
 
-export function systemPrompt(lang: 'km' | 'en', mode: AiMode, context: FarmContext | null, today: string): string {
+/** What the app's own pages say about the question: admins' knowledge articles, approved library documents, farmers' posts. */
+export function referencesText(refs: AiReference[] | undefined): string {
+  if (!refs?.length) return '';
+  const label = { knowledge: 'App knowledge article (written by the app team)', library: 'Approved library document', community: 'Farmer community post (experience, NOT verified)' };
+  return `\n\nReference material from this app. Prefer it over general knowledge when it answers the question, say which part you used (e.g. "according to the app's knowledge page on rice"), and don't present community posts as verified advice. Never copy pesticide or drug doses from it; refer to the label and an officer instead:\n`
+    + refs.map((r, i) => `[${i + 1}] ${label[r.kind]} — ${r.title}\n${r.text}`).join('\n\n');
+}
+
+export function systemPrompt(lang: 'km' | 'en', mode: AiMode, context: FarmContext | null, today: string, refs?: AiReference[]): string {
   const task = mode === 'chat' ? '' : `\n\nTask: ${MODE_TASK[mode]}`;
-  return RULES.replace('{LANG}', lang === 'km' ? 'Khmer (ភាសាខ្មែរ)' : 'English') + `\n\nToday is ${today}.` + task + farmContextText(context);
+  return RULES.replace('{LANG}', lang === 'km' ? 'Khmer (ភាសាខ្មែរ)' : 'English') + `\n\nToday is ${today}.` + task + farmContextText(context) + referencesText(refs);
 }

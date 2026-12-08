@@ -5,12 +5,12 @@ import { classifyAiError } from '../lib/ai/gemini';
 import { farmContextText, systemPrompt } from '../lib/ai/prompt';
 
 // The assistant in Firebase mode, with Gemini replaced by a stub: what matters is what the app sends and shows.
-const g = vi.hoisted(() => ({ ask: vi.fn(), start: vi.fn(), status: vi.fn() }));
+const g = vi.hoisted(() => ({ ask: vi.fn(), start: vi.fn(), status: vi.fn(), hget: vi.fn(), hadd: vi.fn(), hclear: vi.fn() }));
 vi.mock('../lib/firebase', async (orig) => ({ ...(await orig<typeof import('../lib/firebase')>()), firebaseEnabled: true }));
 vi.mock('../lib/ai/gemini', async (orig) => ({ ...(await orig<typeof import('../lib/ai/gemini')>()), askGemini: g.ask, photoForAi: vi.fn(async () => ({ mimeType: 'image/jpeg', base64: 'AAAA' })) }));
 vi.mock('../lib/api', async (orig) => {
   const real = await orig<typeof import('../lib/api')>();
-  return { ...real, api: { ...real.api, aiStart: g.start, aiStatus: g.status } };
+  return { ...real, api: { ...real.api, aiStart: g.start, aiStatus: g.status, aiHistory: { get: g.hget, add: g.hadd, clear: g.hclear } } };
 });
 
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -35,7 +35,8 @@ const askQ = (q: string) => {
 
 beforeEach(() => {
   localStorage.clear();
-  g.ask.mockReset(); g.start.mockReset(); g.status.mockReset();
+  g.ask.mockReset(); g.start.mockReset(); g.status.mockReset(); g.hget.mockReset(); g.hadd.mockReset(); g.hclear.mockReset();
+  g.hget.mockResolvedValue({ messages: [] }); g.hadd.mockResolvedValue({ ok: true }); g.hclear.mockResolvedValue({ ok: true });
   g.status.mockResolvedValue({ dailyLimit: 20, used: 0, remaining: 20 });
   g.start.mockResolvedValue({ models: ['gemini-3.5-flash', 'gemini-2.5-flash'], context: null, remaining: 19 });
 });
@@ -63,6 +64,24 @@ describe('AI consultant (Gemini through Firebase)', () => {
       { role: 'user', text: 'How much urea?' },
     ]);
     expect(screen.queryByText('AI service not connected yet')).toBeNull();
+  });
+
+  it('brings back the earlier conversation after login and saves new answers to the account', async () => {
+    g.hget.mockResolvedValue({ messages: [
+      { id: 'h1', role: 'user', text: 'Earlier question about pigs', hadPhoto: false, createdAt: '' },
+      { id: 'h2', role: 'assistant', text: 'Earlier answer about pigs', hadPhoto: false, createdAt: '' },
+    ] });
+    g.ask.mockResolvedValue('• New answer');
+    renderPage();
+    expect(await screen.findByText('Earlier answer about pigs')).toBeInTheDocument();
+    askQ('And for ducks?');
+    expect(await screen.findByText('• New answer')).toBeInTheDocument();
+    // The earlier turns go to the AI as context, and the new pair is saved.
+    expect(g.ask.mock.calls[0][2]).toEqual([
+      { role: 'user', text: 'Earlier question about pigs' }, { role: 'model', text: 'Earlier answer about pigs' }, { role: 'user', text: 'And for ducks?' },
+    ]);
+    expect(g.hadd).toHaveBeenCalledWith([{ role: 'user', text: 'And for ducks?', hadPhoto: false }, { role: 'assistant', text: '• New answer' }]);
+    expect(g.start).toHaveBeenCalledWith({ question: 'And for ducks?' });
   });
 
   it('explains the daily limit instead of answering', async () => {

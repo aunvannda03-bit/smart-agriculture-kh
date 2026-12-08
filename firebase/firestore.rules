@@ -67,7 +67,7 @@ service cloud.firestore {
       // Private farm records.
       match /{coll}/{docId} {
         allow read, write: if owns(userId)
-          && coll in ['tasks', 'cycles', 'groups', 'events', 'transactions', 'waterSources', 'equipment', 'irrigationLogs', 'soilTests', 'bookmarks'];
+          && coll in ['tasks', 'cycles', 'groups', 'events', 'transactions', 'waterSources', 'equipment', 'irrigationLogs', 'soilTests', 'bookmarks', 'aiMessages'];
       }
       // AI questions asked per day (Cambodian date): +1 at a time, up to the limit in app_config/ai.
       match /aiUsage/{day} {
@@ -115,7 +115,7 @@ service cloud.firestore {
         // Editing: back to draft, with the editor as author, so a different person must approve the new text.
         || (resource.data.status != 'archived' && data().status == 'draft' && data().createdBy == uid()
             && data().reviewedBy == null && data().reviewedAt == null
-            && changedOnly(['titleKm', 'titleEn', 'summaryKm', 'summaryEn', 'bodyKm', 'bodyEn', 'category', 'publisher', 'sourceUrl', 'publishedOn', 'pdfUrl', 'status', 'createdBy', 'reviewedBy', 'reviewedAt', 'updatedAt'])));
+            && changedOnly(['titleKm', 'titleEn', 'summaryKm', 'summaryEn', 'bodyKm', 'bodyEn', 'category', 'publisher', 'sourceUrl', 'publishedOn', 'pdfUrl', 'subcategory', 'status', 'createdBy', 'reviewedBy', 'reviewedAt', 'updatedAt'])));
       allow delete: if isAdmin();
     }
 
@@ -273,6 +273,16 @@ service cloud.firestore {
         || (isAdmin() && resource.data.status == 'pending' && data().status in ['approved', 'rejected']
           && data().decidedBy == uid() && changedOnly(['status', 'note', 'decidedBy', 'decidedAt', 'updatedAt']));
       allow delete: if signedIn() && resource.data.userId == uid();
+    }
+
+    /* ---------------- Agricultural knowledge and opportunities: written by admins ---------------- */
+    match /knowledge/{articleId} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
+    match /opportunities/{oppId} {
+      allow read: if (active() && resource.data.status == 'active') || isAdmin();
+      allow write: if isAdmin();
     }
 
     /* ---------------- Alerts, news and tips from staff ---------------- */

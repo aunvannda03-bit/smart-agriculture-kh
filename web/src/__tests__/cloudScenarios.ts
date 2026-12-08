@@ -529,4 +529,77 @@ export function scenarios(env: Env) {
     });
   });
 
+
+  describe('Firebase mode: knowledge, opportunities, AI history', () => {
+    const PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    it('lets admins write knowledge by topic and farmers (also guests) read it', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const guest = as({ uid: 'g1', email: null, emailVerified: false, phone: null, displayName: null });
+      await guest.post('/auth/firebase');
+      const body = { sector: 'cultivation', item: 'rice', topic: 'variety', bodyKm: 'ជ្រើសពូជស្រូវផ្ការំដួល សម្រាប់រដូវវស្សា។', images: [PHOTO], pdfUrl: 'https://drive.google.com/file/d/x/view', source: 'CARDI' };
+      expect((await guest.put('/admin/knowledge', body)).status).toBe(403);
+      const art = (await a.put('/admin/knowledge', body)).body.article;
+      expect(art.id).toBe('cultivation__rice__variety');
+      await a.put('/admin/knowledge', { ...body, topic: 'water', bodyKm: 'រក្សាទឹក ៥ ស.ម ក្នុងស្រែ។' });
+      expect((await guest.get('/knowledge?sector=cultivation')).body.articles.map((x: { topic: string }) => x.topic).sort()).toEqual(['variety', 'water']);
+      expect((await guest.get('/knowledge?sector=cultivation')).body.articles[0]).not.toHaveProperty('bodyKm');
+      const full = (await guest.get('/knowledge?sector=cultivation&item=rice')).body.articles.find((x: { topic: string }) => x.topic === 'variety');
+      expect(full).toMatchObject({ images: [PHOTO], source: 'CARDI' });
+      expect((await a.put('/admin/knowledge', { ...body, bodyKm: 'កែថ្មី៖ ពូជផ្ការំដួល។' })).body.article.bodyKm).toBe('កែថ្មី៖ ពូជផ្ការំដួល។');
+      await a.del('/admin/knowledge/cultivation__rice__water');
+      expect((await guest.get('/knowledge?sector=cultivation&item=rice')).body.articles).toHaveLength(1);
+    });
+
+    it('gives the AI the app\'s own articles, documents and posts about what the farmer asks', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      await as(person('a1')).put('/admin/knowledge', { sector: 'cultivation', item: 'rice', topic: 'water', bodyKm: 'រក្សាទឹក ៥ ស.ម ក្នុងស្រែ ពេលស្រូវបែកគុម្ព។' });
+      const f = await farmer('f1');
+      await f.post('/community/posts', { topic: 'crops', text: 'ស្រូវខ្ញុំស្លឹកលឿង ក្រោយទឹកជំនន់' });
+      const r = (await f.post('/ai/start', { question: 'តើគួរដាក់ទឹកស្រូវប៉ុន្មាន?' })).body;
+      expect(r.references.map((x: { kind: string }) => x.kind)).toEqual(['knowledge', 'community']);
+      expect(r.references[0].text).toContain('៥ ស.ម');
+      const byTopic = (await f.post('/ai/start', { question: 'please explain', sector: 'cultivation', item: 'rice', topic: 'water' })).body;
+      expect(byTopic.references[0].kind).toBe('knowledge');
+      expect((await f.post('/ai/start', { question: 'hello' })).body.references).toEqual([]);
+    });
+
+    it('keeps the AI conversation with the account and clears it on request', async () => {
+      const f = await farmer('f1');
+      await f.post('/ai/history', { messages: [{ role: 'user', text: 'Rice leaves are yellow' }, { role: 'assistant', text: '• Check nitrogen' }] });
+      env.advance(60_000);
+      await f.post('/ai/history', { messages: [{ role: 'user', text: 'Thanks', hadPhoto: true }, { role: 'assistant', text: 'You are welcome' }] });
+      const h = (await f.get('/ai/history')).body.messages;
+      expect(h.map((m: { text: string }) => m.text)).toEqual(['Rice leaves are yellow', '• Check nitrogen', 'Thanks', 'You are welcome']);
+      expect(h[2].hadPhoto).toBe(true);
+      expect((await (await farmer('f2')).get('/ai/history')).body.messages).toEqual([]);
+      await f.del('/ai/history');
+      expect((await f.get('/ai/history')).body.messages).toEqual([]);
+    });
+
+    it('publishes opportunities by type and province until the deadline', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const f = await farmer('f1', 'TKO');
+      await a.post('/admin/opportunities', { type: 'credit', title: 'Low-interest farm loans', organization: 'ARDB', description: 'Loans for rice farmers at low interest.', provinces: ['TKO'], deadline: '2026-12-31', contactPhone: '023 000 000', link: 'https://example.org/loans' });
+      await a.post('/admin/opportunities', { type: 'training', title: 'Vegetable training', organization: 'PDAFF Kampot', description: 'Three-day course on safe vegetables.', provinces: ['KPT'] });
+      expect((await f.post('/admin/opportunities', { type: 'aid', title: 'x x x', organization: 'xx', description: 'fake fake fake' })).status).toBe(403);
+      expect((await f.get('/opportunities')).body.opportunities.map((o: { type: string }) => o.type)).toEqual(['credit']);
+      expect((await f.get('/opportunities?all=1')).body.opportunities).toHaveLength(2);
+      expect((await f.get('/opportunities?type=training&all=1')).body.opportunities[0].title).toBe('Vegetable training');
+      env.advance(30 * 86_400_000);
+      expect((await f.get('/opportunities')).body.opportunities).toEqual([]);
+    });
+
+    it('files library documents under a sub-category', async () => {
+      await farmer('a1'); await farmer('a2'); await setRole('a1', 'admin'); await setRole('a2', 'admin');
+      const d = (await as(person('a1')).post('/admin/library', { titleKm: 'ការដាំម្រេច', category: 'crops', subcategory: 'pepper', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' })).body.document;
+      await as(person('a1')).post(`/admin/library/${d.id}/submit`);
+      await as(person('a2')).post(`/admin/library/${d.id}/approve`);
+      const f = await farmer('f1');
+      expect((await f.get('/library?category=crops&subcategory=pepper')).body.documents).toHaveLength(1);
+      expect((await f.get('/library?category=crops&subcategory=rice')).body.documents).toHaveLength(0);
+    });
+  });
+
 }

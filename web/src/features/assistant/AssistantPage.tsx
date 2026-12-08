@@ -24,10 +24,15 @@ const SUGGESTED: MessageKey[] = ['ai.q1', 'ai.q2', 'ai.q3', 'ai.q4'];
 export function AssistantPage() {
   const { t, lang } = useI18n();
   const [params, setParams] = useSearchParams();
-  const [messages, setMessages] = useState<ChatMessage[]>(() => readStore<ChatMessage[]>('chat', []));
+  const authEarly = useAuth();
+  const signedInAi = cloudMode && authEarly.status === 'signedIn';
+  // Signed in: the conversation is kept with the account (Firestore) and comes back on every login/device.
+  // Demo: on this device only.
+  const [messages, setMessages] = useState<ChatMessage[]>(() => (signedInAi ? [] : readStore<ChatMessage[]>('chat', [])));
+  const [historyReady, setHistoryReady] = useState(!signedInAi);
   const [input, setInput] = useState('');
   const [photo, setPhoto] = useState<{ url: string; name: string; file: Blob } | null>(null);
-  const auth = useAuth();
+  const auth = authEarly;
   // Gemini through Firebase, as in Digital Care: only in Firebase mode with someone signed in.
   const aiReady = cloudMode && auth.status === 'signedIn';
   // Firebase is set up but the person is looking at the sample farm: the AI needs their account.
@@ -39,21 +44,30 @@ export function AssistantPage() {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   useEffect(() => {
-    if (aiReady) api.aiStatus().then((s) => setRemaining(s.remaining)).catch(() => undefined);
+    if (!aiReady) return;
+    api.aiStatus().then((s) => setRemaining(s.remaining)).catch(() => undefined);
+    let cancelled = false;
+    api.aiHistory.get()
+      .then((r) => { if (!cancelled) setMessages((now) => [...r.messages.map((m) => ({ id: m.id, role: m.role, text: m.text, hadPhoto: m.hadPhoto })), ...now]); })
+      .catch(() => undefined)
+      .finally(() => { if (!cancelled) setHistoryReady(true); });
+    return () => { cancelled = true; };
   }, [aiReady]);
+  /** Topic the farmer came from (knowledge page): its articles go to the AI as references. */
+  const topicRef = useRef<{ sector?: string; item?: string; topic?: string }>({});
   const [confirmClear, setConfirmClear] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const voice = useSpeechInput(lang, (text) => setInput((v) => (v ? `${v} ${text}` : text)));
 
   // Persist text only; object URLs for photos are session-scoped.
-  useEffect(() => { writeStore('chat', messages.map(({ photoUrl: _p, ...m }) => m)); }, [messages]);
+  useEffect(() => { if (!aiReady) writeStore('chat', messages.map(({ photoUrl: _p, ...m }) => m)); }, [messages, aiReady]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [messages]);
 
   const ask = useCallback(async (question: string, image: Blob | null, earlier: ChatMessage[]) => {
     setThinking(true);
     try {
-      const start = await api.aiStart();
+      const start = await api.aiStart({ question, ...topicRef.current });
       setRemaining(start.remaining);
       setUsesFarm(!!start.context);
       const history: AiTurn[] = earlier
@@ -61,9 +75,11 @@ export function AssistantPage() {
         .slice(-HISTORY_TURNS)
         .map((m) => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text! }));
       const today = new Date().toISOString().slice(0, 10);
-      const text = await askGemini(start.models, systemPrompt(lang, 'chat', start.context, today),
+      const text = await askGemini(start.models, systemPrompt(lang, 'chat', start.context, today, start.references),
         [...history, { role: 'user', text: question || t('ai.photoAttached') }], image ? await photoForAi(image) : null);
       setMessages((m) => [...m, { id: `a${Date.now()}`, role: 'assistant', text }]);
+      // Saved with the account so the conversation is still there next time (best effort).
+      void api.aiHistory.add([{ role: 'user', text: question, hadPhoto: !!image }, { role: 'assistant', text }]).catch(() => undefined);
     } catch (err) {
       const code = err instanceof AiError ? err.code : (err as { code?: string })?.code;
       const detail = (err as { detail?: string })?.detail;
@@ -89,15 +105,21 @@ export function AssistantPage() {
     if (aiReady) void ask(clean, withPhoto?.file ?? null, earlier);
   }, [aiReady, ask, thinking]);
 
-  // Deep links: /assistant?q=... sends the question from the Home ask bar; ?topic=cultivation pre-fills.
+  // Deep links: /assistant?q=... sends a question (Home ask bar, knowledge pages with k=sector:item:topic);
+  // ?topic=cultivation pre-fills. Waits for the saved conversation, so the new question comes last.
+  const deepLinked = useRef(false);
   useEffect(() => {
+    if (!historyReady || deepLinked.current) return;
+    deepLinked.current = true;
     const q = params.get('q');
     const topic = params.get('topic');
+    const [sector, item, tp] = (params.get('k') ?? '').split(':');
+    if (sector && item) topicRef.current = { sector, item, topic: tp || undefined };
     if (q) send(q);
     else if (topic === 'cultivation') setInput(t('ai.q2'));
     if (q || topic) setParams({}, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [historyReady]);
 
   const onSubmit = (e: FormEvent) => { e.preventDefault(); send(input, photo); };
 
@@ -125,7 +147,8 @@ export function AssistantPage() {
           </div>
         </div>
 
-        {messages.length === 0 && (
+        {!historyReady && <p role="status" className="mt-4 flex items-center gap-2 text-sm text-ink-muted"><Loader2 size={16} className="animate-spin" aria-hidden />{t('ai.loadingHistory')}</p>}
+        {historyReady && messages.length === 0 && (
           <div className="mt-6">
             <p className="mb-3 text-sm font-semibold text-ink-muted">{t('ai.suggested')}</p>
             <div className="grid gap-2 sm:grid-cols-2">
@@ -245,7 +268,7 @@ export function AssistantPage() {
         title={t('ai.clearConfirmTitle')}
         body={t('ai.clearConfirmBody')}
         onCancel={() => setConfirmClear(false)}
-        onConfirm={() => { setMessages([]); setConfirmClear(false); }}
+        onConfirm={() => { setMessages([]); setConfirmClear(false); topicRef.current = {}; if (aiReady) void api.aiHistory.clear().catch(() => undefined); }}
       />
     </div>
   );

@@ -87,13 +87,15 @@ const soilBody = z.object({
   ecMethod: z.enum(['saturated_paste', '1:5', '1:2.5', 'other']).nullish(), nitrogen: optText(60), phosphorus: optText(60), potassium: optText(60),
   organicMatterPct: z.number().min(0).max(100).nullish(), texture: optText(60), notes: optText(2000),
 });
-const DOC_CATEGORIES = ['crops', 'livestock', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'aquaculture', 'post_harvest', 'water', 'other'] as const;
+const DOC_CATEGORIES = ['crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'other'] as const;
 const docBody = z.object({
   titleKm: z.string().trim().min(3).max(200), titleEn: optText(200), summaryKm: optText(600), summaryEn: optText(600),
   bodyKm: z.string().trim().min(20).max(50_000), bodyEn: optText(50_000), category: z.enum(DOC_CATEGORIES),
   publisher: z.string().trim().min(2).max(120), sourceUrl: z.string().url().max(500).nullish(), publishedOn: isoDate.nullish(),
   /** Link to the PDF (e.g. a Google Drive "anyone with the link" file, or the publisher's site). */
   pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
+  /** Item within the category, from the knowledge structure (e.g. crops → rice). */
+  subcategory: z.string().regex(/^[a-z_]{2,40}$/).nullish(),
 });
 const officerBody = z.object({
   name: z.string().trim().min(2).max(120), title: z.string().trim().min(2).max(120), organization: z.string().trim().min(2).max(160),
@@ -297,7 +299,7 @@ route('POST', '/me/consents', 'self:write', async ({ ctx, uid, body, now }) => {
   return { consents: await currentConsents(ctx.store, uid) };
 });
 
-const OWN_COLLECTIONS = ['aiUsage', 'consents', 'tasks', 'cycles', 'groups', 'events', 'transactions', 'waterSources', 'equipment', 'irrigationLogs', 'soilTests', 'bookmarks', 'notifications', 'settings'];
+const OWN_COLLECTIONS = ['aiUsage', 'aiMessages', 'consents', 'tasks', 'cycles', 'groups', 'events', 'transactions', 'waterSources', 'equipment', 'irrigationLogs', 'soilTests', 'bookmarks', 'notifications', 'settings'];
 
 route('GET', '/me/export', 'self:read', async ({ ctx, uid, now, setHeaders }) => {
   const data: Record<string, unknown> = {
@@ -610,8 +612,9 @@ const summary = (d: Data & { id: string }) => {
   return { isDemo: false, reviewedAt: null, ...s };
 };
 const docFilter = (c: Call) => (d: Data) => {
-  const cat = c.q.get('category'), q = c.q.get('q')?.trim().toLowerCase();
+  const cat = c.q.get('category'), sub = c.q.get('subcategory'), q = c.q.get('q')?.trim().toLowerCase();
   if (cat && d.category !== cat) return false;
+  if (sub && d.subcategory !== sub) return false;
   if (q && ![d.titleKm, d.titleEn, d.summaryKm, d.summaryEn].some((v) => typeof v === 'string' && v.toLowerCase().includes(q))) return false;
   return true;
 };
@@ -1111,8 +1114,46 @@ route('POST', '/ai/start', 'self:write', async (c) => {
       animals: groups.map((x) => ({ species: x.species as string, name: x.name as string, headCount: x.headCount as number })),
     };
   }
-  return { models: [...new Set([cfg.model, ...AI_FALLBACK_MODELS])], context, remaining: cfg.dailyLimit - used - 1 };
+  const ask = z.object({ question: z.string().max(4000).optional(), sector: z.string().max(40).optional(), item: z.string().max(40).optional(), topic: z.string().max(40).optional() }).parse(c.body ?? {});
+  const references = await appReferences(store, ask).catch(() => []);
+  return { models: [...new Set([cfg.model, ...AI_FALLBACK_MODELS])], context, references, remaining: cfg.dailyLimit - used - 1 };
 });
+
+export interface AiReference { kind: 'knowledge' | 'library' | 'community'; title: string; text: string }
+/**
+ * What the app itself knows about the question: knowledge articles written by admins, approved library
+ * documents and farmers' community posts (marked as unverified). Matching is simple: the crop/animal named
+ * in the question (Khmer or English) or the topic the farmer opened.
+ */
+async function appReferences(store: Store, ask: { question?: string; sector?: string; item?: string; topic?: string }): Promise<AiReference[]> {
+  const { SECTORS } = await import('../../data/knowledge');
+  const q = (ask.question ?? '').toLowerCase();
+  const strip = (s: string) => s.replace(/^(ដំណាំ|ការចិញ្ចឹម|ព័ត៌មានអំពី)/, '');
+  const items = new Map<string, { sector: string; item: string; km: string; en: string }>();
+  for (const s of SECTORS) for (const g of s.groups) for (const it of g.items) {
+    const hit = (ask.sector === s.id && ask.item === it.id) || (q && (q.includes(strip(it.km)) || (it.en.length > 3 && q.includes(it.en.toLowerCase()))));
+    if (hit && !s.flat) items.set(`${s.id}__${it.id}`, { sector: s.id, item: it.id, km: it.km, en: it.en });
+    if (hit && s.flat) items.set(`${s.id}__${it.id}`, { sector: s.id, item: it.id, km: it.km, en: it.en });
+  }
+  if (q.includes('កៅស៊ូ') || q.includes('rubber')) for (const it of SECTORS.find((s) => s.id === 'rubber')!.groups[0].items) items.set(`rubber__${it.id}`, { sector: 'rubber', item: it.id, km: it.km, en: it.en });
+  const refs: AiReference[] = [];
+  const cut = (t: unknown, n = 1500) => String(t ?? '').slice(0, n);
+  for (const k of [...items.values()].slice(0, 4)) {
+    const arts = (await store.query('knowledge', [['sector', '==', k.sector], ['item', '==', k.item]])).map((r) => r.data)
+      .sort((a, b) => Number(b.topic === ask.topic) - Number(a.topic === ask.topic));
+    for (const a of arts.slice(0, 4)) refs.push({ kind: 'knowledge', title: `${k.km} (${k.en}) – ${a.topic}`, text: cut(a.bodyKm) });
+  }
+  const words = [...items.values()].flatMap((k) => [strip(k.km), k.en.toLowerCase()]).filter((w) => w.length > 1);
+  if (words.length) {
+    const docs = (await store.query('library', [['status', '==', 'approved']])).map((r) => r.data)
+      .filter((d) => words.some((w) => [d.titleKm, d.titleEn, d.summaryKm, d.summaryEn].some((v) => typeof v === 'string' && v.toLowerCase().includes(w))));
+    for (const d of docs.slice(0, 3)) refs.push({ kind: 'library', title: `${d.titleKm} (${d.publisher})`, text: cut(d.summaryKm || d.bodyKm, 1200) });
+    const posts = (await store.query('posts', [['status', '==', 'active']])).map((r) => r.data)
+      .filter((p) => words.some((w) => String(p.text).toLowerCase().includes(w)));
+    for (const p of posts.slice(0, 3)) refs.push({ kind: 'community', title: 'Farmer post', text: cut(p.text, 600) });
+  }
+  return refs.slice(0, 10);
+}
 
 route('GET', '/admin/ai-config', 'users:manage', async (c) => ({ config: await aiConfig(c.ctx.store) }));
 route('PUT', '/admin/ai-config', 'users:manage', async (c) => {
@@ -1470,5 +1511,116 @@ route('DELETE', '/admin/alerts/:id', 'knowledge:manage', async (c) => {
   const id = c.params[0];
   if (!(await c.ctx.store.get(`alerts/${id}`))) throw notFound();
   await c.ctx.store.commit([{ type: 'delete', path: `alerts/${id}` }, await audit(c, 'alert.deleted', 'alert', id)]);
+  return { ok: true };
+});
+
+/* ---------------- Agricultural knowledge (sector → item → topic), written by admins ---------------- */
+// One article per topic, kept under a predictable ID (sector__item__topic). Admins write, add photos and a
+// PDF, edit and delete; everyone signed in (also guests) reads. The AI uses these articles as references.
+const knowledgeBody = z.object({
+  sector: z.enum(['cultivation', 'livestock', 'aquaculture', 'rubber']),
+  item: z.string().regex(/^[a-z_]{2,40}$/), topic: z.string().regex(/^[a-z_]{2,40}$/),
+  bodyKm: z.string().trim().min(5).max(30_000), bodyEn: optText(30_000),
+  images: z.array(z.string().max(300_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/)).max(3).default([]),
+  pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(), source: optText(300),
+});
+const knowledgeId = (b: { sector: string; item: string; topic: string }) => `${b.sector}__${b.item}__${b.topic}`;
+
+route('GET', '/knowledge', 'self:read', async (c) => {
+  const sector = c.q.get('sector'), item = c.q.get('item');
+  if (!sector) throw badRequest('validation_error', 'sector is required');
+  const rows = (await c.ctx.store.query('knowledge', [['sector', '==', sector], ...(item ? [['item', '==', item] as [string, '==', string]] : [])])).map(withId);
+  // Listing a whole sector only needs which topics exist (to show counts), not the text and photos.
+  return { articles: item ? rows : rows.map(({ id, sector: s2, item: it, topic, updatedAt }) => ({ id, sector: s2, item: it, topic, updatedAt })) };
+});
+route('PUT', '/admin/knowledge', 'knowledge:manage', async (c) => {
+  const b = knowledgeBody.parse(c.body);
+  const id = knowledgeId(b);
+  const prev = await c.ctx.store.get(`knowledge/${id}`);
+  const at = c.now.toISOString();
+  const doc = { ...nulls(b), images: b.images, updatedBy: c.uid, updatedAt: at, createdAt: (prev?.createdAt as string) ?? at };
+  await c.ctx.store.commit([{ type: 'set', path: `knowledge/${id}`, data: doc }, await audit(c, prev ? 'knowledge.edited' : 'knowledge.created', 'knowledge', id)]);
+  return { article: { id, ...doc } };
+});
+route('DELETE', '/admin/knowledge/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  if (!(await c.ctx.store.get(`knowledge/${id}`))) throw notFound();
+  await c.ctx.store.commit([{ type: 'delete', path: `knowledge/${id}` }, await audit(c, 'knowledge.deleted', 'knowledge', id)]);
+  return { ok: true };
+});
+
+/* ---------------- Opportunities and support (credit, aid, scholarships, training, buyers, projects) ---------------- */
+const OPP_TYPES = ['credit', 'aid', 'scholarship', 'training', 'market', 'project'] as const;
+const oppBody = z.object({
+  type: z.enum(OPP_TYPES), title: z.string().trim().min(3).max(200), organization: z.string().trim().min(2).max(200),
+  description: z.string().trim().min(10).max(8000), provinces: z.array(z.enum(PROVINCE_CODES)).max(25).default([]),
+  deadline: isoDate.nullish(), contactName: optText(120), contactPhone: optText(30), link: z.string().url().max(500).regex(/^https:\/\//).nullish(),
+  photo, pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
+});
+route('GET', '/opportunities', 'self:read', async (c) => {
+  const type = c.q.get('type');
+  const province = (c.q.get('province') || ((await c.ctx.store.get(`profiles/${c.uid}`))?.provinceCode as string | undefined)) ?? null;
+  const today = new Date(c.now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+  const rows = (await c.ctx.store.query('opportunities', [['status', '==', 'active']])).map(withId)
+    .filter((o) => (!type || o.type === type) && (!o.deadline || (o.deadline as string) >= today)
+      && (!(o.provinces as string[])?.length || c.q.get('all') === '1' || (province != null && (o.provinces as string[]).includes(province))));
+  return { opportunities: rows.sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 100).map(({ createdBy: _c, ...o }) => o) };
+});
+route('GET', '/opportunities/:id', 'self:read', async (c) => {
+  const o = await c.ctx.store.get(`opportunities/${c.params[0]}`).catch(() => null);
+  if (!o || (o.status !== 'active' && !can(c.role, 'knowledge:manage'))) throw notFound();
+  const { createdBy: _c, ...rest } = o;
+  return { opportunity: { id: c.params[0], ...rest } };
+});
+route('GET', '/admin/opportunities', 'knowledge:manage', async (c) => ({
+  opportunities: (await c.ctx.store.query('opportunities')).map(withId).sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 300).map(({ photo: _p, ...o }) => o),
+}));
+route('POST', '/admin/opportunities', 'knowledge:manage', async (c) => {
+  const b = oppBody.parse(c.body);
+  const id = c.ctx.store.newId('opportunities');
+  const at = c.now.toISOString();
+  const o = { ...nulls(b), provinces: b.provinces, status: 'active', createdBy: c.uid, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `opportunities/${id}`, data: o }, await audit(c, 'opportunity.created', 'opportunity', id, { type: b.type })]);
+  c.setStatus(201);
+  return { opportunity: { id, ...o } };
+});
+route('PATCH', '/admin/opportunities/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const b = oppBody.partial().extend({ status: z.enum(['active', 'archived']).optional() }).parse(c.body);
+  const o = await c.ctx.store.get(`opportunities/${id}`);
+  if (!o) throw notFound();
+  const patch = { ...nulls(b), updatedAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'update', path: `opportunities/${id}`, data: patch }, await audit(c, 'opportunity.edited', 'opportunity', id)]);
+  return { opportunity: { id, ...o, ...patch } };
+});
+route('DELETE', '/admin/opportunities/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  if (!(await c.ctx.store.get(`opportunities/${id}`))) throw notFound();
+  await c.ctx.store.commit([{ type: 'delete', path: `opportunities/${id}` }, await audit(c, 'opportunity.deleted', 'opportunity', id)]);
+  return { ok: true };
+});
+
+/* ---------------- AI conversation history: kept with the account, back on every device ---------------- */
+const MAX_HISTORY = 200;
+route('GET', '/ai/history', 'self:read', async (c) => ({
+  messages: (await list(c, 'aiMessages')).sort(byAsc((x: Data) => `${x.createdAt}${x.seq ?? ''}`)).slice(-MAX_HISTORY)
+    .map(({ id, role, text, hadPhoto, createdAt }) => ({ id, role, text, hadPhoto: !!hadPhoto, createdAt })),
+}));
+route('POST', '/ai/history', 'self:write', async (c) => {
+  const { messages } = z.object({ messages: z.array(z.object({
+    role: z.enum(['user', 'assistant']), text: z.string().max(20_000).default(''), hadPhoto: z.boolean().default(false),
+  })).min(1).max(4) }).parse(c.body);
+  const at = c.now.toISOString();
+  const writes: Write[] = messages.map((m, i) => ({ type: 'set', path: `${sub(c.uid, 'aiMessages')}/${c.ctx.store.newId(sub(c.uid, 'aiMessages'))}`, data: { ...m, seq: i, createdAt: at } }));
+  // Keep the history to a reasonable size: the oldest messages go first.
+  const all = (await list(c, 'aiMessages')).sort(byAsc((x: Data) => `${x.createdAt}${x.seq ?? ''}`));
+  const extra = all.length + messages.length - MAX_HISTORY;
+  if (extra > 0) for (const old of all.slice(0, extra)) writes.push({ type: 'delete', path: `${sub(c.uid, 'aiMessages')}/${old.id}` });
+  await c.ctx.store.commit(writes);
+  return { ok: true };
+});
+route('DELETE', '/ai/history', 'self:write', async (c) => {
+  const all = await list(c, 'aiMessages');
+  for (let i = 0; i < all.length; i += 400) await c.ctx.store.commit(all.slice(i, i + 400).map((m): Write => ({ type: 'delete', path: `${sub(c.uid, 'aiMessages')}/${m.id}` })));
   return { ok: true };
 });

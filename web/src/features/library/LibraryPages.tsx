@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { DOC_CATS, subcategoriesFor } from '../../data/knowledge';
+import { inputCls } from '../../components/ui/form';
 import { FileText, BookMarked, BookOpen, Bookmark, BookmarkCheck, CloudOff, Download, ExternalLink, LogIn, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
-import { Badge, Button, Card, Chip, Segmented, Skeleton } from '../../components/ui/primitives';
+import { Badge, Button, Card, Segmented, Skeleton } from '../../components/ui/primitives';
 import { EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
@@ -13,7 +15,7 @@ import { readStore, writeStore } from '../../lib/storage';
 import { useApi } from '../../lib/useApi';
 import { formatLongDate } from '../../lib/format';
 
-const CATS: DocCategory[] = ['crops', 'livestock', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'aquaculture', 'post_harvest', 'water', 'other'];
+const CATS = DOC_CATS as readonly DocCategory[];
 
 /* ---------- Offline copies: documents the farmer saved stay readable without a connection ---------- */
 export const offlineDocs = {
@@ -45,14 +47,16 @@ function DocCard({ d, offline }: { d: DocSummary; offline?: boolean }) {
 }
 
 export function LibraryPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const auth = useAuth();
   const navigate = useNavigate();
   const live = auth.status === 'signedIn';
   const [tab, setTab] = useState<'all' | 'bookmarks' | 'offline'>(live ? 'all' : 'offline');
   const [cat, setCat] = useState<DocCategory | ''>('');
+  const [sub, setSub] = useState('');
   const [q, setQ] = useState('');
-  const query = useMemo(() => { const p = new URLSearchParams(); if (cat) p.set('category', cat); if (q.trim()) p.set('q', q.trim()); const s = p.toString(); return s ? `?${s}` : ''; }, [cat, q]);
+  const query = useMemo(() => { const p = new URLSearchParams(); if (cat) p.set('category', cat); if (sub) p.set('subcategory', sub); if (q.trim()) p.set('q', q.trim()); const s = p.toString(); return s ? `?${s}` : ''; }, [cat, sub, q]);
+  const subs = cat ? subcategoriesFor(cat) : [];
   const list = useApi(() => (tab === 'bookmarks' ? api.bookmarks() : api.library(query)).then((r) => r.documents), [tab, query], live && tab !== 'offline');
   const saved = Object.values(offlineDocs.all());
 
@@ -69,9 +73,28 @@ export function LibraryPage() {
               <label htmlFor="lib-q" className="sr-only">{t('lib.search')}</label>
               <input id="lib-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('lib.search')} className="h-12 w-full rounded-2xl border border-line bg-white pl-12 pr-4 text-base focus:border-leaf-500 focus:outline-none" />
             </div>
-            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-none">
-              <Chip selected={cat === ''} onClick={() => setCat('')}>{t('lib.all')}</Chip>
-              {CATS.map((c) => <Chip key={c} selected={cat === c} onClick={() => setCat(c)}>{t(`dc.${c}` as MessageKey)}</Chip>)}
+            {/* Filters under the search: category, then the item within it (e.g. Crops → Rice). */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="lib-cat" className="mb-1.5 block text-sm font-semibold text-ink-soft">{t('lib.category')}</label>
+                <select id="lib-cat" value={cat} onChange={(e) => { setCat(e.target.value as DocCategory | ''); setSub(''); }} className={inputCls}>
+                  <option value="">{t('lib.all')}</option>
+                  {CATS.map((c) => <option key={c} value={c}>{t(`dc.${c}` as MessageKey)}</option>)}
+                </select>
+              </div>
+              {subs.length > 0 && (
+                <div>
+                  <label htmlFor="lib-sub" className="mb-1.5 block text-sm font-semibold text-ink-soft">{t('lib.subcategory')}</label>
+                  <select id="lib-sub" value={sub} onChange={(e) => setSub(e.target.value)} className={inputCls}>
+                    <option value="">{t('lib.all')}</option>
+                    {subs.map((g) => (
+                      <optgroup key={g.group.km} label={lang === 'km' ? g.group.km : g.group.en}>
+                        {g.items.map((it) => <option key={it.id} value={it.id}>{lang === 'km' ? it.km : it.en}</option>)}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           </>
         )}

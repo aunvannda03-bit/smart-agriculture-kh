@@ -1,7 +1,7 @@
 // Registry of every module in the product. `status` is honest: only `available` modules have working screens.
 // Planned modules open an explanatory screen (never a dead button).
 import type { LucideIcon } from 'lucide-react';
-import { Building2, BellRing, BookOpen, Calculator, CalendarDays, CloudSun, Droplets, Landmark, Bell, Settings, ShieldCheck, UserCog, MessagesSquare, Inbox, Siren, Store, UsersRound, Wallet, Layers } from 'lucide-react';
+import { Building2, BellRing, BookOpenText, Handshake, Info, BookOpen, Calculator, CalendarDays, CloudSun, Droplets, Landmark, Bell, Settings, ShieldCheck, UserCog, MessagesSquare, Inbox, Siren, Store, UsersRound, Wallet, Layers } from 'lucide-react';
 import type { MessageKey } from '../i18n/km';
 import type { Tone } from '../components/ui/primitives';
 import { cloudMode } from '../lib/api';
@@ -31,12 +31,15 @@ export const MODULES: AppModule[] = [
   { id: 'library', titleKey: 'mod.library', descKey: 'mod.library.desc', icon: BookOpen, tone: 'green', route: '/library', status: 'available', group: 'knowledge' },
   { id: 'community', titleKey: 'mod.community', descKey: 'mod.community.desc', icon: UsersRound, tone: 'blue', route: cloudMode ? '/community' : '/planned/community', status: cloudMode ? 'available' : 'planned', phase: 5, group: 'knowledge' },
   ...(cloudMode ? [
+    { id: 'knowledge', titleKey: 'know.title', descKey: 'know.subtitle', icon: BookOpenText, tone: 'green', route: '/knowledge', status: 'available', group: 'knowledge' },
+    { id: 'opportunities', titleKey: 'opp.title', descKey: 'opp.subtitle', icon: Handshake, tone: 'blue', route: '/opportunities', status: 'available', group: 'knowledge' },
     { id: 'coops', titleKey: 'coop.title', descKey: 'coop.subtitle', icon: Building2, tone: 'brown', route: '/coops', status: 'available', group: 'knowledge' },
     { id: 'alerts', titleKey: 'home.tips', descKey: 'alert.subtitle', icon: BellRing, tone: 'amber', route: '/alerts', status: 'available', group: 'knowledge' },
   ] as AppModule[] : []),
   { id: 'notifications', titleKey: 'mod.notifications', descKey: 'mod.notifications.desc', icon: Bell, tone: 'amber', route: '/notifications', status: 'available', group: 'account' },
   { id: 'privacy', titleKey: 'mod.privacy', descKey: 'mod.privacy.desc', icon: ShieldCheck, tone: 'green', route: '/privacy', status: 'available', group: 'account' },
   { id: 'admin', titleKey: 'mod.admin', descKey: 'mod.admin.desc', icon: UserCog, tone: 'gray', route: '/admin', status: 'available', group: 'account', permission: 'content:moderate' },
+  { id: 'about', titleKey: 'about.title', descKey: 'about.tagline', icon: Info, tone: 'gray', route: '/about', status: 'available', group: 'account' },
   { id: 'settings', titleKey: 'mod.settings', descKey: 'mod.settings.desc', icon: Settings, tone: 'gray', route: '/settings', status: 'available', group: 'account' },
 ];
 

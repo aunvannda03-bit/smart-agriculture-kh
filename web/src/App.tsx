@@ -9,6 +9,9 @@ import { AssistantPage } from './features/assistant/AssistantPage';
 import { CommunityPage, PostPage } from './features/community/CommunityPages';
 import { CoopPage, CoopsPage } from './features/coops/CoopPages';
 import { AlertsPage } from './features/alerts/AlertsPage';
+import { KnowledgeHome, KnowledgeItem, KnowledgeSector } from './features/knowledge/KnowledgePages';
+import { AdminOpportunitiesPage, OpportunitiesPage, OpportunityPage } from './features/opportunities/OpportunityPages';
+import { AboutPage } from './features/about/AboutPage';
 import { AdminAlertsPage, AdminCoopsPage } from './features/admin/AdminContentPages';
 import { ScannerPage } from './features/scanner/ScannerPage';
 import { MyFarmPage } from './features/farm/MyFarmPage';
@@ -116,6 +119,13 @@ export function AppRoutes() {
         <Route path="coops" element={<CoopsPage />} />
         <Route path="coops/:id" element={<CoopPage />} />
         <Route path="alerts" element={<AlertsPage />} />
+        <Route path="knowledge" element={<KnowledgeHome />} />
+        <Route path="knowledge/:sector" element={<KnowledgeSector />} />
+        <Route path="knowledge/:sector/:item" element={<KnowledgeItem />} />
+        <Route path="opportunities" element={<OpportunitiesPage />} />
+        <Route path="opportunities/:id" element={<OpportunityPage />} />
+        <Route path="admin/opportunities" element={<AdminOpportunitiesPage />} />
+        <Route path="about" element={<AboutPage />} />
         <Route path="admin/coops" element={<AdminCoopsPage />} />
         <Route path="admin/alerts" element={<AdminAlertsPage />} />
         <Route path="community/:id" element={<PostPage />} />

@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, BookOpen, Building2, ChevronRight, MessagesSquare, Store, CloudSun, Droplets, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, ScanSearch, SendHorizonal, Siren, Sparkles, Sprout, Volume2, VolumeX, X } from 'lucide-react';
+import { Bell, BookOpen, BookOpenText, Building2, ChevronRight, Handshake, MessagesSquare, Store, Tractor, Wallet, CloudSun, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, ScanSearch, SendHorizonal, Siren, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { Badge, Card, DemoBadge, IconTile, SectionHeader, type Tone } from '../../components/ui/primitives';
-import { AnimalCareIcon, CowIcon, PlantDoctorIcon } from '../../components/ui/icons';
 import { FarmScene } from '../../components/illustrations/FarmScene';
 import { LanguageSwitch, Page } from '../../components/layout/AppShell';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -23,18 +22,18 @@ import { AlarmClock } from 'lucide-react';
 
 interface QuickAction { key: MessageKey; to: string; icon: JSX.Element; tone: Tone }
 const QUICK_ACTIONS: QuickAction[] = [
-  { key: 'quick.cultivation', to: '/assistant?topic=cultivation', icon: <Sprout size={26} />, tone: 'green' },
-  { key: 'quick.cropDisease', to: '/scan?mode=crop', icon: <PlantDoctorIcon size={26} />, tone: 'red' },
-  { key: 'quick.livestock', to: '/farm?tab=livestock', icon: <CowIcon size={26} />, tone: 'brown' },
-  { key: 'quick.animalDisease', to: '/scan?mode=animal', icon: <AnimalCareIcon size={26} />, tone: 'amber' },
   { key: 'quick.identify', to: '/scan?mode=identify', icon: <ScanSearch size={26} />, tone: 'green' },
-  { key: 'quick.water', to: '/water', icon: <Droplets size={26} />, tone: 'blue' },
-  { key: 'quick.weather', to: '/weather', icon: <CloudSun size={26} />, tone: 'blue' },
-  { key: 'quick.more', to: '/more', icon: <LayoutGrid size={26} />, tone: 'gray' },
-  { key: 'quick.library', to: '/library', icon: <BookOpen size={26} />, tone: 'green' },
+  { key: 'quick.knowledge', to: '/knowledge', icon: <BookOpenText size={26} />, tone: 'green' },
+  { key: 'quick.library', to: '/library', icon: <BookOpen size={26} />, tone: 'blue' },
   { key: 'quick.chat', to: '/community', icon: <MessagesSquare size={26} />, tone: 'blue' },
   { key: 'quick.coops', to: '/coops', icon: <Building2 size={26} />, tone: 'brown' },
   { key: 'quick.market', to: '/market', icon: <Store size={26} />, tone: 'amber' },
+  { key: 'quick.opportunities', to: '/opportunities', icon: <Handshake size={26} />, tone: 'red' },
+  { key: 'quick.officers', to: '/officers', icon: <Landmark size={26} />, tone: 'green' },
+  { key: 'quick.myFarm', to: '/farm', icon: <Tractor size={26} />, tone: 'brown' },
+  { key: 'quick.finance', to: '/finance', icon: <Wallet size={26} />, tone: 'amber' },
+  { key: 'quick.weather', to: '/weather', icon: <CloudSun size={26} />, tone: 'blue' },
+  { key: 'quick.more', to: '/more', icon: <LayoutGrid size={26} />, tone: 'gray' },
 ];
 
 /** In-app reminder for tasks left undone on earlier days. Push notifications come with the Notifications module. */

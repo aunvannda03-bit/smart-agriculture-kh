@@ -75,6 +75,12 @@ One-time setup in the Firebase console (project `smart-agriculture-463bb`):
    value as the repository secret `APPCHECK_DEBUG_TOKEN`; test APKs then send it. For the Play Store release,
    switch the app to Play Integrity (and the website to reCAPTCHA Enterprise, `VITE_RECAPTCHA_ENTERPRISE_KEY`).
 
+**PDF upload to Google Drive (admins):** enable the Google Drive API once for the project:
+https://console.cloud.google.com/apis/library/drive.googleapis.com?project=smart-agriculture-463bb → *Enable*.
+The app asks the admin's Google account for the `drive.file` permission (only files the app creates), uploads
+the PDF to a "Smart Agriculture (app files)" folder in the admin's Drive, shares it "anyone with the link can
+view" and stores the link. Pasting a link still works.
+
 **Photos and PDFs on the free plan:** cooperative and officer photos are shrunk on the phone and stored with
 the record in Firestore. Library PDFs are linked, not uploaded: put the PDF in Google Drive (share "Anyone with
 the link") or use the publisher's URL. Firebase Storage uploads would need the paid Blaze plan.

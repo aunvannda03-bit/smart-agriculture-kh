@@ -1,12 +1,14 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { BellRing, Building2, BookOpen, CheckCircle2, ChevronRight, History, Landmark, MessagesSquare, Pencil, Plus, Siren, Sparkles, Store, Tag, Trash2, UsersRound, XCircle } from 'lucide-react';
+import { BellRing, BookOpenText, Building2, Handshake, BookOpen, CheckCircle2, ChevronRight, History, Landmark, MessagesSquare, Pencil, Plus, Siren, Sparkles, Store, Tag, Trash2, UsersRound, XCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, Chip, IconTile, Segmented, Skeleton, type Tone } from '../../components/ui/primitives';
 import { ConfirmDialog, EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { NumberInput, SelectInput, Sheet, TextInput, inputCls, num, todayIso } from '../../components/ui/form';
 import { PhotoPicker } from '../../components/ui/PhotoPicker';
+import { PdfField } from '../../components/ui/PdfField';
+import { DOC_CATS, subcategoriesFor } from '../../data/knowledge';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { api, cloudMode, type AdminStats, type DocCategory, type MarketPrice, type ReviewStatus } from '../../lib/api';
@@ -44,6 +46,8 @@ export function AdminHubPage() {
     { to: '/admin/prices', key: 'adm.prices', icon: <Tag size={22} />, perm: 'knowledge:manage' },
     { to: '/admin/users', key: 'admin.title', icon: <UsersRound size={22} />, perm: 'users:read' },
     ...(cloudMode ? [{ to: '/admin/alerts', key: 'adm.alerts', icon: <BellRing size={22} />, perm: 'knowledge:manage' }] : []),
+    ...(cloudMode ? [{ to: '/admin/opportunities', key: 'opp.title', icon: <Handshake size={22} />, perm: 'knowledge:manage' }] : []),
+    ...(cloudMode ? [{ to: '/knowledge', key: 'know.title', icon: <BookOpenText size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/coops', key: 'adm.coops', icon: <Building2 size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/community', key: 'adm.community', icon: <MessagesSquare size={22} />, perm: 'content:moderate' }] : []),
     ...(cloudMode ? [{ to: '/admin/audit', key: 'adm.audit', icon: <History size={22} />, perm: 'audit:read' }] : []),
@@ -195,7 +199,7 @@ export function AdminAiPage() {
 
 /* ---------------- Library review ---------------- */
 const DOC_TONE: Record<ReviewStatus, Tone> = { draft: 'gray', in_review: 'amber', approved: 'green', archived: 'gray' };
-const CATS: DocCategory[] = ['crops', 'livestock', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'aquaculture', 'post_harvest', 'water', 'other'];
+const CATS = DOC_CATS as readonly DocCategory[];
 
 export function AdminLibraryPage() {
   const { t, lang } = useI18n();
@@ -205,7 +209,7 @@ export function AdminLibraryPage() {
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const emptyDoc = { titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: '', pdfUrl: '' };
+  const emptyDoc = { titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: '', pdfUrl: '', subcategory: '' };
   const [f, setF] = useState(emptyDoc);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
@@ -213,7 +217,7 @@ export function AdminLibraryPage() {
     setMsg(null);
     try {
       const { document: d } = await api.doc(id);
-      setF({ titleKm: d.titleKm, titleEn: d.titleEn ?? '', summaryKm: d.summaryKm ?? '', bodyKm: d.bodyKm, category: d.category, publisher: d.publisher, sourceUrl: d.sourceUrl ?? '', publishedOn: d.publishedOn ?? '', pdfUrl: d.pdfUrl ?? '' });
+      setF({ titleKm: d.titleKm, titleEn: d.titleEn ?? '', summaryKm: d.summaryKm ?? '', bodyKm: d.bodyKm, category: d.category, publisher: d.publisher, sourceUrl: d.sourceUrl ?? '', publishedOn: d.publishedOn ?? '', pdfUrl: d.pdfUrl ?? '', subcategory: d.subcategory ?? '' });
       setEditing(id); setCreating(true);
     } catch (e) { setMsg(errorMessage(lang, e)); }
   };
@@ -226,7 +230,7 @@ export function AdminLibraryPage() {
   const create = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null);
     try {
-      const body = { ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn || null, pdfUrl: f.pdfUrl.trim() || null };
+      const body = { ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn || null, pdfUrl: f.pdfUrl.trim() || null, subcategory: subcategoriesFor(f.category).length && f.subcategory ? f.subcategory : null };
       if (editing) await api.admin.editDoc(editing, body); else await api.admin.createDoc(body);
       setCreating(false); setEditing(null); setF(emptyDoc); setStatus('draft'); list.reload();
     } catch (er) { setMsg(errorMessage(lang, er)); }
@@ -265,14 +269,18 @@ export function AdminLibraryPage() {
           {editing && <p className="rounded-xl bg-harvest-50 px-3 py-2 text-sm text-harvest-700">{t('adm.editReview')}</p>}
           <TextInput label={t('adm.titleKm')} value={f.titleKm} onChange={(e) => setF({ ...f, titleKm: e.target.value })} />
           <TextInput label={t('adm.titleEn')} optional value={f.titleEn} onChange={(e) => setF({ ...f, titleEn: e.target.value })} />
-          <SelectInput label={t('fin.category')} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value as DocCategory })} options={CATS.map((c) => ({ value: c, label: t(`dc.${c}` as MessageKey) }))} />
+          <SelectInput label={t('fin.category')} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value as DocCategory, subcategory: '' })} options={CATS.map((c) => ({ value: c, label: t(`dc.${c}` as MessageKey) }))} />
+          {subcategoriesFor(f.category).length > 0 && (
+            <SelectInput label={t('lib.subcategory')} optional value={f.subcategory} onChange={(e) => setF({ ...f, subcategory: e.target.value })}
+              options={[{ value: '', label: '—' }, ...subcategoriesFor(f.category).flatMap((g) => g.items.map((it) => ({ value: it.id, label: `${lang === 'km' ? g.group.km : g.group.en} › ${lang === 'km' ? it.km : it.en}` })))]} />
+          )}
           <TextInput label={t('adm.summaryKm')} optional value={f.summaryKm} onChange={(e) => setF({ ...f, summaryKm: e.target.value })} />
           <div><label htmlFor="bodyKm" className="mb-1.5 block text-sm font-semibold text-ink-soft">{t('adm.bodyKm')}</label>
             <textarea id="bodyKm" rows={8} className={clsx(inputCls, 'h-auto py-3')} value={f.bodyKm} onChange={(e) => setF({ ...f, bodyKm: e.target.value })} /></div>
           <TextInput label={t('lib.publisher')} value={f.publisher} placeholder="MAFF, CARDI, FAO…" onChange={(e) => setF({ ...f, publisher: e.target.value })} />
           <TextInput label={t('adm.sourceUrl')} optional type="url" value={f.sourceUrl} onChange={(e) => setF({ ...f, sourceUrl: e.target.value })} />
           <TextInput label={t('adm.publishedOn')} optional type="date" value={f.publishedOn} onChange={(e) => setF({ ...f, publishedOn: e.target.value })} />
-          {cloudMode && <TextInput label={t('adm.pdfUrl')} optional help={t('adm.pdfHelp')} type="url" inputMode="url" placeholder="https://drive.google.com/…" value={f.pdfUrl} onChange={(e) => setF({ ...f, pdfUrl: e.target.value })} />}
+          {cloudMode && <PdfField value={f.pdfUrl} onChange={(v) => setF({ ...f, pdfUrl: v })} />}
           {err(msg)}
           <Button type="submit" size="lg" block>{t('form.save')}</Button>
         </form>

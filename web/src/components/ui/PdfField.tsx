@@ -1,0 +1,40 @@
+import { useRef, useState } from 'react';
+import { CheckCircle2, ExternalLink, FileUp, Loader2 } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nProvider';
+import { errorMessage } from '../../lib/auth';
+import { TextInput } from './form';
+
+/** PDF for admin forms: upload to the admin's Google Drive (link filled in automatically) or paste a link. */
+export function PdfField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { t, lang } = useI18n();
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const upload = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(true); setMsg(null);
+    try {
+      const { uploadPdfToDrive } = await import('../../lib/drive');
+      onChange(await uploadPdfToDrive(f));
+      setMsg({ ok: true, text: t('pdf.uploaded', { name: f.name }) });
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'firebase_cancelled') {
+        const detail = (e as { detail?: string }).detail;
+        setMsg({ ok: false, text: errorMessage(lang, e) + (detail ? ` (${detail})` : '') });
+      }
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-2 rounded-2xl border border-line bg-white p-3">
+      <p className="text-sm font-semibold text-ink-soft">{t('pdf.title')} <span className="font-normal text-ink-faint">({t('onb.optional')})</span></p>
+      <input ref={input} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
+      <button type="button" disabled={busy} onClick={() => input.current?.click()} className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-leaf-700 px-4 font-semibold text-white disabled:opacity-60">
+        {busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <FileUp size={18} aria-hidden />}{busy ? t('pdf.uploading') : t('pdf.upload')}
+      </button>
+      <p className="text-xs text-ink-muted">{t('pdf.uploadHelp')}</p>
+      <TextInput label={t('pdf.orLink')} type="url" inputMode="url" placeholder="https://drive.google.com/…" value={value} onChange={(e) => onChange(e.target.value)} />
+      {value && /^https:\/\//.test(value) && <a href={value} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-sm font-semibold text-leaf-700"><ExternalLink size={14} aria-hidden />{t('lib.openPdf')}</a>}
+      {msg && <p role={msg.ok ? 'status' : 'alert'} className={msg.ok ? 'flex items-center gap-1 text-sm font-semibold text-leaf-700' : 'rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700'}>{msg.ok && <CheckCircle2 size={16} aria-hidden />}{msg.text}</p>}
+    </div>
+  );
+}
