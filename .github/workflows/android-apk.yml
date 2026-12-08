@@ -8,7 +8,7 @@ name: Android test APK
 
 on:
   push:
-    branches: [main, android, 'phase-*']
+    branches: [main, android, firebase, 'phase-*']
     paths: ['web/**', '.github/workflows/android-apk.yml']
   workflow_dispatch:
 
