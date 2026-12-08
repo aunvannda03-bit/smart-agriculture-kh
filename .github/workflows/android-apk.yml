@@ -49,7 +49,7 @@ jobs:
         run: set -o pipefail; npm ci 2>&1 | tee ../logs/install.log
 
       - name: Test
-        run: set -o pipefail; npx vitest run 2>&1 | tee ../logs/test.log
+        run: set -o pipefail; npx vitest run --silent 2>&1 | tee ../logs/test.log
 
       # Firebase config (Auth: Google + phone) from the GOOGLE_SERVICES_JSON secret, as in Digital Care.
       - name: Firebase config
