@@ -4,7 +4,6 @@
 // warning for that province. Reporters follow the status in the app.
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Capacitor } from '@capacitor/core';
 import {
   CheckCircle2, ChevronRight, Clock3, CloudRain, ExternalLink, Film, Loader2, LocateFixed, LogIn, Map as MapIcon, MapPin, Megaphone,
   Mountain, Plus, SendHorizonal, Sun, Trash2, Waves, Wind, X,
@@ -146,14 +145,8 @@ export function DisasterReportSection() {
 
 /* ---------------------------------------------------------------- new report */
 
+/** The phone's location. In the app, Android asks the farmer for permission the first time. */
 async function currentPosition(): Promise<{ lat: number; lng: number }> {
-  if (Capacitor.isNativePlatform()) {
-    const { Geolocation } = await import('@capacitor/geolocation');
-    const perm = await Geolocation.checkPermissions().catch(() => null);
-    if (perm?.location !== 'granted') await Geolocation.requestPermissions({ permissions: ['location'] });
-    const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 20_000 });
-    return { lat: p.coords.latitude, lng: p.coords.longitude };
-  }
   return new Promise((resolve, reject) => navigator.geolocation
     ? navigator.geolocation.getCurrentPosition((p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }), reject, { enableHighAccuracy: true, timeout: 20_000 })
     : reject(new Error('no geolocation')));
