@@ -233,6 +233,11 @@ export async function ensureUser(ctx: Ctx): Promise<{ isNewUser: boolean; needsO
       email: me.emailVerified && me.email ? me.email.toLowerCase() : null, phone: me.phone, displayName: me.displayName?.slice(0, 80) ?? null,
       lang: 'km', role: isOwner ? 'super_admin' : 'farmer', status: 'active', officerProvinces: [], createdAt: now, updatedAt: now, lastLoginAt: now,
     } }]);
+  } else if (!existing.email && me.email && me.emailVerified) {
+    // A guest who just linked their Google account: record the address (and a name if they had none).
+    await ctx.store.commit([{ type: 'update', path: userPath(me.uid), data: {
+      email: me.email.toLowerCase(), ...(existing.displayName ? {} : { displayName: me.displayName?.slice(0, 80) ?? null }), lastLoginAt: now, updatedAt: now,
+    } }]);
   } else {
     await ctx.store.commit([{ type: 'update', path: userPath(me.uid), data: { lastLoginAt: now } }]);
   }
@@ -305,7 +310,10 @@ route('GET', '/me/export', 'self:read', async ({ ctx, uid, now, setHeaders }) =>
 route('DELETE', '/me', 'self:write', async ({ ctx, uid, body }) => {
   const { confirm } = z.object({ confirm: z.string().trim().min(3).max(254) }).parse(body);
   const u = (await ctx.store.get(userPath(uid)))!;
-  const ok = (u.phone && normalizeCambodianPhone(confirm) === u.phone) || (u.email && confirm.toLowerCase() === u.email);
+  // Guests have neither a phone nor an email: they type DELETE (or លុប) instead.
+  const guest = !u.phone && !u.email;
+  const ok = guest ? ['DELETE', 'លុប'].includes(confirm.trim().toUpperCase())
+    : (u.phone && normalizeCambodianPhone(confirm) === u.phone) || (u.email && confirm.toLowerCase() === u.email);
   if (!ok) throw badRequest('confirmation_mismatch', 'Type your phone number or email to confirm');
   const writes: Write[] = [];
   for (const c of OWN_COLLECTIONS) for (const r of await ctx.store.query(sub(uid, c))) writes.push({ type: 'delete', path: `${sub(uid, c)}/${r.id}` });

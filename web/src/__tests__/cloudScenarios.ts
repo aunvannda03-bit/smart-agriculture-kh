@@ -361,4 +361,31 @@ export function scenarios(env: Env) {
     });
   });
 
+
+  describe('Firebase mode: guests (no account)', () => {
+    it('lets a guest use everything, then link Gmail and keep the same data', async () => {
+      const guestUser: CloudUser = { uid: 'g1', email: null, emailVerified: false, phone: null, displayName: null };
+      const g = as(guestUser);
+      expect((await g.post('/auth/firebase')).body).toMatchObject({ isNewUser: true, needsOnboarding: true });
+      await g.post('/me/onboarding', { displayName: 'Sokha', lang: 'km', provinceCode: 'TKO', acceptTerms: true, aiPersonalization: true });
+      const task = (await g.post('/me/tasks', { title: 'Feed the fish' })).body.task;
+      expect((await g.post('/ai/start')).status).toBe(200);
+      expect((await g.post('/market/listings', { title: 'Morning glory', quantity: 20, unit: 'bunch' })).status).toBe(201);
+      expect((await g.get('/me')).body.user).toMatchObject({ email: null, phone: null, role: 'farmer' });
+      // Linking Google keeps the uid; the account gets the verified address and keeps its name.
+      const linked = as({ uid: 'g1', email: 'sokha@gmail.com', emailVerified: true, phone: null, displayName: 'Sokha Google' });
+      expect((await linked.post('/auth/firebase')).body).toMatchObject({ isNewUser: false, needsOnboarding: false });
+      expect((await linked.get('/me')).body.user).toMatchObject({ email: 'sokha@gmail.com', displayName: 'Sokha' });
+      expect((await linked.get('/me/tasks')).body.tasks.map((x: { id: string }) => x.id)).toEqual([task.id]);
+    });
+
+    it('lets a guest delete their account by typing លុប', async () => {
+      const g = as({ uid: 'g2', email: null, emailVerified: false, phone: null, displayName: null });
+      await g.post('/auth/firebase');
+      expect((await g.del('/me', { confirm: 'yes' })).body.error).toBe('confirmation_mismatch');
+      expect((await g.del('/me', { confirm: 'លុប' })).status).toBe(200);
+      expect(await env.read('users/g2')).toBeNull();
+    });
+  });
+
 }

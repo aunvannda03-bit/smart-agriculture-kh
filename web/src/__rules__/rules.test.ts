@@ -49,7 +49,9 @@ function compatStore(db: Db): Store {
   };
 }
 const dbFor = (u: CloudUser | null): Db => (u
-  ? env.authenticatedContext(u.uid, { email: u.email ?? undefined, email_verified: u.emailVerified }).firestore()
+  ? env.authenticatedContext(u.uid, u.email
+    ? { email: u.email, email_verified: u.emailVerified }
+    : { firebase: { sign_in_provider: 'anonymous' } } as never).firestore()
   : env.unauthenticatedContext().firestore());
 const admin = <T,>(fn: (db: Db) => Promise<T>): Promise<T> => {
   let out!: T;
@@ -109,6 +111,15 @@ describe('direct writes that skip the app are refused', () => {
     await assertSucceeds(as('n1').doc('users/n1').set({ ...base, role: 'farmer' }));
     await assertSucceeds(as('n2', OWNER).doc('users/n2').set({ ...user('n2', 'super_admin'), email: OWNER }));
     await assertFails(env.authenticatedContext('n3', { email: OWNER, email_verified: false }).firestore().doc('users/n3').set({ ...user('n3', 'super_admin'), email: OWNER }));
+  });
+
+  it('a guest cannot claim an email that is not theirs', async () => {
+    await admin((db) => db.doc('users/g9').set(user('g9', 'farmer', { email: null })));
+    const guest = env.authenticatedContext('g9', { firebase: { sign_in_provider: 'anonymous' } } as never).firestore();
+    await assertFails(guest.doc('users/g9').update({ email: 'boss@gmail.com' }));
+    await assertFails(as('g9', 'other@gmail.com').doc('users/g9').update({ email: 'boss@gmail.com' }));
+    await assertSucceeds(as('g9', 'g9real@gmail.com').doc('users/g9').update({ email: 'g9real@gmail.com' }));
+    await assertFails(as('g9', 'g9real@gmail.com').doc('users/g9').update({ email: 'again@gmail.com' }));
   });
 
   it('farmers cannot see each other’s records or location', async () => {

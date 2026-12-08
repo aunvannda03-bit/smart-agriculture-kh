@@ -55,7 +55,10 @@ One-time setup in the Firebase console (project `smart-agriculture-463bb`):
    production mode.
 2. **Rules:** Firestore → *Rules* → paste the whole of `firebase/firestore.rules` → *Publish*.
    (Or `npx firebase-tools deploy --only firestore:rules` from the repo root.) Publish again whenever the file changes.
-3. **Google sign-in:** Authentication → Sign-in method → enable **Google**.
+3. **Sign-in methods:** Authentication → Sign-in method → enable **Google** and **Anonymous** (guests: "Use
+   without an account" gives a real account so every feature works; the guest can link Gmail later and keep
+   their data). **Then download `google-services.json` again** — it only contains the Web OAuth client that
+   Google sign-in needs after Google is enabled and the SHA-1 is added — and update the secret.
 4. **Android app** `kh.smartagri.app` with the SHA-1 below, and the `GOOGLE_SERVICES_JSON` secret (next section).
 5. *Optional but recommended:* add a **Web app** in Project settings and set repository variables
    `FIREBASE_WEB_API_KEY` and `FIREBASE_WEB_APP_ID` from its config (public values). Without them the APK uses

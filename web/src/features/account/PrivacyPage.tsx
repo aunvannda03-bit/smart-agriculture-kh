@@ -6,7 +6,8 @@ import { Badge, Button, Card, IconTile, Toggle } from '../../components/ui/primi
 import { Notice } from '../../components/ui/states';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
-import { api, apiEnabled } from '../../lib/api';
+import { api, apiEnabled, cloudMode } from '../../lib/api';
+import { firebaseLinkGoogle } from '../../lib/firebase';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { useAppState } from '../../lib/AppState';
 import { formatLongDate, toKhmerDigits } from '../../lib/format';
@@ -38,8 +39,24 @@ export function PrivacyPage() {
   const { me } = auth;
   const identity = me.user.phone
     ? (lang === 'km' ? toKhmerDigits(prettyPhone(me.user.phone)) : prettyPhone(me.user.phone))
-    : me.user.email ?? 'Google';
-  const confirmsByEmail = !me.user.phone;
+    : me.user.email ?? (cloudMode ? t('privacy.guest') : 'Google');
+  // A Firebase guest account: no phone, no email yet.
+  const guest = cloudMode && !me.user.phone && !me.user.email;
+  const confirmsByEmail = !me.user.phone && !guest;
+  const linkGoogle = async () => {
+    setError(null); setBusy(true);
+    try {
+      await firebaseLinkGoogle();
+      await api.firebaseSignIn(''); // records the linked address on the account
+      await auth.reloadMe();
+      setMsg(t('privacy.linked'));
+    } catch (err) {
+      if ((err as { code?: string })?.code !== 'firebase_cancelled') {
+        const detail = (err as { detail?: string })?.detail;
+        setError(errorMessage(lang, err) + (detail ? ` (${detail})` : ''));
+      }
+    } finally { setBusy(false); }
+  };
   const terms = me.consents.terms_privacy;
   const location = !!me.consents.location?.granted;
 
@@ -96,6 +113,13 @@ export function PrivacyPage() {
               <LogOut size={18} aria-hidden /><span className="hidden sm:inline">{t('privacy.signOut')}</span>
             </Button>
           </Card>
+          {guest && (
+            <Card className="mt-3 space-y-2 border-harvest-500 bg-harvest-50 p-4">
+              <p className="font-bold text-harvest-700">{t('privacy.guestTitle')}</p>
+              <p className="text-sm text-ink-soft">{t('privacy.guestBody')}</p>
+              <Button block disabled={busy} onClick={linkGoogle}><LogIn size={18} aria-hidden />{t('privacy.linkGoogle')}</Button>
+            </Card>
+          )}
         </section>
 
         <section aria-labelledby="consent-title">
@@ -145,12 +169,12 @@ export function PrivacyPage() {
           ) : (
             <div className="mt-4 space-y-3 rounded-2xl bg-alert-50 p-4" role="group" aria-labelledby="del-title">
               <p id="del-title" className="font-bold text-alert-700">{t('privacy.deleteConfirmTitle')}</p>
-              <p className="text-sm text-alert-700">{confirmsByEmail ? t('privacy.deleteConfirmEmail') : t('privacy.deleteConfirmBody')}</p>
+              <p className="text-sm text-alert-700">{guest ? t('privacy.deleteConfirmGuest') : confirmsByEmail ? t('privacy.deleteConfirmEmail') : t('privacy.deleteConfirmBody')}</p>
               <label htmlFor="confirm-phone" className="sr-only">{confirmsByEmail ? 'Email' : t('auth.phoneLabel')}</label>
-              <input id="confirm-phone" type={confirmsByEmail ? 'email' : 'tel'} inputMode={confirmsByEmail ? 'email' : 'tel'} autoCapitalize="none" value={confirmPhone} onChange={(e) => setConfirmPhone(e.target.value)} placeholder={confirmsByEmail ? 'name@gmail.com' : '012 345 678'} className="h-12 w-full rounded-2xl border border-alert-100 bg-white px-4 text-base focus:border-alert-500 focus:outline-none" />
+              <input id="confirm-phone" type={guest ? 'text' : confirmsByEmail ? 'email' : 'tel'} inputMode={guest ? 'text' : confirmsByEmail ? 'email' : 'tel'} autoCapitalize="none" value={confirmPhone} onChange={(e) => setConfirmPhone(e.target.value)} placeholder={guest ? (lang === 'km' ? 'លុប' : 'DELETE') : confirmsByEmail ? 'name@gmail.com' : '012 345 678'} className="h-12 w-full rounded-2xl border border-alert-100 bg-white px-4 text-base focus:border-alert-500 focus:outline-none" />
               <div className="flex gap-2">
                 <Button variant="secondary" block onClick={() => { setDeleting(false); setConfirmPhone(''); }}>{t('common.cancel')}</Button>
-                <Button variant="danger" block disabled={busy || (confirmsByEmail ? !confirmPhone.includes('@') : confirmPhone.replace(/\D/g, '').length < 8)} onClick={deleteAccount}>{t('privacy.delete')}</Button>
+                <Button variant="danger" block disabled={busy || (guest ? confirmPhone.trim().length < 3 : confirmsByEmail ? !confirmPhone.includes('@') : confirmPhone.replace(/\D/g, '').length < 8)} onClick={deleteAccount}>{t('privacy.delete')}</Button>
               </div>
             </div>
           )}

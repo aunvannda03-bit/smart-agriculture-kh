@@ -74,6 +74,11 @@ describe('Firebase helpers', () => {
     [{ code: 'auth/popup-closed-by-user' }, 'firebase_cancelled'],
     [{ code: 'auth/network-request-failed' }, 'network_error'],
     [{ message: 'something odd' }, 'firebase_failed'],
+    [{ message: 'No credentials available' }, 'firebase_config'],
+    [{ message: '[16] Account reauth failed.' }, 'firebase_config'],
+    [{ message: 'The user canceled the sign-in flow.' }, 'firebase_cancelled'],
+    [{ code: 'auth/admin-restricted-operation' }, 'guest_disabled'],
+    [{ code: 'auth/credential-already-in-use' }, 'google_account_in_use'],
   ])('maps %o to %s', (err, code) => expect(mapFirebaseError(err).code).toBe(code));
 
   it.each([

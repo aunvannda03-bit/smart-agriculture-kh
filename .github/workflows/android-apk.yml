@@ -74,6 +74,11 @@ jobs:
               process.exit(1);
             }
             const app = j.client.find((c) => c.client_info.android_client_info.package_name === "kh.smartagri.app");
+            // Google sign-in needs the project's Web OAuth client (type 3). Firebase adds it to the file only
+            // after Google sign-in is enabled — a file downloaded earlier makes the account picker fail.
+            const web = (app.oauth_client || []).concat(app.services?.appinvite_service?.other_platform_oauth_client || []).some((o) => o.client_type === 3);
+            if (!web) console.error("::warning title=Firebase::google-services.json has no Web OAuth client: Google sign-in will fail. Enable Google in Authentication, add the SHA-1, download google-services.json again and update the GOOGLE_SERVICES_JSON secret.");
+            console.log("google_ready=" + web);
             // Public web config for the Firebase JS SDK inside the app (Auth + Firestore). Not secrets.
             console.log("project=" + j.project_info.project_id);
             console.log("api_key=" + app.api_key[0].current_key);
@@ -129,7 +134,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ vars.APK_API_URL != '' && 'Connected to the API configured in APK_API_URL' || steps.firebase.outputs.enabled == 'true' && 'Firebase (Google sign-in, data in Cloud Firestore, no server)' || 'Demo mode (no server, sample data clearly labelled)' }}
-          FIREBASE: ${{ steps.firebase.outputs.enabled == 'true' && format('On, project {0} - Google sign-in', steps.firebase.outputs.project) || 'Off (no GOOGLE_SERVICES_JSON secret yet)' }}
+          FIREBASE: ${{ steps.firebase.outputs.enabled == 'true' && format('On, project {0} - Google sign-in {1}', steps.firebase.outputs.project, steps.firebase.outputs.google_ready == 'true' && 'ready' || 'NOT ready (google-services.json has no Web OAuth client - re-download it after enabling Google and adding the SHA-1)') || 'Off (no GOOGLE_SERVICES_JSON secret yet)' }}
         run: |
           sha1=$(keytool -list -v -keystore android/keystore/smartagri-dev.jks -storepass smartagri-dev 2>/dev/null | awk '/SHA1:/{print $2}')
           cat > notes.md <<NOTES

@@ -28,6 +28,8 @@
 @layer utilities {
   .pb-safe { padding-bottom: var(--sab); }
   .top-safe { top: var(--sat); }
+  /* The body is padded below the status bar, so a full-screen page is that much shorter (no stray scroll). */
+  .min-h-screen { min-height: calc(100dvh - var(--sat)); }
   .scrollbar-none { scrollbar-width: none; }
   .scrollbar-none::-webkit-scrollbar { display: none; }
 }

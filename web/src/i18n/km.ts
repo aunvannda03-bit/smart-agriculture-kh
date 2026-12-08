@@ -943,6 +943,16 @@ export const km = {
   'adm.deleteBody': "សកម្មភាពនេះមិនអាចត្រឡប់វិញបានទេ។",
   'adm.priceList': "តម្លៃដែលបានកត់ត្រា",
   'adm.saveChanges': "រក្សាទុកការកែប្រែ",
+  'auth.tryGuest': "ប្រើដោយមិនចាំបាច់មានគណនី",
+  'auth.guestNote': "ទិន្នន័យរបស់អ្នកត្រូវបានរក្សាទុក។ អ្នកអាចភ្ជាប់ Gmail ពេលក្រោយ ដើម្បីកុំឱ្យបាត់។",
+  'err.guest_disabled': "ការប្រើដោយគ្មានគណនី មិនទាន់បានបើកក្នុង Firebase (Anonymous)",
+  'err.google_account_in_use': "គណនី Google នេះមានគណនីក្នុងកម្មវិធីរួចហើយ។ សូមចេញពីគណនីភ្ញៀវ រួចចូលដោយ Google",
+  'privacy.guestTitle': "អ្នកកំពុងប្រើជាភ្ញៀវ",
+  'privacy.guestBody': "ភ្ជាប់គណនី Gmail ដើម្បីរក្សាទុកទិន្នន័យរបស់អ្នក ទោះបីប្ដូរទូរស័ព្ទ ឬលុបកម្មវិធីក៏ដោយ។",
+  'privacy.linkGoogle': "ភ្ជាប់គណនី Google",
+  'privacy.linked': "បានភ្ជាប់គណនី Google ហើយ",
+  'privacy.deleteConfirmGuest': "សកម្មភាពនេះមិនអាចត្រឡប់វិញបានទេ។ វាយពាក្យ លុប ដើម្បីបញ្ជាក់។",
+  'privacy.guest': "ភ្ញៀវ",
 } as const;
 
 export type MessageKey = keyof typeof km;

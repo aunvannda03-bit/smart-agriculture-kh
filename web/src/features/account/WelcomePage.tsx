@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, FlaskConical, KeyRound, Lock, Phone, Sprout } from 'lucide-react';
+import { ArrowLeft, FlaskConical, KeyRound, Lock, Phone, Sprout, UserRound } from 'lucide-react';
 import { GoogleButton, googleConfigured as gisConfigured } from './GoogleButton';
 import { FirebaseGoogleButton } from './FirebaseGoogleButton';
 import { FarmScene } from '../../components/illustrations/FarmScene';
@@ -11,7 +11,7 @@ import { useI18n } from '../../i18n/I18nProvider';
 import { api, cloudMode } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { toKhmerDigits } from '../../lib/format';
-import { firebaseEnabled, firebaseGoogleSignIn } from '../../lib/firebase';
+import { firebaseEnabled, firebaseGoogleSignIn, firebaseGuestSignIn } from '../../lib/firebase';
 
 // Firebase (as in the Digital Care app) takes priority; Google Identity Services is the fallback.
 const googleConfigured = firebaseEnabled || gisConfigured;
@@ -72,6 +72,17 @@ export function WelcomePage() {
     } finally { setBusy(false); }
   };
 
+  // Firebase mode: a real (guest) account, so every feature works — not the sample farm.
+  const onGuest = async () => {
+    setBusy(true); setError(null);
+    try {
+      await finishFirebase(await firebaseGuestSignIn());
+    } catch (err) {
+      showError(err);
+      setBusy(false);
+    }
+  };
+
   const onFirebaseGoogle = async () => {
     setBusy(true); setError(null);
     try {
@@ -119,7 +130,7 @@ export function WelcomePage() {
         <FarmScene className="absolute inset-x-0 bottom-0 h-72 w-full" />
       </div>
 
-      <main className="flex min-h-screen flex-col px-5 pb-8 pt-5 sm:px-10">
+      <main className="flex min-h-screen flex-col px-5 pb-[max(2rem,calc(var(--sab)+1rem))] pt-5 sm:px-10">
         <div className="flex items-center justify-between">
           <span className="md:hidden"><BrandMark /></span>
           <span className="ml-auto"><LanguageSwitch /></span>
@@ -206,9 +217,18 @@ export function WelcomePage() {
           )}
         </div>
         <div className="mx-auto w-full max-w-md">
+          {cloudMode ? (
+            <>
+              <button type="button" disabled={busy} onClick={onGuest} className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-harvest-500 bg-harvest-50 px-4 text-sm font-semibold text-harvest-700 hover:bg-harvest-100 disabled:opacity-60">
+                <UserRound size={18} aria-hidden />{t('auth.tryGuest')}
+              </button>
+              <p className="mt-2 text-center text-xs text-ink-muted">{t('auth.guestNote')}</p>
+            </>
+          ) : (
           <button type="button" onClick={() => { auth.enterDemo(); navigate('/', { replace: true }); }} className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-harvest-500 bg-harvest-50 px-4 text-sm font-semibold text-harvest-700 hover:bg-harvest-100">
             <FlaskConical size={18} aria-hidden />{t('auth.tryDemo')}
           </button>
+          )}
         </div>
       </main>
     </div>

@@ -53,6 +53,9 @@ service cloud.firestore {
         // Own harmless fields only: never role, status or officer provinces.
         (owns(userId) && changedOnly(['displayName', 'lang', 'provinceCode', 'updatedAt', 'lastLoginAt'])
           && optStr(data().displayName, 80) && data().get('lang', 'km') in ['km', 'en'])
+        // A guest who linked Google: their own verified address, once.
+        || (owns(userId) && resource.data.email == null && changedOnly(['email', 'displayName', 'lastLoginAt', 'updatedAt'])
+          && data().email == request.auth.token.email && request.auth.token.email_verified == true && optStr(data().displayName, 80))
         // Staff: someone else's role/status/provinces; admins only below admin, super admins any.
         || (isAdmin() && uid() != userId
           && changedOnly(['role', 'status', 'officerProvinces', 'updatedAt'])

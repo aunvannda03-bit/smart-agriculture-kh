@@ -77,11 +77,14 @@ export function mapFirebaseError(err: unknown): FirebaseAuthError {
   const raw = typeof e?.code === 'string' ? e.code : typeof e?.message === 'string' ? e.message.slice(0, 120) : undefined;
   const code =
     /app-check|appcheck|app check/.test(text) ? 'app_check'
-    : /cancel|popup-closed|user-cancelled|no credentials|12501/.test(text) ? 'firebase_cancelled'
+    // Only the person closing the picker is silent. "No credentials" / "[16]" usually mean a setup problem.
+    : /popup-closed-by-user|cancelled-popup-request|canceled by the user|cancelled by the user|user canceled|user cancelled|12501/.test(text) ? 'firebase_cancelled'
+    : /no credentials|nocredential|\[16\]|16:|account reauth|developer_error|\b10:|default_web_client_id|unregistered|sha-?1|invalid-credential|configuration|28444/.test(text) ? 'firebase_config'
+    : /admin-restricted-operation|operation-not-allowed/.test(text) ? 'guest_disabled'
+    : /credential-already-in-use|email-already-in-use|provider-already-linked/.test(text) ? 'google_account_in_use'
     : /too-many-requests|quota/.test(text) ? 'otp_hourly_limit'
     : /network|unavailable|timeout/.test(text) ? 'network_error'
     : /user-disabled/.test(text) ? 'account_suspended'
-    : /developer_error|10:|unregistered|sha-?1|invalid-credential|configuration/.test(text) ? 'firebase_config'
     : 'firebase_failed';
   return new FirebaseAuthError(code, raw);
 }
@@ -96,17 +99,53 @@ export async function firebaseGoogleSignIn({ keepSession }: { keepSession: boole
     const { GoogleAuthProvider, signInWithCredential, signInWithPopup, signOut } = await import('firebase/auth');
     if (isNativeApp) {
       // Native account picker; the plugin hands back Google's ID token and the JS SDK signs in with it.
-      const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
-      const r = await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true });
-      const googleIdToken = r.credential?.idToken;
-      if (!googleIdToken) throw new FirebaseAuthError('firebase_failed');
-      await signInWithCredential(auth, GoogleAuthProvider.credential(googleIdToken));
+      await signInWithCredential(auth, await googleCredential());
     } else {
       await signInWithPopup(auth, new GoogleAuthProvider());
     }
     const token = await auth.currentUser!.getIdToken();
     if (!keepSession) await signOut(auth);
     return token;
+  } catch (err) {
+    throw mapFirebaseError(err);
+  }
+}
+
+/** Native account picker → Google credential for the Firebase JS SDK. */
+async function googleCredential() {
+  const { GoogleAuthProvider } = await import('firebase/auth');
+  const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+  const r = await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true });
+  const googleIdToken = r.credential?.idToken;
+  if (!googleIdToken) throw new FirebaseAuthError('firebase_config', 'no Google ID token');
+  return GoogleAuthProvider.credential(googleIdToken);
+}
+
+/**
+ * "Use without an account": a Firebase guest (anonymous) account, so every feature works and the data is
+ * kept in Firestore. The person can link their Gmail later and keep everything (firebaseLinkGoogle).
+ */
+export async function firebaseGuestSignIn(): Promise<string> {
+  try {
+    const auth = await firebaseAuth();
+    const { signInAnonymously } = await import('firebase/auth');
+    const { user } = await signInAnonymously(auth);
+    return await user.getIdToken();
+  } catch (err) {
+    throw mapFirebaseError(err);
+  }
+}
+
+/** Adds the person's Google account to their guest account: same account, same data, now with Gmail. */
+export async function firebaseLinkGoogle(): Promise<void> {
+  try {
+    const auth = await firebaseAuth();
+    const { GoogleAuthProvider, linkWithCredential, linkWithPopup } = await import('firebase/auth');
+    const user = auth.currentUser;
+    if (!user) throw new FirebaseAuthError('unauthorized');
+    if (isNativeApp) await linkWithCredential(user, await googleCredential());
+    else await linkWithPopup(user, new GoogleAuthProvider());
+    await user.getIdToken(true); // the new token carries the email the security rules check
   } catch (err) {
     throw mapFirebaseError(err);
   }
