@@ -25,7 +25,7 @@ import { DocumentPage, LibraryPage } from './features/library/LibraryPages';
 import { CaseDetailPage, CasesPage, NewCasePage, OfficerInboxPage } from './features/cases/CasePages';
 import { LiveMarketPage } from './features/market/LiveMarket';
 import { NotificationsPage } from './features/notifications/NotificationsPage';
-import { AdminHubPage, AdminLibraryPage, AdminMarketPage, AdminOfficersPage, AdminPricesPage } from './features/admin/AdminPages';
+import { AdminAiPage, AdminHubPage, AdminLibraryPage, AdminMarketPage, AdminOfficersPage, AdminPricesPage } from './features/admin/AdminPages';
 
 // Single-file previews have no server rewrites, so they use hash routing; production uses clean URLs.
 const Router = import.meta.env.MODE === 'single' ? HashRouter : BrowserRouter;
@@ -105,6 +105,7 @@ export function AppRoutes() {
         <Route path="admin/officers" element={<AdminOfficersPage />} />
         <Route path="admin/market" element={<AdminMarketPage />} />
         <Route path="admin/prices" element={<AdminPricesPage />} />
+        <Route path="admin/ai" element={<AdminAiPage />} />
         <Route path="officers" element={<OfficersPage />} />
         <Route path="report" element={<ReportPage />} />
         <Route path="settings" element={<SettingsPage />} />

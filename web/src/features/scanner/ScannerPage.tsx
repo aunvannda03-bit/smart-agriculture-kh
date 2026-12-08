@@ -1,13 +1,17 @@
 import clsx from 'clsx';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Camera, CheckCircle2, Landmark, Lightbulb, PlugZap, RotateCcw, ScanSearch, Siren, Trash2 } from 'lucide-react';
+import { Camera, CheckCircle2, Landmark, Lightbulb, Loader2, PlugZap, RotateCcw, ScanSearch, Siren, Sparkles, Trash2 } from 'lucide-react';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Button, Card, Chip, IconTile, type Tone } from '../../components/ui/primitives';
 import { AnimalCareIcon, PlantDoctorIcon } from '../../components/ui/icons';
 import { Notice } from '../../components/ui/states';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
+import { api, cloudMode } from '../../lib/api';
+import { errorMessage, useAuth } from '../../lib/auth';
+import { AiError, askGemini, photoForAi } from '../../lib/ai/gemini';
+import { systemPrompt } from '../../lib/ai/prompt';
 
 type Mode = 'crop' | 'animal' | 'identify';
 const MODES: { id: Mode; title: MessageKey; sub: MessageKey; icon: JSX.Element; tone: Tone }[] = [
@@ -33,7 +37,11 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export function ScannerPage() {
-  const { t, n } = useI18n();
+  const { t, n, lang } = useI18n();
+  const auth = useAuth();
+  const aiReady = cloudMode && auth.status === 'signedIn';
+  const [file, setFile] = useState<Blob | null>(null);
+  const [ai, setAi] = useState<{ state: 'busy' } | { state: 'done'; text: string } | { state: 'error'; message: string } | null>(null);
   const [params, setParams] = useSearchParams();
   const initial = (params.get('mode') as Mode) || 'crop';
   const [mode, setMode] = useState<Mode>(MODES.some((m) => m.id === initial) ? initial : 'crop');
@@ -52,12 +60,33 @@ export function ScannerPage() {
     setMode(m); setSubject(null); setSymptoms([]); setSubmitted(false);
     setParams({ mode: m }, { replace: true });
   };
-  const reset = () => { setPhoto(null); setSubject(null); setStage(null); setSymptoms([]); setDuration(null); setSubmitted(false); setError(false); };
+  const reset = () => { setPhoto(null); setFile(null); setAi(null); setSubject(null); setStage(null); setSymptoms([]); setDuration(null); setSubmitted(false); setError(false); };
   const toggleSym = (k: MessageKey) => setSymptoms((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
   const analyze = () => {
     if (!photo) { setError(true); return; }
     setSubmitted(true);
     setTimeout(() => document.getElementById('scan-result')?.scrollIntoView({ behavior: 'smooth' }), 50);
+    if (aiReady && file) void runAi(file);
+  };
+
+  /** Gemini looks at the photo with the details the farmer picked; the answer is a first guess, never a diagnosis. */
+  const runAi = async (image: Blob) => {
+    setAi({ state: 'busy' });
+    try {
+      const start = await api.aiStart();
+      const details = [
+        subject && `${mode === 'animal' ? 'Animal' : 'Crop'}: ${t(subject)}`,
+        stage && `Growth stage: ${t(stage)}`,
+        symptoms.length > 0 && `Signs seen: ${symptoms.map((k) => t(k)).join(', ')}`,
+        duration && `For: ${t(duration)}`,
+      ].filter(Boolean).join('\n');
+      const text = await askGemini(start.models, systemPrompt(lang, mode, start.context, new Date().toISOString().slice(0, 10)),
+        [{ role: 'user', text: details || 'Please look at this photo.' }], await photoForAi(image));
+      setAi({ state: 'done', text });
+    } catch (err) {
+      const code = err instanceof AiError ? err.code : (err as { code?: string })?.code;
+      setAi({ state: 'error', message: errorMessage(lang, { code: code ?? 'ai_failed' }) });
+    }
   };
 
   const symptomList = mode === 'animal' ? ANIMAL_SYMPTOMS : CROP_SYMPTOMS;
@@ -94,7 +123,7 @@ export function ScannerPage() {
             <section aria-label={t('scan.take')}>
               <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) { setPhoto(URL.createObjectURL(f)); setError(false); setSubmitted(false); }
+                if (f) { setPhoto(URL.createObjectURL(f)); setFile(f); setAi(null); setError(false); setSubmitted(false); }
                 e.target.value = '';
               }} />
               {photo ? (
@@ -102,7 +131,7 @@ export function ScannerPage() {
                   <img src={photo} alt="" className="max-h-80 w-full object-cover" />
                   <div className="flex gap-2 p-3">
                     <Button variant="secondary" block onClick={() => fileRef.current?.click()}><Camera size={20} aria-hidden />{t('scan.take')}</Button>
-                    <Button variant="ghost" size="icon" aria-label={t('scan.remove')} onClick={() => { setPhoto(null); setSubmitted(false); }}><Trash2 size={20} aria-hidden /></Button>
+                    <Button variant="ghost" size="icon" aria-label={t('scan.remove')} onClick={() => { setPhoto(null); setFile(null); setAi(null); setSubmitted(false); }}><Trash2 size={20} aria-hidden /></Button>
                   </div>
                 </Card>
               ) : (
@@ -151,7 +180,19 @@ export function ScannerPage() {
 
             {submitted && (
               <section id="scan-result" aria-live="polite" className="animate-rise space-y-4">
-                <Notice tone="integration" title={t('scan.resultTitle')}><p>{t('scan.resultBody')}</p></Notice>
+                {!aiReady && <Notice tone="integration" title={t('scan.resultTitle')}><p>{t('scan.resultBody')}</p></Notice>}
+                {ai?.state === 'busy' && (
+                  <Card className="flex items-center gap-3 p-5 text-ink-muted"><Loader2 size={22} className="animate-spin text-leaf-700" aria-hidden /><span role="status">{t('scan.analyzing')}</span></Card>
+                )}
+                {ai?.state === 'done' && (
+                  <Card className="p-5">
+                    <div className="mb-3 flex items-center gap-2"><Sparkles size={20} className="text-leaf-700" aria-hidden /><h2 className="font-bold">{t('scan.aiTitle')}</h2></div>
+                    <p className="whitespace-pre-wrap">{ai.text}</p>
+                    <p className="mt-3 rounded-2xl bg-harvest-50 p-3 text-sm text-ink-soft">{t('scan.aiNote')}</p>
+                    <Link to="/assistant" className="mt-3 inline-flex text-sm font-bold text-leaf-700 underline">{t('scan.askMore')}</Link>
+                  </Card>
+                )}
+                {ai?.state === 'error' && <p role="alert" className="rounded-2xl bg-alert-50 p-4 text-alert-700">{ai.message}</p>}
                 <Card className="p-5">
                   <h2 className="mb-3 font-bold">{t('scan.nextSteps')}</h2>
                   <ul className="space-y-3">
@@ -178,9 +219,11 @@ export function ScannerPage() {
                   </li>
                 ))}
               </ol>
-              <div className="mt-4 flex items-start gap-2 rounded-2xl bg-cream p-3 text-xs text-ink-muted">
-                <PlugZap size={16} className="mt-0.5 shrink-0" aria-hidden />{t('scan.resultBody')}
-              </div>
+              {!aiReady && (
+                <div className="mt-4 flex items-start gap-2 rounded-2xl bg-cream p-3 text-xs text-ink-muted">
+                  <PlugZap size={16} className="mt-0.5 shrink-0" aria-hidden />{t('scan.resultBody')}
+                </div>
+              )}
             </Card>
           </aside>
         </div>

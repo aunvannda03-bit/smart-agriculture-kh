@@ -277,4 +277,32 @@ export function scenarios(env: Env) {
       expect((await as(person('f1')).get('/admin/users')).status).toBe(403);
     });
   });
+
+  describe('Firebase mode: AI consultant', () => {
+    it('shares the farm profile with the AI only when the farmer agreed', async () => {
+      const c = await farmer('f1');
+      await c.post('/me/crop-cycles', { crop: 'rice', variety: 'Phka Rumduol', plantedOn: '2026-11-01' });
+      expect((await c.post('/ai/start')).body.context).toBeNull(); // onboarding said no
+      env.advance(60_000);
+      await c.post('/me/consents', { type: 'ai_personalization', granted: true });
+      const r = (await c.post('/ai/start')).body;
+      expect(r.context).toMatchObject({ provinceCode: 'KCH', crops: [{ crop: 'rice', variety: 'Phka Rumduol', status: 'growing' }] });
+      expect(r.models[0]).toBe('gemini-3.5-flash');
+      expect(r.remaining).toBe(18);
+    });
+
+    it('stops at the daily limit and starts again the next Cambodian day', async () => {
+      const c = await farmer('f1');
+      await as(person('o1', OWNER)).post('/auth/firebase');
+      expect((await c.put('/admin/ai-config', { model: 'gemini-x', dailyLimit: 2 })).status).toBe(403);
+      expect((await as(person('o1', OWNER)).put('/admin/ai-config', { model: 'gemini-2.5-flash', dailyLimit: 2 })).status).toBe(200);
+      expect((await c.post('/ai/start')).body.models[0]).toBe('gemini-2.5-flash');
+      await c.post('/ai/start');
+      expect((await c.post('/ai/start')).body.error).toBe('ai_daily_limit');
+      expect((await c.get('/ai/status')).body).toEqual({ dailyLimit: 2, used: 2, remaining: 0 });
+      env.advance(24 * 3600_000);
+      expect((await c.post('/ai/start')).status).toBe(200);
+    });
+  });
+
 }

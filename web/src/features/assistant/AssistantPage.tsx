@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ImagePlus, Mic, PlugZap, RotateCcw, SendHorizonal, ShieldAlert, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ImagePlus, Loader2, Mic, PlugZap, RotateCcw, SendHorizonal, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { PageHeader } from '../../components/layout/AppShell';
 import { Button } from '../../components/ui/primitives';
 import { ConfirmDialog } from '../../components/ui/states';
@@ -9,8 +9,15 @@ import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { readStore, writeStore } from '../../lib/storage';
 import { useSpeechInput } from '../../lib/speech';
+import { api, cloudMode } from '../../lib/api';
+import { errorMessage, useAuth } from '../../lib/auth';
+import { AiError, askGemini, photoForAi, type AiTurn } from '../../lib/ai/gemini';
+import { systemPrompt } from '../../lib/ai/prompt';
 
-interface ChatMessage { id: string; role: 'user' | 'system'; text?: string; hadPhoto?: boolean; photoUrl?: string }
+// user: the farmer · assistant: Gemini's answer · error: why there is no answer · system: AI not available here
+interface ChatMessage { id: string; role: 'user' | 'system' | 'assistant' | 'error'; text?: string; hadPhoto?: boolean; photoUrl?: string; retry?: string }
+/** Earlier turns sent with each question, so follow-ups make sense (kept short for slow connections). */
+const HISTORY_TURNS = 10;
 
 const SUGGESTED: MessageKey[] = ['ai.q1', 'ai.q2', 'ai.q3', 'ai.q4'];
 
@@ -19,7 +26,18 @@ export function AssistantPage() {
   const [params, setParams] = useSearchParams();
   const [messages, setMessages] = useState<ChatMessage[]>(() => readStore<ChatMessage[]>('chat', []));
   const [input, setInput] = useState('');
-  const [photo, setPhoto] = useState<{ url: string; name: string } | null>(null);
+  const [photo, setPhoto] = useState<{ url: string; name: string; file: Blob } | null>(null);
+  const auth = useAuth();
+  // Gemini through Firebase, as in Digital Care: only in Firebase mode with someone signed in.
+  const aiReady = cloudMode && auth.status === 'signedIn';
+  const [thinking, setThinking] = useState(false);
+  const [remaining, setRemaining] = useState<number | null>(null);
+  const [usesFarm, setUsesFarm] = useState(false);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  useEffect(() => {
+    if (aiReady) api.aiStatus().then((s) => setRemaining(s.remaining)).catch(() => undefined);
+  }, [aiReady]);
   const [confirmClear, setConfirmClear] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -29,19 +47,43 @@ export function AssistantPage() {
   useEffect(() => { writeStore('chat', messages.map(({ photoUrl: _p, ...m }) => m)); }, [messages]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [messages]);
 
-  const send = useCallback((text: string, withPhoto?: { url: string } | null) => {
+  const ask = useCallback(async (question: string, image: Blob | null, earlier: ChatMessage[]) => {
+    setThinking(true);
+    try {
+      const start = await api.aiStart();
+      setRemaining(start.remaining);
+      setUsesFarm(!!start.context);
+      const history: AiTurn[] = earlier
+        .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text)
+        .slice(-HISTORY_TURNS)
+        .map((m) => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text! }));
+      const today = new Date().toISOString().slice(0, 10);
+      const text = await askGemini(start.models, systemPrompt(lang, 'chat', start.context, today),
+        [...history, { role: 'user', text: question || t('ai.photoAttached') }], image ? await photoForAi(image) : null);
+      setMessages((m) => [...m, { id: `a${Date.now()}`, role: 'assistant', text }]);
+    } catch (err) {
+      const code = err instanceof AiError ? err.code : (err as { code?: string })?.code;
+      setMessages((m) => [...m, { id: `e${Date.now()}`, role: 'error', text: errorMessage(lang, { code: code ?? 'ai_failed' }), retry: image ? undefined : question }]);
+    } finally {
+      setThinking(false);
+    }
+  }, [lang, t]);
+
+  const send = useCallback((text: string, withPhoto?: { url: string; file: Blob } | null) => {
     const clean = text.trim();
-    if (!clean && !withPhoto) return;
+    if ((!clean && !withPhoto) || thinking) return;
     const now = Date.now();
+    const earlier = messagesRef.current;
     setMessages((m) => [
       ...m,
       { id: `u${now}`, role: 'user', text: clean || undefined, hadPhoto: Boolean(withPhoto), photoUrl: withPhoto?.url },
-      // Honest status reply — no fabricated AI answer until the backend provider is configured (Phase 4).
-      { id: `s${now}`, role: 'system' },
+      // Without AI here (demo or server mode), say so honestly — never a made-up answer.
+      ...(aiReady ? [] : [{ id: `s${now}`, role: 'system' as const }]),
     ]);
     setInput('');
     setPhoto(null);
-  }, []);
+    if (aiReady) void ask(clean, withPhoto?.file ?? null, earlier);
+  }, [aiReady, ask, thinking]);
 
   // Deep links: /assistant?q=... sends the question from the Home ask bar; ?topic=cultivation pre-fills.
   useEffect(() => {
@@ -102,6 +144,26 @@ export function AssistantPage() {
                   {m.text && <p className="whitespace-pre-wrap">{m.text}</p>}
                 </div>
               </li>
+            ) : m.role === 'assistant' ? (
+              <li key={m.id} className="flex gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-leaf-700 text-white"><Sparkles size={20} aria-hidden /></span>
+                <div className="max-w-[85%] rounded-3xl rounded-tl-md border border-line bg-white px-4 py-3 shadow-card">
+                  <p className="whitespace-pre-wrap">{m.text}</p>
+                  <p className="mt-2 border-t border-line pt-2 text-xs text-ink-muted">{t('ai.answerNote')}</p>
+                </div>
+              </li>
+            ) : m.role === 'error' ? (
+              <li key={m.id} className="flex gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-alert-50 text-alert-700"><AlertTriangle size={20} aria-hidden /></span>
+                <div role="alert" className="max-w-[85%] rounded-3xl rounded-tl-md border border-alert-100 bg-alert-50 px-4 py-3 text-alert-700">
+                  <p>{m.text}</p>
+                  {m.retry && !thinking && (
+                    <button type="button" className="mt-2 text-sm font-bold underline" onClick={() => { setMessages((all) => all.filter((x) => x.id !== m.id)); void ask(m.retry!, null, messagesRef.current.filter((x) => x.id !== m.id).slice(0, -1)); }}>
+                      {t('ai.retry')}
+                    </button>
+                  )}
+                </div>
+              </li>
             ) : (
               <li key={m.id} className="flex gap-3">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-cream-100 text-ink-muted"><PlugZap size={20} aria-hidden /></span>
@@ -112,7 +174,19 @@ export function AssistantPage() {
               </li>
             ),
           )}
+          {thinking && (
+            <li className="flex items-center gap-3 text-ink-muted">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-leaf-50 text-leaf-700"><Loader2 size={20} className="animate-spin" aria-hidden /></span>
+              <span role="status">{t('ai.thinking')}</span>
+            </li>
+          )}
         </ol>
+        {aiReady && (remaining !== null || usesFarm) && (
+          <p className="mt-4 text-center text-xs text-ink-faint">
+            {remaining !== null && t('ai.remaining', { n: remaining })}
+            {usesFarm && <><br />{t('ai.contextOn')}</>}
+          </p>
+        )}
         <div ref={endRef} />
       </div>
 
@@ -129,7 +203,7 @@ export function AssistantPage() {
           <div className="flex items-end gap-2 rounded-3xl border border-line bg-white p-1.5 shadow-card">
             <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) setPhoto({ url: URL.createObjectURL(f), name: f.name });
+              if (f) setPhoto({ url: URL.createObjectURL(f), name: f.name, file: f });
               e.target.value = '';
             }} />
             <button type="button" onClick={() => fileRef.current?.click()} aria-label={t('ai.attach')} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-ink-muted hover:bg-cream-100">
@@ -150,7 +224,7 @@ export function AssistantPage() {
                 <Mic size={22} aria-hidden />
               </button>
             )}
-            <button type="submit" disabled={!input.trim() && !photo} aria-label={t('ai.send')} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-leaf-700 text-white transition-colors hover:bg-leaf-800 disabled:bg-ink-faint/40">
+            <button type="submit" disabled={(!input.trim() && !photo) || thinking} aria-label={t('ai.send')} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-leaf-700 text-white transition-colors hover:bg-leaf-800 disabled:bg-ink-faint/40">
               <SendHorizonal size={20} aria-hidden />
             </button>
           </div>

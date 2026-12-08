@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { BookOpen, CheckCircle2, ChevronRight, Landmark, Plus, Store, Tag, UsersRound, XCircle } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronRight, Landmark, Plus, Sparkles, Store, Tag, UsersRound, XCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, IconTile, Segmented, Skeleton, type Tone } from '../../components/ui/primitives';
@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { NumberInput, SelectInput, Sheet, TextInput, inputCls, num, todayIso } from '../../components/ui/form';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
-import { api, type DocCategory, type ReviewStatus } from '../../lib/api';
+import { api, cloudMode, type DocCategory, type ReviewStatus } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { formatLongDate } from '../../lib/format';
@@ -31,6 +31,7 @@ export function AdminHubPage() {
     { to: '/admin/market', key: 'adm.moderation', icon: <Store size={22} />, perm: 'content:moderate' },
     { to: '/admin/prices', key: 'adm.prices', icon: <Tag size={22} />, perm: 'knowledge:manage' },
     { to: '/admin/users', key: 'admin.title', icon: <UsersRound size={22} />, perm: 'users:read' },
+    ...(cloudMode && auth.me?.user.role === 'super_admin' ? [{ to: '/admin/ai', key: 'admin.ai', icon: <Sparkles size={22} />, perm: 'users:manage' }] : []),
   ].filter((i) => auth.can(i.perm));
   return (
     <Guard perm="content:moderate">
@@ -42,6 +43,43 @@ export function AdminHubPage() {
         <p className="text-xs text-ink-muted">{t('adm.fourEyes')}</p>
       </Page>
     </Guard>
+  );
+}
+
+/* ---------------- AI settings (super admin, Firebase mode) ---------------- */
+export function AdminAiPage() {
+  const { t, lang } = useI18n();
+  const auth = useAuth();
+  const cfg = useApi(() => api.adminAiConfig().then((r) => r.config), []);
+  const [model, setModel] = useState<string | null>(null);
+  const [limit, setLimit] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (auth.me?.user.role !== 'super_admin') return <Navigate to="/admin" replace />;
+  const m = model ?? cfg.data?.model ?? '';
+  const l = limit ?? (cfg.data ? String(cfg.data.dailyLimit) : '');
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setMsg(null);
+    try {
+      await api.setAdminAiConfig({ model: m.trim(), dailyLimit: Math.round(num(l)) });
+      setMsg({ ok: true, text: t('admin.aiSaved') });
+    } catch (x) { setMsg({ ok: false, text: errorMessage(lang, x) }); }
+  };
+  return (
+    <>
+      <PageHeader back title={t('admin.ai')} subtitle={t('admin.aiSub')} />
+      <Page className="pt-5">
+        {cfg.failed ? <ErrorState onRetry={cfg.reload} /> : !cfg.data ? <Skeleton className="h-48" /> : (
+          <Card className="p-5">
+            <form onSubmit={save} className="space-y-4">
+              <TextInput label={t('admin.aiModel')} value={m} onChange={(e) => setModel(e.target.value)} required pattern="gemini-[a-z0-9.\-]+" />
+              <NumberInput label={t('admin.aiLimit')} value={l} onChange={setLimit} required />
+              {msg && (msg.ok ? <p role="status" className="text-sm font-semibold text-leaf-700">{msg.text}</p> : err(msg.text))}
+              <Button type="submit" block>{t('form.save')}</Button>
+            </form>
+          </Card>
+        )}
+      </Page>
+    </>
   );
 }
 

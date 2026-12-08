@@ -245,6 +245,11 @@ export const api = {
     moderate: (id: string, decision: 'approve' | 'reject', note?: string) => request<{ listing: Listing }>(`/admin/market/listings/${id}/moderate`, json('POST', { decision, note })),
     addPrice: (d: Record<string, unknown>) => request<{ price: MarketPrice }>('/admin/market/prices', json('POST', d)),
   },
+  // AI consultant (Firebase mode): allowance + farm context, then the app asks Gemini itself.
+  aiStatus: () => request<{ dailyLimit: number; used: number; remaining: number }>('/ai/status'),
+  aiStart: () => request<{ models: string[]; context: import('./cloud/backend').FarmContext | null; remaining: number }>('/ai/start', json('POST', {})),
+  adminAiConfig: () => request<{ config: { model: string; dailyLimit: number } }>('/admin/ai-config'),
+  setAdminAiConfig: (config: { model: string; dailyLimit: number }) => request<{ config: { model: string; dailyLimit: number } }>('/admin/ai-config', json('PUT', config)),
   adminUsers: (q = '') => request<{ total: number; users: AdminUser[] }>(`/admin/users?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   setRole: (id: string, role: Role) => request<{ id: string; role: Role }>(`/admin/users/${id}/role`, json('PATCH', { role })),
 };

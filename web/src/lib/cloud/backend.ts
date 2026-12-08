@@ -286,7 +286,7 @@ route('POST', '/me/consents', 'self:write', async ({ ctx, uid, body, now }) => {
   return { consents: await currentConsents(ctx.store, uid) };
 });
 
-const OWN_COLLECTIONS = ['consents', 'tasks', 'cycles', 'groups', 'events', 'transactions', 'waterSources', 'equipment', 'irrigationLogs', 'soilTests', 'bookmarks', 'notifications', 'settings'];
+const OWN_COLLECTIONS = ['aiUsage', 'consents', 'tasks', 'cycles', 'groups', 'events', 'transactions', 'waterSources', 'equipment', 'irrigationLogs', 'soilTests', 'bookmarks', 'notifications', 'settings'];
 
 route('GET', '/me/export', 'self:read', async ({ ctx, uid, now, setHeaders }) => {
   const data: Record<string, unknown> = {
@@ -959,4 +959,64 @@ route('PATCH', '/admin/users/:id/role', 'users:manage', async (c) => {
     await audit(c, 'user.role_changed', 'user', id, { from: target.role, to: role }),
   ]);
   return { id, role };
+});
+
+/* ---------------- AI consultant (Gemini through Firebase AI Logic, as in Digital Care) ---------------- */
+// The model and the daily limit live in Firestore (app_config/ai), so the owner can change them without
+// an app update. The farm context is shared with the model only if the farmer agreed (ai_personalization).
+export const AI_DEFAULTS = { model: 'gemini-3.5-flash', dailyLimit: 20 };
+export const AI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+const aiConfigBody = z.object({ model: z.string().trim().regex(/^gemini-[a-z0-9.-]{1,60}$/), dailyLimit: z.number().int().min(1).max(500) });
+
+async function aiConfig(store: Store) {
+  const c = await store.get('app_config/ai').catch(() => null);
+  return { model: typeof c?.model === 'string' ? c.model : AI_DEFAULTS.model, dailyLimit: typeof c?.dailyLimit === 'number' ? c.dailyLimit : AI_DEFAULTS.dailyLimit };
+}
+/** Cambodia's date (UTC+7), so the daily allowance resets at local midnight. */
+const khDay = (d: Date) => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+
+export interface FarmContext {
+  provinceCode: string | null; landAreaHa: number | null; soilType: string | null; farmingTypes: string[]; waterSources: string[];
+  crops: { crop: string; variety: string | null; status: string; plantedOn: string | null; areaHa: number | null }[];
+  animals: { species: string; name: string; headCount: number }[];
+}
+
+route('GET', '/ai/status', 'self:read', async (c) => {
+  const cfg = await aiConfig(c.ctx.store);
+  const used = ((await c.ctx.store.get(`${sub(c.uid, 'aiUsage')}/${khDay(c.now)}`))?.count as number) ?? 0;
+  return { dailyLimit: cfg.dailyLimit, used, remaining: Math.max(0, cfg.dailyLimit - used) };
+});
+
+/** Counts one question against today's allowance and returns what the app needs to ask the model. */
+route('POST', '/ai/start', 'self:write', async (c) => {
+  const store = c.ctx.store;
+  const cfg = await aiConfig(store);
+  const path = `${sub(c.uid, 'aiUsage')}/${khDay(c.now)}`;
+  const used = ((await store.get(path))?.count as number) ?? 0;
+  if (used >= cfg.dailyLimit) throw new HttpError(429, 'ai_daily_limit', `${cfg.dailyLimit} questions a day`);
+  await store.commit([{ type: 'set', path, data: { count: used + 1, updatedAt: c.now.toISOString() } }]);
+  let context: FarmContext | null = null;
+  if ((await currentConsents(store, c.uid)).ai_personalization?.granted) {
+    const p = await store.get(`profiles/${c.uid}`);
+    const cycles = (await list(c, 'cycles')).filter((x) => x.status === 'growing' || x.status === 'planned').slice(0, 10);
+    const groups = (await list(c, 'groups')).filter((x) => x.active !== false).slice(0, 10);
+    context = {
+      provinceCode: (p?.provinceCode as string) ?? null, landAreaHa: (p?.landAreaHa as number) ?? null, soilType: (p?.soilType as string) ?? null,
+      farmingTypes: (p?.farmingTypes as string[]) ?? [], waterSources: (p?.waterSources as string[]) ?? [],
+      crops: cycles.map((x) => ({ crop: x.crop as string, variety: (x.variety as string) ?? null, status: x.status as string, plantedOn: (x.plantedOn as string) ?? null, areaHa: (x.areaHa as number) ?? null })),
+      animals: groups.map((x) => ({ species: x.species as string, name: x.name as string, headCount: x.headCount as number })),
+    };
+  }
+  return { models: [...new Set([cfg.model, ...AI_FALLBACK_MODELS])], context, remaining: cfg.dailyLimit - used - 1 };
+});
+
+route('GET', '/admin/ai-config', 'users:manage', async (c) => ({ config: await aiConfig(c.ctx.store) }));
+route('PUT', '/admin/ai-config', 'users:manage', async (c) => {
+  if (c.role !== 'super_admin') throw forbidden();
+  const b = aiConfigBody.parse(c.body);
+  await c.ctx.store.commit([
+    { type: 'set', path: 'app_config/ai', data: { ...b, updatedAt: c.now.toISOString(), updatedBy: c.uid } },
+    await audit(c, 'ai_config.updated', 'app_config', 'ai', b),
+  ]);
+  return { config: b };
 });

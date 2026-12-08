@@ -61,6 +61,13 @@ One-time setup in the Firebase console (project `smart-agriculture-463bb`):
    `FIREBASE_WEB_API_KEY` and `FIREBASE_WEB_APP_ID` from its config (public values). Without them the APK uses
    the Android app's key.
 
+6. **AI consultant (Phase 4):** Build → **AI Logic** → *Get started* → choose the **Gemini Developer API**
+   (it has a free tier and works on the Spark plan). No API key goes into the app: requests go through the
+   Firebase project, as in Digital Care. The model (default `gemini-3.5-flash`, with fallbacks) and the
+   questions per farmer per day (default 20) are set by the super admin in the app (Admin → AI settings) and
+   stored in `app_config/ai`. Recommended before a wide release: turn on **App Check** (Play Integrity) for
+   AI Logic, so only the real app can use the Gemini quota.
+
 The owner's Google address (`aunvannda06@gmail.com`, as in Digital Care; set in `firebase/firestore.rules` and
 `VITE_OWNER_EMAIL`) becomes **super admin** on first sign-in. Everyone else starts as a farmer; the super admin
 gives staff roles in the app (Admin → Users). Phone-number sign-in is not offered in this mode (Firebase SMS

@@ -31,6 +31,10 @@ service cloud.firestore {
     }
     function data() { return request.resource.data; }
     function changedOnly(keys) { return data().diff(resource.data).affectedKeys().hasOnly(keys); }
+    function aiDailyLimit() {
+      let cfg = /databases/$(database)/documents/app_config/ai;
+      return exists(cfg) ? get(cfg).data.get('dailyLimit', 20) : 20;
+    }
     function str(v, max) { return v is string && v.size() <= max; }
     function optStr(v, max) { return v == null || str(v, max); }
 
@@ -61,6 +65,13 @@ service cloud.firestore {
       match /{coll}/{docId} {
         allow read, write: if owns(userId)
           && coll in ['tasks', 'cycles', 'groups', 'events', 'transactions', 'waterSources', 'equipment', 'irrigationLogs', 'soilTests', 'bookmarks'];
+      }
+      // AI questions asked per day (Cambodian date): +1 at a time, up to the limit in app_config/ai.
+      match /aiUsage/{day} {
+        allow read, delete: if owns(userId);
+        allow create: if owns(userId) && data().count == 1 && data().keys().hasOnly(['count', 'updatedAt']);
+        allow update: if owns(userId) && changedOnly(['count', 'updatedAt'])
+          && data().count == resource.data.count + 1 && data().count <= aiDailyLimit();
       }
       // Consent history: added to, never rewritten (deleted only with the account).
       match /consents/{docId} {
@@ -177,6 +188,12 @@ service cloud.firestore {
           && data().reason in ['fraud', 'wrong_price', 'prohibited', 'duplicate', 'other'];
         allow update: if canModerate() && changedOnly(['resolved']);
       }
+    }
+
+    /* ---------------- App settings (AI model and daily limit): super admin only ---------------- */
+    match /app_config/{key} {
+      allow read: if active();
+      allow write: if hasRole(['super_admin']);
     }
 
     /* ---------------- Audit trail: append-only, written by the person acting ---------------- */
