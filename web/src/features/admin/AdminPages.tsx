@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { BookOpen, CheckCircle2, ChevronRight, Landmark, Pencil, Plus, Sparkles, Store, Tag, Trash2, UsersRound, XCircle } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronRight, History, Landmark, MessagesSquare, Pencil, Plus, Siren, Sparkles, Store, Tag, Trash2, UsersRound, XCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, IconTile, Segmented, Skeleton, type Tone } from '../../components/ui/primitives';
@@ -8,7 +8,7 @@ import { ConfirmDialog, EmptyState, ErrorState, Notice } from '../../components/
 import { NumberInput, SelectInput, Sheet, TextInput, inputCls, num, todayIso } from '../../components/ui/form';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
-import { api, cloudMode, type DocCategory, type MarketPrice, type ReviewStatus } from '../../lib/api';
+import { api, cloudMode, type AdminStats, type DocCategory, type MarketPrice, type ReviewStatus } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { formatLongDate } from '../../lib/format';
@@ -42,16 +42,112 @@ export function AdminHubPage() {
     { to: '/admin/market', key: 'adm.moderation', icon: <Store size={22} />, perm: 'content:moderate' },
     { to: '/admin/prices', key: 'adm.prices', icon: <Tag size={22} />, perm: 'knowledge:manage' },
     { to: '/admin/users', key: 'admin.title', icon: <UsersRound size={22} />, perm: 'users:read' },
+    ...(cloudMode ? [{ to: '/admin/community', key: 'adm.community', icon: <MessagesSquare size={22} />, perm: 'content:moderate' }] : []),
+    ...(cloudMode ? [{ to: '/admin/audit', key: 'adm.audit', icon: <History size={22} />, perm: 'audit:read' }] : []),
     ...(cloudMode && auth.me?.user.role === 'super_admin' ? [{ to: '/admin/ai', key: 'admin.ai', icon: <Sparkles size={22} />, perm: 'users:manage' }] : []),
   ].filter((i) => auth.can(i.perm));
+  const stats = useApi(() => api.adminStats(), [], cloudMode && auth.can('users:read'));
   return (
     <Guard perm="content:moderate">
       <PageHeader back title={t('adm.title')} />
       <Page className="space-y-3 pt-5">
+        {stats.data && <Dashboard s={stats.data} />}
         {items.map((i) => (
           <Link key={i.to} to={i.to}><Card className="flex items-center gap-4 p-4 transition-shadow hover:shadow-lift"><IconTile tone="green">{i.icon}</IconTile><span className="flex-1 font-bold">{t(i.key as MessageKey)}</span><ChevronRight className="text-ink-faint" aria-hidden /></Card></Link>
         ))}
         <p className="text-xs text-ink-muted">{t('adm.fourEyes')}</p>
+      </Page>
+    </Guard>
+  );
+}
+
+/** What needs attention today: people, open cases and review queues. */
+function Dashboard({ s }: { s: AdminStats }) {
+  const { t, n } = useI18n();
+  const tile = (label: string, value: number, to?: string, alert?: boolean) => {
+    const body = (
+      <Card className={clsx('p-4', alert && value > 0 && 'border-alert-100 bg-alert-50')}>
+        <p className={clsx('text-2xl font-bold', alert && value > 0 ? 'text-alert-700' : 'text-ink')}>{n(value)}</p>
+        <p className="text-xs text-ink-muted">{label}</p>
+      </Card>
+    );
+    return to ? <Link key={label} to={to}>{body}</Link> : <div key={label}>{body}</div>;
+  };
+  return (
+    <section aria-label={t('adm.dashboard')} className="space-y-3 pb-2">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {tile(t('adm.st.users'), s.users.total, '/admin/users')}
+        {tile(t('adm.st.newWeek'), s.users.newThisWeek)}
+        {tile(t('adm.st.openCases'), s.cases.open, '/officer/cases')}
+        {tile(t('adm.st.urgent'), s.cases.urgent, '/officer/cases', true)}
+      </div>
+      <p className="flex items-center gap-2 text-sm font-semibold text-ink-soft"><Siren size={16} aria-hidden />{t('adm.st.queues')}</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {tile(t('adm.library'), s.queues.documents, '/admin/library', true)}
+        {tile(t('adm.officers'), s.queues.officers, '/admin/officers', true)}
+        {tile(t('adm.moderation'), s.queues.listings, '/admin/market', true)}
+        {tile(t('adm.community'), s.queues.posts, '/admin/community', true)}
+      </div>
+      <p className="text-xs text-ink-muted">{t('adm.st.roles')}: {Object.entries(s.users.byRole).map(([r, c]) => `${t(`role.${r}` as MessageKey)} ${n(c)}`).join(' · ')} · {t('privacy.guest')} {n(s.users.guests)}</p>
+    </section>
+  );
+}
+
+/* ---------------- Community moderation ---------------- */
+export function AdminCommunityPage() {
+  const { t, lang } = useI18n();
+  const list = useApi(() => api.community.queue('hidden').then((r) => r.posts), []);
+  const [msg, setMsg] = useState<string | null>(null);
+  const decide = async (id: string, d: 'restore' | 'remove') => {
+    setMsg(null);
+    try { await api.community.moderate(id, d); list.reload(); } catch (e) { setMsg(errorMessage(lang, e)); }
+  };
+  return (
+    <Guard perm="content:moderate">
+      <PageHeader back title={t('adm.community')} />
+      <Page wide className="space-y-4 pt-5">
+        <p className="text-sm text-ink-muted">{t('adm.communityHelp')}</p>
+        {msg && <Notice tone="danger">{msg}</Notice>}
+        {list.failed && <Card><ErrorState onRetry={list.reload} /></Card>}
+        {!list.data && !list.failed && <Skeleton className="h-40" />}
+        {list.data?.length === 0 && <Card><EmptyState title={t('adm.queueEmpty')} /></Card>}
+        {list.data?.map((p) => (
+          <Card key={p.id} className="space-y-2 p-4">
+            <div className="flex flex-wrap items-center gap-2"><Badge tone="red">{t('adm.reports', { n: p.reports?.length ?? 0 })}</Badge><span className="text-xs text-ink-muted">{p.authorName ?? '—'} · {formatLongDate(new Date(p.createdAt), lang)}</span></div>
+            <Link to={`/community/${p.id}`} className="block whitespace-pre-line hover:underline">{p.text}</Link>
+            {p.reports?.map((r, i) => <p key={i} className="text-xs text-alert-700">• {t(`com.rr.${r.reason}` as MessageKey)}{r.details ? `: ${r.details}` : ''}</p>)}
+            <div className="flex gap-2">
+              <Button className="h-11 text-sm" onClick={() => decide(p.id, 'restore')}><CheckCircle2 size={16} aria-hidden />{t('adm.restore')}</Button>
+              <Button variant="danger" className="h-11 text-sm" onClick={() => decide(p.id, 'remove')}><XCircle size={16} aria-hidden />{t('form.delete')}</Button>
+            </div>
+          </Card>
+        ))}
+      </Page>
+    </Guard>
+  );
+}
+
+/* ---------------- Audit trail ---------------- */
+export function AdminAuditPage() {
+  const { t, lang } = useI18n();
+  const list = useApi(() => api.adminAudit().then((r) => r.entries), []);
+  return (
+    <Guard perm="audit:read">
+      <PageHeader back title={t('adm.audit')} subtitle={t('adm.auditSub')} />
+      <Page className="space-y-3 pt-5">
+        {list.failed && <Card><ErrorState onRetry={list.reload} /></Card>}
+        {!list.data && !list.failed && <Skeleton className="h-40" />}
+        {list.data?.length === 0 && <Card><EmptyState title={t('adm.queueEmpty')} /></Card>}
+        {list.data && list.data.length > 0 && (
+          <Card className="divide-y divide-line overflow-hidden">
+            {list.data.map((e) => (
+              <div key={e.id} className="px-4 py-3">
+                <p className="font-mono text-sm font-semibold">{e.action}</p>
+                <p className="text-xs text-ink-muted">{e.actorName ?? '—'} · {new Date(e.createdAt).toLocaleString(lang === 'km' ? 'km-KH' : 'en-GB')}</p>
+              </div>
+            ))}
+          </Card>
+        )}
       </Page>
     </Guard>
   );

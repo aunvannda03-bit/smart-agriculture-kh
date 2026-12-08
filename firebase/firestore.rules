@@ -91,7 +91,7 @@ service cloud.firestore {
         allow update: if owns(userId) && changedOnly(['readAt']);
         allow create: if active() && data().from == uid()
           && data().keys().hasOnly(['kind', 'titleKey', 'params', 'link', 'readAt', 'from', 'createdAt'])
-          && data().titleKey in ['notif.caseNew', 'notif.caseReply', 'notif.caseStatus', 'notif.listingApproved', 'notif.listingRejected']
+          && data().titleKey in ['notif.caseNew', 'notif.caseReply', 'notif.caseStatus', 'notif.listingApproved', 'notif.listingRejected', 'notif.communityReply']
           && data().readAt == null && str(data().link, 200);
       }
     }
@@ -200,6 +200,54 @@ service cloud.firestore {
         allow create: if active() && reporterId == uid() && data().resolved == false
           && data().keys().hasOnly(['reason', 'details', 'resolved', 'createdAt'])
           && data().reason in ['fraud', 'wrong_price', 'prohibited', 'duplicate', 'other'];
+        allow update: if canModerate() && changedOnly(['resolved']);
+      }
+    }
+
+    /* ---------------- Community: farmers' own words; three reports hide, moderators decide ---------------- */
+    function publicRole() {
+      return me().role == 'farmer' ? 'farmer' : me().role == 'officer' ? 'officer' : 'staff';
+    }
+    match /posts/{postId} {
+      function postReportPath(who) { return /databases/$(database)/documents/posts/$(postId)/reports/$(who); }
+      allow read: if (active() && resource.data.status == 'active')
+        || (signedIn() && resource.data.authorId == uid()) || canModerate();
+      allow create: if active() && data().authorId == uid() && data().status == 'active'
+        && data().commentCount == 0 && data().reportCount == 0
+        && data().authorName == me().get('displayName', null) && data().authorRole == publicRole()
+        && data().topic in ['crops', 'livestock', 'fish', 'water_soil', 'market', 'other'] && str(data().text, 2000)
+        && data().keys().hasOnly(['authorId', 'authorName', 'authorRole', 'topic', 'text', 'provinceCode', 'status', 'commentCount', 'reportCount', 'createdAt', 'updatedAt']);
+      allow update: if
+        // The author takes it down (also when deleting their account).
+        (signedIn() && resource.data.authorId == uid() && changedOnly(['status', 'updatedAt', 'authorName'])
+          && data().status == 'removed' && (data().get('authorName', null) == resource.data.get('authorName', null) || data().authorName == null))
+        // Someone commented or removed a comment: the counter moves by one.
+        || (active() && resource.data.status == 'active' && changedOnly(['commentCount', 'updatedAt'])
+          && (data().commentCount == resource.data.commentCount + 1 || data().commentCount == resource.data.commentCount - 1))
+        // One report per person; the third hides the post until a moderator looks at it.
+        || (active() && resource.data.authorId != uid() && resource.data.status == 'active'
+          && changedOnly(['reportCount', 'status']) && data().reportCount == resource.data.reportCount + 1
+          && (data().status == 'active' || (data().status == 'hidden' && data().reportCount >= 3))
+          && !exists(postReportPath(uid())) && existsAfter(postReportPath(uid())))
+        // Moderators restore or remove, with their name on it.
+        || (canModerate() && changedOnly(['status', 'reportCount', 'moderatedBy', 'updatedAt'])
+          && data().status in ['active', 'removed', 'hidden'] && data().moderatedBy == uid());
+
+      match /comments/{commentId} {
+        allow read: if (active() && resource.data.status == 'active')
+          || (signedIn() && resource.data.authorId == uid()) || canModerate();
+        allow create: if active() && data().authorId == uid() && data().status == 'active' && data().reportCount == 0
+          && get(/databases/$(database)/documents/posts/$(postId)).data.status == 'active'
+          && data().authorName == me().get('displayName', null) && data().authorRole == publicRole() && str(data().text, 1000)
+          && data().keys().hasOnly(['authorId', 'authorName', 'authorRole', 'text', 'status', 'reportCount', 'createdAt']);
+        allow update: if (signedIn() && resource.data.authorId == uid() && changedOnly(['status']) && data().status == 'removed')
+          || (canModerate() && changedOnly(['status', 'moderatedBy']) && data().moderatedBy == uid());
+      }
+      match /reports/{reporterId} {
+        allow read: if (signedIn() && reporterId == uid()) || canModerate();
+        allow create: if active() && reporterId == uid() && data().resolved == false
+          && data().keys().hasOnly(['reason', 'details', 'resolved', 'createdAt'])
+          && data().reason in ['wrong_info', 'dangerous', 'spam', 'abuse', 'other'];
         allow update: if canModerate() && changedOnly(['resolved']);
       }
     }

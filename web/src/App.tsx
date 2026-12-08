@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './lib/auth';
 import { AppShell, BrandMark } from './components/layout/AppShell';
 import { HomePage } from './features/home/HomePage';
 import { AssistantPage } from './features/assistant/AssistantPage';
+import { CommunityPage, PostPage } from './features/community/CommunityPages';
 import { ScannerPage } from './features/scanner/ScannerPage';
 import { MyFarmPage } from './features/farm/MyFarmPage';
 import { MorePage } from './features/more/MorePage';
@@ -25,7 +26,7 @@ import { DocumentPage, LibraryPage } from './features/library/LibraryPages';
 import { CaseDetailPage, CasesPage, NewCasePage, OfficerInboxPage } from './features/cases/CasePages';
 import { LiveMarketPage } from './features/market/LiveMarket';
 import { NotificationsPage } from './features/notifications/NotificationsPage';
-import { AdminAiPage, AdminHubPage, AdminLibraryPage, AdminMarketPage, AdminOfficersPage, AdminPricesPage } from './features/admin/AdminPages';
+import { AdminAiPage, AdminAuditPage, AdminCommunityPage, AdminHubPage, AdminLibraryPage, AdminMarketPage, AdminOfficersPage, AdminPricesPage } from './features/admin/AdminPages';
 
 // Single-file previews have no server rewrites, so they use hash routing; production uses clean URLs.
 const Router = import.meta.env.MODE === 'single' ? HashRouter : BrowserRouter;
@@ -106,6 +107,10 @@ export function AppRoutes() {
         <Route path="admin/market" element={<AdminMarketPage />} />
         <Route path="admin/prices" element={<AdminPricesPage />} />
         <Route path="admin/ai" element={<AdminAiPage />} />
+        <Route path="admin/community" element={<AdminCommunityPage />} />
+        <Route path="admin/audit" element={<AdminAuditPage />} />
+        <Route path="community" element={<CommunityPage />} />
+        <Route path="community/:id" element={<PostPage />} />
         <Route path="officers" element={<OfficersPage />} />
         <Route path="report" element={<ReportPage />} />
         <Route path="settings" element={<SettingsPage />} />

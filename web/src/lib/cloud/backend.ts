@@ -303,6 +303,7 @@ route('GET', '/me/export', 'self:read', async ({ ctx, uid, now, setHeaders }) =>
   for (const c of OWN_COLLECTIONS) data[c] = (await ctx.store.query(sub(uid, c))).map(withId);
   data.cases = (await ctx.store.query('cases', [['farmerId', '==', uid]])).map(withId);
   data.listings = (await ctx.store.query('listings', [['sellerId', '==', uid]])).map(withId);
+  data.communityPosts = (await ctx.store.query('posts', [['authorId', '==', uid]])).map(withId);
   setHeaders({ 'Content-Disposition': `attachment; filename="smart-agriculture-data-${now.toISOString().slice(0, 10)}.json"` });
   return data;
 });
@@ -320,6 +321,7 @@ route('DELETE', '/me', 'self:write', async ({ ctx, uid, body }) => {
   // Listings are taken down; cases stay with the officers but lose the farmer's name and phone.
   for (const r of await ctx.store.query('listings', [['sellerId', '==', uid]])) writes.push({ type: 'delete', path: `listings/${r.id}` });
   for (const r of await ctx.store.query('cases', [['farmerId', '==', uid]])) writes.push({ type: 'update', path: `cases/${r.id}`, data: { farmerName: null, farmerPhone: null, status: 'closed' } });
+  for (const r of await ctx.store.query('posts', [['authorId', '==', uid]])) writes.push({ type: 'update', path: `posts/${r.id}`, data: { status: 'removed', authorName: null } });
   writes.push({ type: 'delete', path: `profiles/${uid}` }, { type: 'delete', path: userPath(uid) });
   for (let i = 0; i < writes.length; i += 400) await ctx.store.commit(writes.slice(i, i + 400));
   return { ok: true };
@@ -1107,4 +1109,173 @@ route('PUT', '/admin/ai-config', 'users:manage', async (c) => {
     await audit(c, 'ai_config.updated', 'app_config', 'ai', b),
   ]);
   return { config: b };
+});
+
+/* ---------------- Community (Phase 5): farmers ask and share; moderators keep it safe ---------------- */
+// Posts are farmers' own experience, not verified advice (the app says so). Three reports from different
+// people hide a post or comment until a moderator restores or removes it.
+const POST_TOPICS = ['crops', 'livestock', 'fish', 'water_soil', 'market', 'other'] as const;
+export const POSTS_PER_DAY = 10;
+export const COMMENTS_PER_DAY = 50;
+const postBody = z.object({ topic: z.enum(POST_TOPICS), text: z.string().trim().min(5).max(2000), provinceCode: z.enum(PROVINCE_CODES).optional() });
+const commentBody = z.object({ text: z.string().trim().min(1).max(1000) });
+const reportBody = z.object({ reason: z.enum(['wrong_info', 'dangerous', 'spam', 'abuse', 'other']), details: z.string().trim().max(500).nullish() });
+
+const presentPost = (p: Data & { id: string }, uid: string) => ({
+  id: p.id, topic: p.topic, text: p.text, provinceCode: p.provinceCode ?? null, authorName: p.authorName ?? null, authorRole: p.authorRole ?? 'farmer',
+  status: p.status, commentCount: p.commentCount ?? 0, reportCount: p.reportCount ?? 0, createdAt: p.createdAt, mine: p.authorId === uid,
+});
+const presentComment = (c: Data & { id: string }, uid: string) => ({
+  id: c.id, text: c.text, authorName: c.authorName ?? null, authorRole: c.authorRole ?? 'farmer', status: c.status, createdAt: c.createdAt, mine: c.authorId === uid,
+});
+/** Staff answers are marked, so farmers can tell an officer's reply from a neighbour's. */
+const publicRole = (role: Role) => (role === 'farmer' ? 'farmer' : role === 'officer' ? 'officer' : 'staff');
+
+async function ownRecentCount(c: Call, coll: string, field = 'authorId') {
+  const dayAgo = new Date(c.now.getTime() - 86_400_000).toISOString();
+  return (await c.ctx.store.query(coll, [[field, '==', c.uid]])).filter((r) => (r.data.createdAt as string) >= dayAgo).length;
+}
+
+route('GET', '/community/posts', 'self:read', async (c) => {
+  const topic = c.q.get('topic'), province = c.q.get('province'), q = c.q.get('q')?.trim().toLowerCase();
+  const rows = (await c.ctx.store.query('posts', [['status', '==', 'active']])).map(withId)
+    .filter((p) => (!topic || p.topic === topic) && (!province || p.provinceCode === province) && (!q || String(p.text).toLowerCase().includes(q)));
+  return { posts: rows.sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 100).map((p) => presentPost(p, c.uid)) };
+});
+route('POST', '/community/posts', 'self:write', async (c) => {
+  const b = postBody.parse(c.body);
+  if (await ownRecentCount(c, 'posts') >= POSTS_PER_DAY) throw new HttpError(429, 'post_daily_limit');
+  const u = (await c.ctx.store.get(`users/${c.uid}`))!;
+  const province = b.provinceCode ?? ((await c.ctx.store.get(`profiles/${c.uid}`))?.provinceCode as string | undefined) ?? null;
+  const id = c.ctx.store.newId('posts');
+  const at = c.now.toISOString();
+  const p = { authorId: c.uid, authorName: u.displayName ?? null, authorRole: publicRole(c.role), topic: b.topic, text: b.text, provinceCode: province,
+    status: 'active', commentCount: 0, reportCount: 0, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `posts/${id}`, data: p }]);
+  c.setStatus(201);
+  return { post: presentPost({ id, ...p }, c.uid) };
+});
+async function visiblePost(c: Call, id: string) {
+  const p = await c.ctx.store.get(`posts/${id}`).catch(() => null);
+  if (!p || (p.status !== 'active' && p.authorId !== c.uid && !can(c.role, 'content:moderate'))) throw notFound();
+  return p;
+}
+route('GET', '/community/posts/:id', 'self:read', async (c) => {
+  const id = c.params[0];
+  const p = await visiblePost(c, id);
+  const staff = can(c.role, 'content:moderate');
+  const comments = (await c.ctx.store.query(`posts/${id}/comments`, staff ? [] : [['status', '==', 'active']])).map(withId)
+    .sort(byAsc((x: Data) => x.createdAt as string)).map((x) => presentComment(x, c.uid));
+  return { post: presentPost({ id, ...p }, c.uid), comments };
+});
+route('POST', '/community/posts/:id/comments', 'self:write', async (c) => {
+  const id = c.params[0];
+  const { text: body } = commentBody.parse(c.body);
+  const p = await visiblePost(c, id);
+  if (p.status !== 'active') throw new HttpError(409, 'post_closed');
+  if (await ownRecentCount(c, `posts/${id}/comments`) >= COMMENTS_PER_DAY) throw new HttpError(429, 'post_daily_limit');
+  const u = (await c.ctx.store.get(`users/${c.uid}`))!;
+  const cid = c.ctx.store.newId(`posts/${id}/comments`);
+  const at = c.now.toISOString();
+  const cm = { authorId: c.uid, authorName: u.displayName ?? null, authorRole: publicRole(c.role), text: body, status: 'active', reportCount: 0, createdAt: at };
+  await c.ctx.store.commit([
+    { type: 'set', path: `posts/${id}/comments/${cid}`, data: cm },
+    { type: 'update', path: `posts/${id}`, data: { commentCount: ((p.commentCount as number) ?? 0) + 1, updatedAt: at } },
+  ]);
+  if (p.authorId !== c.uid) await notify(c, p.authorId as string, 'cases', 'community_reply', 'notif.communityReply', { name: (u.displayName as string) ?? '' }, `/community/${id}`).catch(() => undefined);
+  c.setStatus(201);
+  return { comment: presentComment({ id: cid, ...cm }, c.uid) };
+});
+/** Authors take down their own words; moderators remove anything. Removed text stays out of view. */
+route('DELETE', '/community/posts/:id', 'self:write', async (c) => {
+  const id = c.params[0];
+  const p = await c.ctx.store.get(`posts/${id}`).catch(() => null);
+  if (!p) throw notFound();
+  const mod = can(c.role, 'content:moderate') && p.authorId !== c.uid;
+  if (p.authorId !== c.uid && !mod) throw forbidden();
+  await c.ctx.store.commit([
+    { type: 'update', path: `posts/${id}`, data: { status: 'removed', updatedAt: c.now.toISOString(), ...(mod ? { moderatedBy: c.uid } : {}) } },
+    ...(mod ? [await audit(c, 'post.removed', 'post', id)] : []),
+  ]);
+  return { ok: true };
+});
+route('DELETE', '/community/posts/:id/comments/:id', 'self:write', async (c) => {
+  const [id, cid] = c.params;
+  const cm = await c.ctx.store.get(`posts/${id}/comments/${cid}`).catch(() => null);
+  if (!cm) throw notFound();
+  const mod = can(c.role, 'content:moderate') && cm.authorId !== c.uid;
+  if (cm.authorId !== c.uid && !mod) throw forbidden();
+  const p = await c.ctx.store.get(`posts/${id}`).catch(() => null);
+  await c.ctx.store.commit([
+    { type: 'update', path: `posts/${id}/comments/${cid}`, data: { status: 'removed', ...(mod ? { moderatedBy: c.uid } : {}) } },
+    ...(p && cm.status === 'active' && p.status === 'active' ? [{ type: 'update', path: `posts/${id}`, data: { commentCount: Math.max(0, ((p.commentCount as number) ?? 1) - 1), updatedAt: c.now.toISOString() } } as Write] : []),
+    ...(mod ? [await audit(c, 'comment.removed', 'post', id, { commentId: cid })] : []),
+  ]);
+  return { ok: true };
+});
+route('POST', '/community/posts/:id/report', 'self:write', async (c) => {
+  const id = c.params[0];
+  const b = reportBody.parse(c.body);
+  const p = await c.ctx.store.get(`posts/${id}`).catch(() => null);
+  if (!p || p.status !== 'active') throw notFound();
+  if (p.authorId === c.uid) throw forbidden('cannot_report_own');
+  if (await c.ctx.store.get(`posts/${id}/reports/${c.uid}`)) throw new HttpError(409, 'already_reported');
+  const count = ((p.reportCount as number) ?? 0) + 1;
+  await c.ctx.store.commit([
+    { type: 'set', path: `posts/${id}/reports/${c.uid}`, data: { reason: b.reason, details: b.details ?? null, resolved: false, createdAt: c.now.toISOString() } },
+    { type: 'update', path: `posts/${id}`, data: { reportCount: count, ...(count >= REPORTS_TO_HIDE ? { status: 'hidden' } : {}) } },
+  ]);
+  c.setStatus(201);
+  return { ok: true, hidden: count >= REPORTS_TO_HIDE };
+});
+route('GET', '/admin/community', 'content:moderate', async (c) => {
+  const status = c.q.get('status') || 'hidden';
+  const rows = (await c.ctx.store.query('posts', [['status', '==', status]])).map(withId)
+    .sort((a, b) => Number(b.reportCount ?? 0) - Number(a.reportCount ?? 0) || byDesc((x: Data) => x.createdAt as string)(a, b)).slice(0, 200);
+  return {
+    posts: await Promise.all(rows.map(async (p) => ({
+      ...presentPost(p, c.uid),
+      reports: (await c.ctx.store.query(`posts/${p.id}/reports`)).filter((r) => !r.data.resolved).map((r) => ({ reason: r.data.reason, details: r.data.details ?? null })),
+    }))),
+  };
+});
+route('POST', '/admin/community/:id/moderate', 'content:moderate', async (c) => {
+  const id = c.params[0];
+  const { decision, note } = z.object({ decision: z.enum(['restore', 'remove']), note: z.string().trim().max(500).nullish() }).parse(c.body);
+  const p = await c.ctx.store.get(`posts/${id}`);
+  if (!p) throw notFound();
+  const reports = await c.ctx.store.query(`posts/${id}/reports`);
+  await c.ctx.store.commit([
+    { type: 'update', path: `posts/${id}`, data: { status: decision === 'restore' ? 'active' : 'removed', reportCount: 0, moderatedBy: c.uid, updatedAt: c.now.toISOString() } },
+    ...reports.map((r): Write => ({ type: 'update', path: `posts/${id}/reports/${r.id}`, data: { resolved: true } })),
+    await audit(c, decision === 'restore' ? 'post.restored' : 'post.removed', 'post', id, { note: note ?? null }),
+  ]);
+  return { ok: true };
+});
+
+/* ---------------- Admin dashboard (Phase 5): what needs attention, and the audit trail ---------------- */
+route('GET', '/admin/stats', 'users:read', async (c) => {
+  const store = c.ctx.store;
+  const weekAgo = new Date(c.now.getTime() - 7 * 86_400_000).toISOString();
+  const [users, cases, listings, docs, officers, posts] = await Promise.all([
+    store.query('users'), store.query('cases'), store.query('listings', [['status', '==', 'pending']]),
+    store.query('library', [['status', '==', 'in_review']]), store.query('officers', [['status', '==', 'pending']]), store.query('posts', [['status', '==', 'hidden']]),
+  ]);
+  const byRole: Record<string, number> = {};
+  for (const u of users) byRole[u.data.role as string] = (byRole[u.data.role as string] ?? 0) + 1;
+  const openCases = cases.filter((k) => k.data.status === 'open' || k.data.status === 'in_progress');
+  return {
+    users: { total: users.length, newThisWeek: users.filter((u) => (u.data.createdAt as string) >= weekAgo).length, guests: users.filter((u) => !u.data.email && !u.data.phone).length, byRole },
+    cases: { open: openCases.length, urgent: openCases.filter((k) => k.data.urgent).length, thisWeek: cases.filter((k) => (k.data.createdAt as string) >= weekAgo).length },
+    queues: { listings: listings.length, documents: docs.length, officers: officers.length, posts: posts.length },
+  };
+});
+route('GET', '/admin/audit', 'audit:read', async (c) => {
+  const rows = (await c.ctx.store.query('audit')).map(withId).sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 100);
+  const names = new Map<string, string | null>();
+  for (const id of new Set(rows.map((r) => r.actorId as string))) {
+    const u = await c.ctx.store.get(`users/${id}`).catch(() => null);
+    names.set(id, (u?.displayName as string) ?? null);
+  }
+  return { entries: rows.map((r) => ({ id: r.id, action: r.action, targetType: r.targetType, targetId: r.targetId, metadata: r.metadata ?? {}, createdAt: r.createdAt, actorName: names.get(r.actorId as string) ?? null })) };
 });

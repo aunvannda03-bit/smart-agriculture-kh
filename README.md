@@ -10,8 +10,8 @@ Khmer-first, mobile-first AI agricultural assistant for Cambodian farmers.
 | 3B. Live weather, farm calendar with repeating tasks & reminders, water management, soil tests | ✅ |
 | 3C. Library (offline), officer directory + verification, farmer cases, market prices & listings with moderation, notifications | ✅ |
 | Android test APK (GitHub Actions → Releases) | ✅ |
-| 4. AI integration | next |
-| 5. Admin dashboard, community | planned |
+| 4. AI consultant + photo check (Gemini via Firebase AI Logic) | ✅ |
+| 5. Admin dashboard, audit log, community with moderation, admin edit/delete, guest accounts | ✅ (Firebase mode) |
 
 ```
 web/      React + TypeScript + Vite + Tailwind (PWA-ready)

@@ -91,11 +91,12 @@ jobs:
           VITE_API_URL: ${{ vars.APK_API_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.APK_GOOGLE_CLIENT_ID }}
           VITE_FIREBASE_NATIVE: ${{ steps.firebase.outputs.enabled }}
-          # A Firebase *Web* app's config (repository variables) is preferred; otherwise the Android app's.
-          VITE_FIREBASE_API_KEY: ${{ steps.firebase.outputs.enabled == 'true' && (vars.FIREBASE_WEB_API_KEY || steps.firebase.outputs.api_key) || '' }}
+          # The Firebase Web app's config (public identifiers, not secrets) for the JS SDK inside the app:
+          # its browser key is allowed to call AI Logic. Repository variables can override it.
+          VITE_FIREBASE_API_KEY: ${{ steps.firebase.outputs.enabled == 'true' && (vars.FIREBASE_WEB_API_KEY || 'AIzaSyDoxurNxvT7GG-_tEiLfx3Yb11eyWUnEnc') || '' }}
           VITE_FIREBASE_PROJECT_ID: ${{ steps.firebase.outputs.project }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ steps.firebase.outputs.project && format('{0}.firebaseapp.com', steps.firebase.outputs.project) || '' }}
-          VITE_FIREBASE_APP_ID: ${{ steps.firebase.outputs.enabled == 'true' && (vars.FIREBASE_WEB_APP_ID || steps.firebase.outputs.app_id) || '' }}
+          VITE_FIREBASE_APP_ID: ${{ steps.firebase.outputs.enabled == 'true' && (vars.FIREBASE_WEB_APP_ID || '1:768385249362:web:b6d974e660d7eb4e48af8b') || '' }}
           # Optional: App Check debug token for test builds (register the same value in Firebase → App Check).
           VITE_APPCHECK_DEBUG_TOKEN: ${{ secrets.APPCHECK_DEBUG_TOKEN }}
         run: set -o pipefail; npm run build 2>&1 | tee ../logs/web.log

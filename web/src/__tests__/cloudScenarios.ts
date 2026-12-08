@@ -388,4 +388,67 @@ export function scenarios(env: Env) {
     });
   });
 
+
+  describe('Firebase mode: community and dashboard', () => {
+    it('lets farmers post and reply, marks officer replies, and notifies the author', async () => {
+      const a = await farmer('f1', 'TKO');
+      const b = await farmer('f2');
+      await farmer('off'); await setRole('off', 'officer');
+      const p = (await a.post('/community/posts', { topic: 'crops', text: 'My rice leaves have brown spots. Has anyone seen this?' })).body.post;
+      expect(p).toMatchObject({ topic: 'crops', provinceCode: 'TKO', authorName: 'Farmer f1', authorRole: 'farmer', status: 'active', mine: true });
+      expect((await b.post('/community/posts', { topic: 'crops', text: 'hi' })).body.error).toBe('validation_error');
+      await b.post(`/community/posts/${p.id}/comments`, { text: 'Same here after the rain.' });
+      await as(person('off')).post(`/community/posts/${p.id}/comments`, { text: 'Bring a sample to the district office.' });
+      const d = (await b.get(`/community/posts/${p.id}`)).body;
+      expect(d.post.commentCount).toBe(2);
+      expect(d.comments.map((c: { authorRole: string }) => c.authorRole)).toEqual(['farmer', 'officer']);
+      expect((await a.get('/me/notifications')).body.notifications[0].titleKey).toBe('notif.communityReply');
+      expect((await b.get('/community/posts?topic=livestock')).body.posts).toEqual([]);
+      expect((await b.get('/community/posts?topic=crops')).body.posts).toHaveLength(1);
+      // Authors remove their own words; others can't.
+      const mine = d.comments.find((c: { authorRole: string }) => c.authorRole === 'farmer');
+      expect((await a.del(`/community/posts/${p.id}/comments/${mine.id}`)).status).toBe(403);
+      expect((await b.del(`/community/posts/${p.id}/comments/${mine.id}`)).status).toBe(200);
+      expect((await b.get(`/community/posts/${p.id}`)).body.post.commentCount).toBe(1);
+      expect((await b.del(`/community/posts/${p.id}`)).status).toBe(403);
+      expect((await a.del(`/community/posts/${p.id}`)).status).toBe(200);
+      expect((await b.get('/community/posts')).body.posts).toEqual([]);
+    });
+
+    it('hides a post after three reports until a moderator restores it', async () => {
+      const author = await farmer('f1');
+      const p = (await author.post('/community/posts', { topic: 'market', text: 'Selling fertilizer cheap, call me!' })).body.post;
+      const rs = [await farmer('r1'), await farmer('r2'), await farmer('r3')];
+      expect((await author.post(`/community/posts/${p.id}/report`, { reason: 'spam' })).status).toBe(403);
+      await rs[0].post(`/community/posts/${p.id}/report`, { reason: 'spam' });
+      expect((await rs[0].post(`/community/posts/${p.id}/report`, { reason: 'spam' })).status).toBe(409);
+      await rs[1].post(`/community/posts/${p.id}/report`, { reason: 'spam' });
+      expect((await rs[2].post(`/community/posts/${p.id}/report`, { reason: 'abuse' })).body.hidden).toBe(true);
+      expect((await rs[0].get('/community/posts')).body.posts).toEqual([]);
+      expect((await rs[0].get(`/community/posts/${p.id}`)).status).toBe(404);
+      expect((await author.get(`/community/posts/${p.id}`)).body.post.status).toBe('hidden');
+      await farmer('m1'); await setRole('m1', 'moderator');
+      const mod = as(person('m1'));
+      expect((await mod.get('/admin/community')).body.posts[0].reports).toHaveLength(3);
+      expect((await rs[0].get('/admin/community')).status).toBe(403);
+      await mod.post(`/admin/community/${p.id}/moderate`, { decision: 'restore' });
+      expect((await rs[0].get('/community/posts')).body.posts).toHaveLength(1);
+    });
+
+    it('shows admins what needs attention and the audit trail', async () => {
+      await farmer('a1'); await farmer('a2'); await setRole('a1', 'admin'); await setRole('a2', 'admin');
+      const f = await farmer('f1');
+      await f.post('/cases', { type: 'mass_deaths', title: 'Pigs dying', description: 'Five pigs died since yesterday morning.' });
+      const a = as(person('a1'));
+      await a.post('/admin/officers', { name: 'Dara', title: 'Officer', organization: 'PDAFF', provinceCode: 'KCH', verificationSource: 'PDAFF staff list 2026' });
+      const st = (await a.get('/admin/stats')).body;
+      expect(st.users).toMatchObject({ total: 3, byRole: { admin: 2, farmer: 1 } });
+      expect(st.cases).toMatchObject({ open: 1, urgent: 1 });
+      expect(st.queues).toMatchObject({ officers: 1, documents: 0, listings: 0, posts: 0 });
+      expect((await a.get('/admin/audit')).body.entries[0]).toMatchObject({ action: 'officer.created', actorName: 'Farmer a1' });
+      expect((await f.get('/admin/stats')).status).toBe(403);
+      expect((await f.get('/admin/audit')).status).toBe(403);
+    });
+  });
+
 }

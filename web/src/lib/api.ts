@@ -79,6 +79,11 @@ export interface CaseMessage { id: string; authorRole: 'farmer' | 'officer'; bod
 export interface MarketPrice { id: string; product: string; productKm: string; productEn: string | null; market: string; provinceCode: string | null; unit: string; price: number; currency: Currency; observedOn: string; source: string; sourceKind: 'official' | 'market_survey' | 'other'; sourceUrl: string | null; isDemo: boolean }
 export type ListingStatus = 'pending' | 'active' | 'rejected' | 'sold' | 'removed';
 export interface Listing { id: string; title: string; description: string | null; quantity: number; unit: string; price: number | null; currency: Currency; provinceCode: string; district: string | null; status: ListingStatus; moderationNote: string | null; reportCount: number; createdAt: string; sellerName?: string | null; sellerPhone?: string | null; mine?: boolean; reports?: { reason: string; details: string | null }[] }
+export type PostTopic = 'crops' | 'livestock' | 'fish' | 'water_soil' | 'market' | 'other';
+export interface CommunityPost { id: string; topic: PostTopic; text: string; provinceCode: string | null; authorName: string | null; authorRole: 'farmer' | 'officer' | 'staff'; status: 'active' | 'hidden' | 'removed'; commentCount: number; reportCount: number; createdAt: string; mine: boolean; reports?: { reason: string; details: string | null }[] }
+export interface CommunityComment { id: string; text: string; authorName: string | null; authorRole: 'farmer' | 'officer' | 'staff'; status: string; createdAt: string; mine: boolean }
+export interface AdminStats { users: { total: number; newThisWeek: number; guests: number; byRole: Record<string, number> }; cases: { open: number; urgent: number; thisWeek: number }; queues: { listings: number; documents: number; officers: number; posts: number } }
+export interface AuditEntry { id: string; action: string; targetType: string; targetId: string; metadata: Record<string, unknown>; createdAt: string; actorName: string | null }
 export interface AppNotification { id: string; kind: string; titleKey: string; params: Record<string, string>; link: string | null; readAt: string | null; createdAt: string }
 export interface NotificationPrefs { tasks: boolean; weather: boolean; cases: boolean; market: boolean; quietStart: string | null; quietEnd: string | null }
 
@@ -253,6 +258,20 @@ export const api = {
     editPrice: (id: string, d: Record<string, unknown>) => request<{ price: MarketPrice }>(`/admin/market/prices/${id}`, json('PATCH', d)),
     deletePrice: (id: string) => request<{ ok: true }>(`/admin/market/prices/${id}`, { method: 'DELETE' }),
   },
+  // Community (Phase 5, Firebase mode)
+  community: {
+    posts: (p: { topic?: string; province?: string; q?: string } = {}) => request<{ posts: CommunityPost[] }>(`/community/posts?${new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString()}`),
+    post: (id: string) => request<{ post: CommunityPost; comments: CommunityComment[] }>(`/community/posts/${id}`),
+    create: (d: { topic: PostTopic; text: string }) => request<{ post: CommunityPost }>('/community/posts', json('POST', d)),
+    comment: (id: string, text: string) => request<{ comment: CommunityComment }>(`/community/posts/${id}/comments`, json('POST', { text })),
+    remove: (id: string) => request<{ ok: true }>(`/community/posts/${id}`, { method: 'DELETE' }),
+    removeComment: (id: string, cid: string) => request<{ ok: true }>(`/community/posts/${id}/comments/${cid}`, { method: 'DELETE' }),
+    report: (id: string, reason: string, details?: string) => request<{ ok: true; hidden: boolean }>(`/community/posts/${id}/report`, json('POST', { reason, details: details || null })),
+    queue: (status = 'hidden') => request<{ posts: CommunityPost[] }>(`/admin/community?status=${status}`),
+    moderate: (id: string, decision: 'restore' | 'remove', note?: string) => request<{ ok: true }>(`/admin/community/${id}/moderate`, json('POST', { decision, note: note || null })),
+  },
+  adminStats: () => request<AdminStats>('/admin/stats'),
+  adminAudit: () => request<{ entries: AuditEntry[] }>('/admin/audit'),
   // AI consultant (Firebase mode): allowance + farm context, then the app asks Gemini itself.
   aiStatus: () => request<{ dailyLimit: number; used: number; remaining: number }>('/ai/status'),
   aiStart: () => request<{ models: string[]; context: import('./cloud/backend').FarmContext | null; remaining: number }>('/ai/start', json('POST', {})),
