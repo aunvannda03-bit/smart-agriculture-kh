@@ -85,7 +85,8 @@ export function ScannerPage() {
       setAi({ state: 'done', text });
     } catch (err) {
       const code = err instanceof AiError ? err.code : (err as { code?: string })?.code;
-      setAi({ state: 'error', message: errorMessage(lang, { code: code ?? 'ai_failed' }) });
+      const detail = (err as { detail?: string })?.detail;
+      setAi({ state: 'error', message: errorMessage(lang, { code: code ?? 'ai_failed' }) + (detail ? `\n(${detail})` : '') });
     }
   };
 
@@ -192,7 +193,7 @@ export function ScannerPage() {
                     <Link to="/assistant" className="mt-3 inline-flex text-sm font-bold text-leaf-700 underline">{t('scan.askMore')}</Link>
                   </Card>
                 )}
-                {ai?.state === 'error' && <p role="alert" className="rounded-2xl bg-alert-50 p-4 text-alert-700">{ai.message}</p>}
+                {ai?.state === 'error' && <p role="alert" className="whitespace-pre-line break-words rounded-2xl bg-alert-50 p-4 text-alert-700">{ai.message}</p>}
                 <Card className="p-5">
                   <h2 className="mb-3 font-bold">{t('scan.nextSteps')}</h2>
                   <ul className="space-y-3">

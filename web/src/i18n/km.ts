@@ -953,6 +953,7 @@ export const km = {
   'privacy.linked': "បានភ្ជាប់គណនី Google ហើយ",
   'privacy.deleteConfirmGuest': "សកម្មភាពនេះមិនអាចត្រឡប់វិញបានទេ។ វាយពាក្យ លុប ដើម្បីបញ្ជាក់។",
   'privacy.guest': "ភ្ញៀវ",
+  'err.ai_key_blocked': "API key របស់ Firebase មិនអនុញ្ញាតឱ្យប្រើ AI Logic ទេ។ សូមចុះឈ្មោះ Web app ក្នុង Firebase ឬបន្ថែម Firebase AI Logic API ទៅ API key",
 } as const;
 
 export type MessageKey = keyof typeof km;

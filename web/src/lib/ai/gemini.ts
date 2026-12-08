@@ -7,12 +7,23 @@ export interface AiTurn { role: 'user' | 'model'; text: string }
 export interface AiImage { mimeType: 'image/jpeg'; base64: string }
 
 export class AiError extends Error {
-  constructor(public code: 'app_check' | 'ai_not_enabled' | 'ai_busy' | 'ai_blocked' | 'network_error' | 'ai_failed') { super(code); }
+  /** `detail`: what the service actually said, shown small under the message so problems can be reported. */
+  constructor(public code: 'app_check' | 'ai_not_enabled' | 'ai_key_blocked' | 'ai_busy' | 'ai_blocked' | 'network_error' | 'ai_failed', public detail?: string) { super(code); }
+}
+
+/** The useful part of an SDK error: the server's message without the long request URL. */
+export function aiErrorDetail(err: unknown): string | undefined {
+  const m = (err as Error)?.message;
+  if (typeof m !== 'string' || !m) return undefined;
+  return m.replace(/Error fetching from https?:\/\/\S+:\s*/i, '').replace(/\s+/g, ' ').trim().slice(0, 240);
 }
 
 export function classifyAiError(err: unknown): AiError['code'] {
   const text = `${(err as { code?: string })?.code ?? ''} ${(err as Error)?.message ?? ''}`.toLowerCase();
-  if (/app-check|appcheck|app check/.test(text)) return 'app_check';
+  // The order matters: a disabled API or a key restriction also mentions the request headers.
+  if (/api_key_service_blocked|api key not valid|api_key_invalid|requests from this android client|requests to this api .* are blocked|referer|api_key_android_app_blocked/.test(text)) return 'ai_key_blocked';
+  if (/api-not-enabled|has not been used|service_disabled|is disabled|firebasevertexai\.googleapis\.com.*(enable|disabled)/.test(text)) return 'ai_not_enabled';
+  if (/app check token|firebase app check|appcheck token|x-firebase-appcheck.*(invalid|missing)/.test(text)) return 'app_check';
   if (/api-not-enabled|not been used|is disabled|permission_denied|403|firebasevertexai\.googleapis|firebaseml/.test(text)) return 'ai_not_enabled';
   if (/429|resource_exhausted|quota|overloaded|503|unavailable|500|internal/.test(text)) return 'ai_busy';
   if (/safety|blocked|prohibited/.test(text)) return 'ai_blocked';
@@ -32,6 +43,7 @@ export async function askGemini(models: string[], system: string, turns: AiTurn[
     ],
   }));
   let last: AiError['code'] = 'ai_failed';
+  let lastDetail: string | undefined;
   for (const model of models) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -42,13 +54,14 @@ export async function askGemini(models: string[], system: string, turns: AiTurn[
         return text;
       } catch (err) {
         last = classifyAiError(err);
-        if (last === 'app_check' || last === 'ai_not_enabled' || last === 'ai_blocked' || last === 'network_error') throw new AiError(last);
+        lastDetail = aiErrorDetail(err);
+        if (last === 'app_check' || last === 'ai_not_enabled' || last === 'ai_key_blocked' || last === 'ai_blocked' || last === 'network_error') throw new AiError(last, lastDetail);
         if (last !== 'ai_busy') break; // e.g. model not found: try the next model
         await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
       }
     }
   }
-  throw new AiError(last);
+  throw new AiError(last, lastDetail);
 }
 
 /** Shrinks a photo to at most 1024 px and JPEG, so it uploads quickly on a rural connection. */

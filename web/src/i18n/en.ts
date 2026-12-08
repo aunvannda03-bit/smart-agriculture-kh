@@ -954,4 +954,5 @@ export const en: Record<MessageKey, string> = {
   'privacy.linked': "Google account linked",
   'privacy.deleteConfirmGuest': "This cannot be undone. Type DELETE to confirm.",
   'privacy.guest': "Guest",
+  'err.ai_key_blocked': "The Firebase API key is not allowed to use AI Logic. Register a Web app in Firebase, or add the Firebase AI Logic API to the key",
 };

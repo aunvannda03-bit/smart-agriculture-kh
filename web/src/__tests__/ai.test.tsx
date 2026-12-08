@@ -105,5 +105,7 @@ describe('AI prompt and errors', () => {
     [{ message: 'The model is overloaded. Please try again later. 503' }, 'ai_busy'],
     [{ message: 'Response was blocked due to SAFETY' }, 'ai_blocked'],
     [{ message: 'Failed to fetch' }, 'network_error'],
+    [{ message: 'Error fetching from https://firebasevertexai.googleapis.com/v1beta/x: [403 ] API_KEY_SERVICE_BLOCKED Requests to this API firebasevertexai.googleapis.com method x are blocked.' }, 'ai_key_blocked'],
+    [{ message: '[401] Firebase App Check token is invalid.' }, 'app_check'],
   ])('classifies %o as %s', (e, code) => expect(classifyAiError(e)).toBe(code));
 });

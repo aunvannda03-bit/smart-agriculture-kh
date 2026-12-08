@@ -66,7 +66,8 @@ export function AssistantPage() {
       setMessages((m) => [...m, { id: `a${Date.now()}`, role: 'assistant', text }]);
     } catch (err) {
       const code = err instanceof AiError ? err.code : (err as { code?: string })?.code;
-      setMessages((m) => [...m, { id: `e${Date.now()}`, role: 'error', text: errorMessage(lang, { code: code ?? 'ai_failed' }), retry: image ? undefined : question }]);
+      const detail = (err as { detail?: string })?.detail;
+      setMessages((m) => [...m, { id: `e${Date.now()}`, role: 'error', text: errorMessage(lang, { code: code ?? 'ai_failed' }) + (detail ? `\n(${detail})` : ''), retry: image ? undefined : question }]);
     } finally {
       setThinking(false);
     }
@@ -160,7 +161,7 @@ export function AssistantPage() {
               <li key={m.id} className="flex gap-3">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-alert-50 text-alert-700"><AlertTriangle size={20} aria-hidden /></span>
                 <div role="alert" className="max-w-[85%] rounded-3xl rounded-tl-md border border-alert-100 bg-alert-50 px-4 py-3 text-alert-700">
-                  <p>{m.text}</p>
+                  <p className="whitespace-pre-line break-words">{m.text}</p>
                   {m.retry && !thinking && (
                     <button type="button" className="mt-2 text-sm font-bold underline" onClick={() => { setMessages((all) => all.filter((x) => x.id !== m.id)); void ask(m.retry!, null, messagesRef.current.filter((x) => x.id !== m.id).slice(0, -1)); }}>
                       {t('ai.retry')}
