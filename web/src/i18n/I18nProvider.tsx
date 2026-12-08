@@ -21,7 +21,7 @@ interface I18nValue {
   lang: Lang;
   setLang: (l: Lang) => void;
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
-  n: (value: number, digits?: number) => string;
+  n: (value: number, digits?: number, minDigits?: number) => string;
 }
 
 const I18nContext = createContext<I18nValue | null>(null);
@@ -43,7 +43,7 @@ export function I18nProvider({ children, initialLang }: { children: ReactNode; i
       lang,
       setLang,
       t: (key, vars) => translate(lang, key, vars),
-      n: (value, digits) => formatNumber(value, lang, digits),
+      n: (value, digits, minDigits) => formatNumber(value, lang, digits, minDigits),
     }),
     [lang, setLang],
   );

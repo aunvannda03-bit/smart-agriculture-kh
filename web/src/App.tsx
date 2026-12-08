@@ -13,6 +13,9 @@ import { WelcomePage } from './features/account/WelcomePage';
 import { ProfileFormPage } from './features/account/ProfileFormPage';
 import { PrivacyPage } from './features/account/PrivacyPage';
 import { AdminUsersPage } from './features/account/AdminUsersPage';
+import { CalculatorsPage } from './features/tools/CalculatorsPage';
+import { FinancePage } from './features/finance/FinancePage';
+import { AnimalGroupPage } from './features/farm/records';
 
 // Single-file previews have no server rewrites, so they use hash routing; production uses clean URLs.
 const Router = import.meta.env.MODE === 'single' ? HashRouter : BrowserRouter;
@@ -60,6 +63,9 @@ export function AppRoutes() {
         <Route path="scan" element={<ScannerPage />} />
         <Route path="farm" element={<MyFarmPage />} />
         <Route path="farm/edit" element={<ProfileFormPage mode="edit" />} />
+        <Route path="farm/animals/:id" element={<AnimalGroupPage />} />
+        <Route path="calculators" element={<CalculatorsPage />} />
+        <Route path="finance" element={<FinancePage />} />
         <Route path="more" element={<MorePage />} />
         <Route path="weather" element={<WeatherPage />} />
         <Route path="market" element={<MarketPage />} />

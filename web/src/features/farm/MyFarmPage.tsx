@@ -10,6 +10,7 @@ import { demoAnimals, demoCrops } from '../../data/demo';
 import type { MessageKey } from '../../i18n/km';
 import { useFarmer } from '../../lib/useFarmer';
 import { AnimalCard, CropCard, TaskRow } from './widgets';
+import { CropRecords, LivestockRecords } from './records';
 
 type Tab = 'overview' | 'crops' | 'livestock' | 'tasks';
 const TABS: Tab[] = ['overview', 'crops', 'livestock', 'tasks'];
@@ -122,11 +123,6 @@ function TasksPanel() {
   );
 }
 
-function NoRecords() {
-  const { t } = useI18n();
-  return <Card><EmptyState icon={<ClipboardList size={28} />} title={t('farm.emptyRecords')} body={t('farm.emptyRecordsSub')} /></Card>;
-}
-
 export function MyFarmPage() {
   const { t } = useI18n();
   const farmer = useFarmer();
@@ -163,8 +159,9 @@ export function MyFarmPage() {
 
         {tab === 'crops' && (
           <section className="space-y-4">
-            {farmer.live ? <NoRecords /> : (
+            {farmer.live ? <CropRecords /> : (
               <>
+                <Notice tone="warning">{t('rec.signInToRecord')}</Notice>
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{demoCrops.map((c) => <CropCard key={c.id} crop={c} />)}</div>
                 <Notice tone="integration">{t('farm.recordsSoon')}</Notice>
               </>
@@ -174,8 +171,9 @@ export function MyFarmPage() {
 
         {tab === 'livestock' && (
           <section className="space-y-4">
-            {farmer.live ? <NoRecords /> : (
+            {farmer.live ? <LivestockRecords /> : (
               <>
+                <Notice tone="warning">{t('rec.signInToRecord')}</Notice>
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{demoAnimals.map((a) => <AnimalCard key={a.id} animal={a} />)}</div>
                 <Notice tone="integration" title={t('mod.herd')}>{t('farm.recordsSoon')}</Notice>
               </>

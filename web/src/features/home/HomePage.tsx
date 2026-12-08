@@ -139,7 +139,11 @@ function FarmStatus() {
           {farmer.farmingTypes.length > 0 && (
             <div className="mb-3 flex flex-wrap gap-2">{farmer.farmingTypes.map((ft) => <Badge key={ft} tone="green">{t(`ft.${ft}` as MessageKey)}</Badge>)}</div>
           )}
-          <p className="text-sm text-ink-muted">{t('home.farmStatusEmpty')}</p>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/farm?tab=crops" className="inline-flex min-h-[44px] items-center gap-1 rounded-xl bg-leaf-50 px-3 text-sm font-semibold text-leaf-800">{t('farm.crops')} <ChevronRight size={16} aria-hidden /></Link>
+            <Link to="/farm?tab=livestock" className="inline-flex min-h-[44px] items-center gap-1 rounded-xl bg-leaf-50 px-3 text-sm font-semibold text-leaf-800">{t('farm.livestock')} <ChevronRight size={16} aria-hidden /></Link>
+            <Link to="/finance" className="inline-flex min-h-[44px] items-center gap-1 rounded-xl bg-harvest-50 px-3 text-sm font-semibold text-harvest-700">{t('mod.finance')} <ChevronRight size={16} aria-hidden /></Link>
+          </div>
         </Card>
       </section>
     );

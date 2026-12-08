@@ -49,7 +49,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 
 /* ---------- Card ---------- */
 export function Card({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={clsx('rounded-3xl border border-line bg-white shadow-card', className)} {...rest} />;
+  // Apply the default white background only when the caller sets none: two bg-* utilities would be
+  // resolved by stylesheet order, not by intent (this once hid white text on a coloured card).
+  const hasBg = /(^|\s)bg-/.test(className ?? '');
+  return <div className={clsx('rounded-3xl border border-line shadow-card', !hasBg && 'bg-white', className)} {...rest} />;
 }
 
 /* ---------- Badge ---------- */

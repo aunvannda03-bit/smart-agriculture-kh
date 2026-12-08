@@ -22,3 +22,10 @@ describe('Khmer number & date formatting', () => {
     expect(dayPart(new Date(2026, 0, 1, 19))).toBe('evening');
   });
 });
+
+describe('money display', () => {
+  it('always shows two decimals when asked (US dollars)', () => {
+    expect(formatNumber(12.5, 'en', 2, 2)).toBe('12.50');
+    expect(formatNumber(12.5, 'km', 2, 2)).toBe('១២.៥០');
+  });
+});

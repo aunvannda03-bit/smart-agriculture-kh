@@ -23,6 +23,20 @@ export interface Me {
 export interface ApiTask { id: string; title: string; category: 'crop' | 'livestock' | 'water' | 'fish' | 'custom'; dueDate: string | null; dueTime: string | null; done: boolean }
 export interface AdminUser { id: string; phone: string | null; email: string | null; displayName: string | null; role: Role; status: 'active' | 'suspended'; isDemo: boolean; provinceCode: string | null; createdAt: string }
 
+export type CycleStatus = 'planned' | 'growing' | 'harvested' | 'failed';
+export interface CropCycle { id: string; plotId: string | null; crop: string; variety: string | null; areaHa: number | null; status: CycleStatus; plantedOn: string | null; expectedHarvestOn: string | null; harvestedOn: string | null; yieldKg: number | null; notes: string | null }
+export type Species = 'cattle' | 'buffalo' | 'pig' | 'chicken' | 'duck' | 'goose' | 'goat' | 'sheep' | 'fish' | 'shrimp' | 'other';
+export interface AnimalGroup { id: string; species: Species; name: string; breed: string | null; headCount: number; pondAreaM2: number | null; startedOn: string | null; active: boolean; notes: string | null }
+export type EventType = 'vaccination' | 'treatment' | 'illness' | 'mortality' | 'birth' | 'purchase' | 'sale' | 'weight' | 'feed' | 'water_quality' | 'note';
+export interface AnimalEvent { id: string; groupId: string; type: EventType; eventDate: string; count: number | null; countChange: number; quantity: number | null; details: string | null }
+export type Currency = 'KHR' | 'USD';
+export type TxCategory = 'seed' | 'fertilizer' | 'pesticide' | 'labor' | 'machinery' | 'feed' | 'veterinary' | 'irrigation' | 'transport' | 'land' | 'equipment' | 'other_expense' | 'harvest_sale' | 'livestock_sale' | 'other_income';
+export interface Transaction { id: string; kind: 'income' | 'expense'; category: TxCategory; amount: number; currency: Currency; occurredOn: string; cropCycleId: string | null; animalGroupId: string | null; note: string | null }
+export interface FinanceSummary {
+  totals: Partial<Record<Currency, { income: number; expense: number; profit: number }>>;
+  byCategory: { currency: Currency; kind: 'income' | 'expense'; category: TxCategory; total: number; count: number }[];
+}
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message?: string) { super(message ?? code); }
 }
@@ -104,6 +118,26 @@ export const api = {
   async deleteAccount(confirm: string) {
     await request('/me', json('DELETE', { confirm }));
     accessToken = null;
+  },
+  cycles: () => request<{ cycles: CropCycle[] }>('/me/crop-cycles'),
+  addCycle: (d: Partial<CropCycle> & { crop: string }) => request<{ cycle: CropCycle }>('/me/crop-cycles', json('POST', d)),
+  updateCycle: (id: string, d: Partial<CropCycle>) => request<{ cycle: CropCycle }>(`/me/crop-cycles/${id}`, json('PATCH', d)),
+  deleteCycle: (id: string) => request<{ ok: true }>(`/me/crop-cycles/${id}`, json('DELETE')),
+  groups: () => request<{ groups: AnimalGroup[] }>('/me/animal-groups'),
+  addGroup: (d: Partial<AnimalGroup> & { species: Species; name: string; headCount: number }) => request<{ group: AnimalGroup }>('/me/animal-groups', json('POST', d)),
+  deleteGroup: (id: string) => request<{ ok: true }>(`/me/animal-groups/${id}`, json('DELETE')),
+  events: (groupId: string) => request<{ events: AnimalEvent[] }>(`/me/animal-groups/${groupId}/events`),
+  addEvent: (groupId: string, d: Partial<AnimalEvent> & { type: EventType; eventDate: string }) => request<{ event: AnimalEvent; group: AnimalGroup }>(`/me/animal-groups/${groupId}/events`, json('POST', d)),
+  deleteEvent: (id: string) => request<{ ok: true }>(`/me/animal-events/${id}`, json('DELETE')),
+  transactions: (q: string) => request<{ transactions: Transaction[] }>(`/me/transactions${q}`),
+  addTransaction: (d: Omit<Transaction, 'id' | 'animalGroupId' | 'cropCycleId' | 'note'> & { cropCycleId?: string | null; note?: string | null }) => request<{ transaction: Transaction }>('/me/transactions', json('POST', d)),
+  deleteTransaction: (id: string) => request<{ ok: true }>(`/me/transactions/${id}`, json('DELETE')),
+  financeSummary: (q: string) => request<FinanceSummary>(`/me/finance/summary${q}`),
+  async financeCsv(q: string): Promise<Blob> {
+    const res = await raw(`/me/finance/export.csv${q}`);
+    if (res.status === 401 && (await refreshSession())) return api.financeCsv(q);
+    if (!res.ok) throw new ApiError(res.status, 'export_failed');
+    return res.blob();
   },
   adminUsers: (q = '') => request<{ total: number; users: AdminUser[] }>(`/admin/users?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   setRole: (id: string, role: Role) => request<{ id: string; role: Role }>(`/admin/users/${id}/role`, json('PATCH', { role })),

@@ -115,3 +115,89 @@ export const auditLogs = pgTable('audit_logs', {
 export type User = typeof users.$inferSelect;
 export type Role = (typeof roleEnum.enumValues)[number];
 export type ConsentType = (typeof consentTypeEnum.enumValues)[number];
+
+/* ================= Phase 3A: farm records and finance ================= */
+// All rows below are farmer-provided records. Every query is scoped by user_id.
+
+export const cropCycleStatusEnum = pgEnum('crop_cycle_status', ['planned', 'growing', 'harvested', 'failed']);
+export const speciesEnum = pgEnum('animal_species', ['cattle', 'buffalo', 'pig', 'chicken', 'duck', 'goose', 'goat', 'sheep', 'fish', 'shrimp', 'other']);
+export const animalEventTypeEnum = pgEnum('animal_event_type', [
+  'vaccination', 'treatment', 'illness', 'mortality', 'birth', 'purchase', 'sale', 'weight', 'feed', 'water_quality', 'note',
+]);
+export const txKindEnum = pgEnum('tx_kind', ['income', 'expense']);
+export const txCategoryEnum = pgEnum('tx_category', [
+  'seed', 'fertilizer', 'pesticide', 'labor', 'machinery', 'feed', 'veterinary', 'irrigation', 'transport', 'land', 'equipment', 'other_expense',
+  'harvest_sale', 'livestock_sale', 'other_income',
+]);
+export const currencyEnum = pgEnum('currency', ['KHR', 'USD']);
+
+export const plots = pgTable('plots', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  areaHa: doublePrecision('area_ha'),
+  soilType: text('soil_type'),
+  notes: text('notes'),
+  ...timestamps,
+}, (t) => [index('plots_user_idx').on(t.userId)]);
+
+export const cropCycles = pgTable('crop_cycles', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  plotId: uuid('plot_id').references(() => plots.id, { onDelete: 'set null' }),
+  crop: text('crop').notNull(),          // key such as 'rice' or the farmer's own words
+  variety: text('variety'),
+  areaHa: doublePrecision('area_ha'),
+  status: cropCycleStatusEnum('status').notNull().default('growing'),
+  plantedOn: date('planted_on'),
+  expectedHarvestOn: date('expected_harvest_on'),
+  harvestedOn: date('harvested_on'),
+  yieldKg: doublePrecision('yield_kg'),
+  notes: text('notes'),
+  ...timestamps,
+}, (t) => [index('cycles_user_status_idx').on(t.userId, t.status)]);
+
+export const animalGroups = pgTable('animal_groups', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  species: speciesEnum('species').notNull(),
+  name: text('name').notNull(),
+  breed: text('breed'),
+  headCount: integer('head_count').notNull().default(0), // animals, or fish/shrimp stocked
+  pondAreaM2: doublePrecision('pond_area_m2'),           // aquaculture only
+  startedOn: date('started_on'),
+  active: boolean('active').notNull().default(true),
+  notes: text('notes'),
+  ...timestamps,
+}, (t) => [index('groups_user_idx').on(t.userId), check('groups_count_nonneg', sql`${t.headCount} >= 0`)]);
+
+export const animalEvents = pgTable('animal_events', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  groupId: uuid('group_id').notNull().references(() => animalGroups.id, { onDelete: 'cascade' }),
+  type: animalEventTypeEnum('type').notNull(),
+  eventDate: date('event_date').notNull(),
+  count: integer('count'),               // animals affected (mortality, birth, purchase, sale, vaccination…)
+  countChange: integer('count_change').notNull().default(0), // applied to head_count, kept for history
+  quantity: doublePrecision('quantity'), // kg for weight/feed
+  details: text('details'),              // the farmer's own words: product name, symptoms, readings
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('events_group_date_idx').on(t.groupId, t.eventDate)]);
+
+export const transactions = pgTable('transactions', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  kind: txKindEnum('kind').notNull(),
+  category: txCategoryEnum('category').notNull(),
+  // Whole riel, or US cents: integers avoid floating-point money errors. Currencies are never converted.
+  amountMinor: integer('amount_minor').notNull(),
+  currency: currencyEnum('currency').notNull().default('KHR'),
+  occurredOn: date('occurred_on').notNull(),
+  cropCycleId: uuid('crop_cycle_id').references(() => cropCycles.id, { onDelete: 'set null' }),
+  animalGroupId: uuid('animal_group_id').references(() => animalGroups.id, { onDelete: 'set null' }),
+  note: text('note'),
+  ...timestamps,
+}, (t) => [
+  index('tx_user_date_idx').on(t.userId, t.occurredOn),
+  check('tx_amount_positive', sql`${t.amountMinor} > 0`),
+]);
