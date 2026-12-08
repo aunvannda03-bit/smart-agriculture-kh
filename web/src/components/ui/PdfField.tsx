@@ -2,14 +2,17 @@ import { useRef, useState } from 'react';
 import { CheckCircle2, ExternalLink, FileUp, Loader2 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nProvider';
 import { errorMessage } from '../../lib/auth';
+import { webConfig } from '../../lib/firebase';
 import { TextInput } from './form';
+
+const DRIVE_API_PAGE = `https://console.cloud.google.com/apis/library/drive.googleapis.com?project=${encodeURIComponent(webConfig.projectId)}`;
 
 /** PDF for admin forms: upload to the admin's Google Drive (link filled in automatically) or paste a link. */
 export function PdfField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const { t, lang } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; enableLink?: boolean } | null>(null);
   const upload = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true); setMsg(null);
@@ -19,8 +22,10 @@ export function PdfField({ value, onChange }: { value: string; onChange: (v: str
       setMsg({ ok: true, text: t('pdf.uploaded', { name: f.name }) });
     } catch (e) {
       if ((e as { code?: string }).code !== 'firebase_cancelled') {
-        const detail = (e as { detail?: string }).detail;
-        setMsg({ ok: false, text: errorMessage(lang, e) + (detail ? ` (${detail})` : '') });
+        const { code, detail } = e as { code?: string; detail?: string };
+        // The raw Google response is only useful for unexpected failures; known ones get a plain message.
+        const showDetail = detail && code === 'drive_failed';
+        setMsg({ ok: false, text: errorMessage(lang, e) + (showDetail ? ` (${detail.slice(0, 160)})` : ''), enableLink: code === 'drive_api_disabled' });
       }
     } finally { setBusy(false); }
   };
@@ -35,6 +40,7 @@ export function PdfField({ value, onChange }: { value: string; onChange: (v: str
       <TextInput label={t('pdf.orLink')} type="url" inputMode="url" placeholder="https://drive.google.com/…" value={value} onChange={(e) => onChange(e.target.value)} />
       {value && /^https:\/\//.test(value) && <a href={value} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-sm font-semibold text-leaf-700"><ExternalLink size={14} aria-hidden />{t('lib.openPdf')}</a>}
       {msg && <p role={msg.ok ? 'status' : 'alert'} className={msg.ok ? 'flex items-center gap-1 text-sm font-semibold text-leaf-700' : 'rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700'}>{msg.ok && <CheckCircle2 size={16} aria-hidden />}{msg.text}</p>}
+      {msg?.enableLink && <a href={DRIVE_API_PAGE} target="_blank" rel="noreferrer noopener" className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-leaf-700"><ExternalLink size={14} aria-hidden />{t('pdf.enableApi')}</a>}
     </div>
   );
 }

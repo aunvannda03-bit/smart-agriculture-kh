@@ -285,6 +285,13 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    /* ---------------- Agricultural statistics dashboard: admins edit, everyone reads ---------------- */
+    match /stats/{statId} {
+      allow read: if active();
+      allow write: if isAdmin() && statId == 'agri' && data().updatedBy == uid()
+        && data().keys().hasOnly(['share', 'valueAdded', 'growth', 'subsectors', 'note', 'updatedBy', 'updatedAt']);
+    }
+
     /* ---------------- Alerts, news and tips from staff ---------------- */
     match /alerts/{alertId} {
       allow read: if (active() && resource.data.status == 'active') || isAdmin();

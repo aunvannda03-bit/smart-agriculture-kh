@@ -77,6 +77,30 @@ describe('core journeys', () => {
     expect(screen.getByText('AI service not connected yet')).toBeInTheDocument();
   });
 
+  it('the AI attach button offers the phone gallery and files', () => {
+    renderAt('/assistant');
+    fireEvent.click(screen.getByRole('button', { name: 'Attach photo' }));
+    expect(screen.getByRole('menuitem', { name: /Phone gallery/ })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /File/ })).toBeInTheDocument();
+    const inputs = document.querySelectorAll('input[type=file]');
+    expect([...inputs].map((i) => i.getAttribute('accept'))).toEqual(['image/*', 'image/*,application/pdf,.pdf']);
+  });
+
+  it('agricultural statistics show the key figures, charts and tables', () => {
+    renderAt('/stats', 'km');
+    expect(screen.getByRole('heading', { name: 'ស្ថិតិកសិកម្ម' })).toBeInTheDocument();
+    expect(screen.getAllByText('៣៣,១៤៩').length).toBeGreaterThan(0);
+    expect(screen.getByRole('img', { name: 'កំណើនវិស័យកសិកម្ម (តម្លៃថេរ)' })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'បង្ហាញតារាង' })[2]);
+    expect(screen.getAllByText('-០.៤%').length).toBeGreaterThan(1);
+  });
+
+  it('My farm has a back button to Home', () => {
+    renderAt('/farm');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('heading', { name: 'Your AI farming assistant' })).toBeInTheDocument();
+  });
+
   it('scanner requires a photo before analysis', () => {
     renderAt('/scan?mode=animal');
     fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));

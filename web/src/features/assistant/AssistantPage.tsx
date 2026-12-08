@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ImagePlus, Loader2, LogIn, Mic, PlugZap, RotateCcw, SendHorizonal, ShieldAlert, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, FileText, FolderOpen, ImagePlus, Images, Loader2, LogIn, Mic, PlugZap, RotateCcw, SendHorizonal, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { PageHeader } from '../../components/layout/AppShell';
 import { Button } from '../../components/ui/primitives';
 import { ConfirmDialog } from '../../components/ui/states';
@@ -11,11 +11,11 @@ import { readStore, writeStore } from '../../lib/storage';
 import { useSpeechInput } from '../../lib/speech';
 import { api, cloudMode } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
-import { AiError, askGemini, photoForAi, type AiTurn } from '../../lib/ai/gemini';
+import { AiError, MAX_AI_PDF_BYTES, askGemini, fileForAi, type AiTurn } from '../../lib/ai/gemini';
 import { systemPrompt } from '../../lib/ai/prompt';
 
 // user: the farmer · assistant: Gemini's answer · error: why there is no answer · system: AI not available here
-interface ChatMessage { id: string; role: 'user' | 'system' | 'assistant' | 'error'; text?: string; hadPhoto?: boolean; photoUrl?: string; retry?: string }
+interface ChatMessage { id: string; role: 'user' | 'system' | 'assistant' | 'error'; text?: string; hadPhoto?: boolean; photoUrl?: string; fileName?: string; retry?: string }
 /** Earlier turns sent with each question, so follow-ups make sense (kept short for slow connections). */
 const HISTORY_TURNS = 10;
 
@@ -31,7 +31,9 @@ export function AssistantPage() {
   const [messages, setMessages] = useState<ChatMessage[]>(() => (signedInAi ? [] : readStore<ChatMessage[]>('chat', [])));
   const [historyReady, setHistoryReady] = useState(!signedInAi);
   const [input, setInput] = useState('');
-  const [photo, setPhoto] = useState<{ url: string; name: string; file: Blob } | null>(null);
+  const [photo, setPhoto] = useState<{ url: string; name: string; file: Blob; pdf: boolean } | null>(null);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [attachErr, setAttachErr] = useState<string | null>(null);
   const auth = authEarly;
   // Gemini through Firebase, as in Digital Care: only in Firebase mode with someone signed in.
   const aiReady = cloudMode && auth.status === 'signedIn';
@@ -58,6 +60,7 @@ export function AssistantPage() {
   const [confirmClear, setConfirmClear] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
   const voice = useSpeechInput(lang, (text) => setInput((v) => (v ? `${v} ${text}` : text)));
 
   // Persist text only; object URLs for photos are session-scoped.
@@ -76,7 +79,7 @@ export function AssistantPage() {
         .map((m) => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text! }));
       const today = new Date().toISOString().slice(0, 10);
       const text = await askGemini(start.models, systemPrompt(lang, 'chat', start.context, today, start.references),
-        [...history, { role: 'user', text: question || t('ai.photoAttached') }], image ? await photoForAi(image) : null);
+        [...history, { role: 'user', text: question || (image?.type === 'application/pdf' ? t('ai.fileAttached') : t('ai.photoAttached')) }], image ? await fileForAi(image) : null);
       setMessages((m) => [...m, { id: `a${Date.now()}`, role: 'assistant', text }]);
       // Saved with the account so the conversation is still there next time (best effort).
       void api.aiHistory.add([{ role: 'user', text: question, hadPhoto: !!image }, { role: 'assistant', text }]).catch(() => undefined);
@@ -89,14 +92,14 @@ export function AssistantPage() {
     }
   }, [lang, t]);
 
-  const send = useCallback((text: string, withPhoto?: { url: string; file: Blob } | null) => {
+  const send = useCallback((text: string, withPhoto?: { url: string; file: Blob; pdf?: boolean; name?: string } | null) => {
     const clean = text.trim();
     if ((!clean && !withPhoto) || thinking) return;
     const now = Date.now();
     const earlier = messagesRef.current;
     setMessages((m) => [
       ...m,
-      { id: `u${now}`, role: 'user', text: clean || undefined, hadPhoto: Boolean(withPhoto), photoUrl: withPhoto?.url },
+      { id: `u${now}`, role: 'user', text: clean || undefined, hadPhoto: Boolean(withPhoto), photoUrl: withPhoto && !withPhoto.pdf ? withPhoto.url : undefined, fileName: withPhoto?.pdf ? withPhoto.name : undefined },
       // Without AI here (demo or server mode), say so honestly — never a made-up answer.
       ...(aiReady ? [] : [{ id: `s${now}`, role: 'system' as const }]),
     ]);
@@ -122,6 +125,15 @@ export function AssistantPage() {
   }, [historyReady]);
 
   const onSubmit = (e: FormEvent) => { e.preventDefault(); send(input, photo); };
+
+  const pick = (f: File | undefined) => {
+    setAttachErr(null);
+    if (!f) return;
+    const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+    if (!pdf && f.type && !f.type.startsWith('image/')) return;
+    if (pdf && f.size > MAX_AI_PDF_BYTES) { setAttachErr(t('ai.fileTooLarge')); return; }
+    setPhoto({ url: URL.createObjectURL(f), name: f.name, file: f, pdf });
+  };
 
   return (
     <div className="flex min-h-[calc(100vh-var(--sat))] flex-col">
@@ -168,7 +180,8 @@ export function AssistantPage() {
                 <div className="max-w-[85%] rounded-3xl rounded-tr-md bg-leaf-700 px-4 py-3 text-white">
                   <span className="sr-only">{t('ai.you')}: </span>
                   {m.photoUrl && <img src={m.photoUrl} alt={t('ai.photoAttached')} className="mb-2 max-h-48 rounded-2xl object-cover" />}
-                  {!m.photoUrl && m.hadPhoto && <p className="mb-1 text-xs text-leaf-100">📷 {t('ai.photoAttached')}</p>}
+                  {m.fileName && <p className="mb-2 flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm"><FileText size={16} aria-hidden /><span className="truncate">{m.fileName}</span></p>}
+                  {!m.photoUrl && !m.fileName && m.hadPhoto && <p className="mb-1 text-xs text-leaf-100">📷 {t('ai.photoAttached')}</p>}
                   {m.text && <p className="whitespace-pre-wrap">{m.text}</p>}
                 </div>
               </li>
@@ -226,18 +239,31 @@ export function AssistantPage() {
         <div className="mx-auto max-w-3xl">
           {photo && (
             <div className="mb-2 flex items-center gap-2">
-              <img src={photo.url} alt="" className="h-14 w-14 rounded-xl object-cover" />
+              {photo.pdf
+                ? <span className="flex h-14 w-14 items-center justify-center rounded-xl bg-alert-50 text-alert-700"><FileText size={24} aria-hidden /></span>
+                : <img src={photo.url} alt="" className="h-14 w-14 rounded-xl object-cover" />}
               <span className="flex-1 truncate text-sm text-ink-muted">{photo.name}</span>
               <Button variant="ghost" size="icon" aria-label={t('scan.remove')} onClick={() => setPhoto(null)}><X size={18} aria-hidden /></Button>
             </div>
           )}
+          {attachErr && <p role="alert" className="mb-2 rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{attachErr}</p>}
+          {attachOpen && (
+            <div role="menu" className="mb-2 grid grid-cols-2 gap-2">
+              <button type="button" role="menuitem" onClick={() => { setAttachOpen(false); galleryRef.current?.click(); }} className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-line bg-white px-3 py-2 text-left shadow-card hover:bg-cream-100">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-leaf-50 text-leaf-700"><Images size={22} aria-hidden /></span>
+                <span className="min-w-0"><span className="block font-semibold">{t('ai.attachGallery')}</span><span className="block text-xs text-ink-muted">{t('ai.attachGalleryHint')}</span></span>
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setAttachOpen(false); fileRef.current?.click(); }} className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-line bg-white px-3 py-2 text-left shadow-card hover:bg-cream-100">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700"><FolderOpen size={22} aria-hidden /></span>
+                <span className="min-w-0"><span className="block font-semibold">{t('ai.attachFile')}</span><span className="block text-xs text-ink-muted">{t('ai.attachFileHint')}</span></span>
+              </button>
+            </div>
+          )}
           <div className="flex items-end gap-2 rounded-3xl border border-line bg-white p-1.5 shadow-card">
-            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) setPhoto({ url: URL.createObjectURL(f), name: f.name, file: f });
-              e.target.value = '';
-            }} />
-            <button type="button" onClick={() => fileRef.current?.click()} aria-label={t('ai.attach')} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-ink-muted hover:bg-cream-100">
+            {/* Two pickers: the phone's gallery (photos), and the file manager (images or a PDF). */}
+            <input ref={galleryRef} type="file" accept="image/*" className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+            <input ref={fileRef} type="file" accept="image/*,application/pdf,.pdf" className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+            <button type="button" onClick={() => setAttachOpen((v) => !v)} aria-label={t('ai.attach')} aria-expanded={attachOpen} aria-haspopup="menu" className={clsx('flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl hover:bg-cream-100', attachOpen ? 'bg-leaf-50 text-leaf-700' : 'text-ink-muted')}>
               <ImagePlus size={22} aria-hidden />
             </button>
             <label htmlFor="ai-input" className="sr-only">{t('ai.placeholder')}</label>

@@ -12,6 +12,7 @@ import { AlertsPage } from './features/alerts/AlertsPage';
 import { KnowledgeHome, KnowledgeItem, KnowledgeSector } from './features/knowledge/KnowledgePages';
 import { AdminOpportunitiesPage, OpportunitiesPage, OpportunityPage } from './features/opportunities/OpportunityPages';
 import { AboutPage } from './features/about/AboutPage';
+import { AdminStatsPage, StatsPage } from './features/stats/StatsPage';
 import { AdminAlertsPage, AdminCoopsPage } from './features/admin/AdminContentPages';
 import { ScannerPage } from './features/scanner/ScannerPage';
 import { MyFarmPage } from './features/farm/MyFarmPage';
@@ -126,6 +127,8 @@ export function AppRoutes() {
         <Route path="opportunities/:id" element={<OpportunityPage />} />
         <Route path="admin/opportunities" element={<AdminOpportunitiesPage />} />
         <Route path="about" element={<AboutPage />} />
+        <Route path="stats" element={<StatsPage />} />
+        <Route path="admin/stats" element={<AdminStatsPage />} />
         <Route path="admin/coops" element={<AdminCoopsPage />} />
         <Route path="admin/alerts" element={<AdminAlertsPage />} />
         <Route path="community/:id" element={<PostPage />} />

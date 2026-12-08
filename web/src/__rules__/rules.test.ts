@@ -89,6 +89,16 @@ describe('direct writes that skip the app are refused', () => {
     });
   });
 
+  it('only admins write the statistics, and only the one document', async () => {
+    const stats = { share: [], valueAdded: [], growth: [], subsectors: [], note: '', updatedAt: at };
+    await assertFails(as('f1').doc('stats/agri').set({ ...stats, updatedBy: 'f1' }));
+    await assertFails(as('a1').doc('stats/agri').set({ ...stats, updatedBy: 'a2' }));
+    await assertFails(as('a1').doc('stats/other').set({ ...stats, updatedBy: 'a1' }));
+    await assertFails(as('a1').doc('stats/agri').set({ ...stats, updatedBy: 'a1', extra: 1 }));
+    await assertSucceeds(as('a1').doc('stats/agri').set({ ...stats, updatedBy: 'a1' }));
+    await assertSucceeds(as('f1').doc('stats/agri').get());
+  });
+
   it('nobody signed out can read anything', async () => {
     const db = env.unauthenticatedContext().firestore();
     await assertFails(db.doc('users/f1').get());

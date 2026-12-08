@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { BellRing, BookOpenText, Building2, Handshake, BookOpen, CheckCircle2, ChevronRight, History, Landmark, MessagesSquare, Pencil, Plus, Siren, Sparkles, Store, Tag, Trash2, UsersRound, XCircle } from 'lucide-react';
+import { BarChart3, BellRing, BookOpenText, Building2, Handshake, BookOpen, CheckCircle2, ChevronRight, History, Landmark, MessagesSquare, Pencil, Plus, Siren, Sparkles, Store, Tag, Trash2, UsersRound, XCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, Chip, IconTile, Segmented, Skeleton, type Tone } from '../../components/ui/primitives';
@@ -45,6 +45,7 @@ export function AdminHubPage() {
     { to: '/admin/market', key: 'adm.moderation', icon: <Store size={22} />, perm: 'content:moderate' },
     { to: '/admin/prices', key: 'adm.prices', icon: <Tag size={22} />, perm: 'knowledge:manage' },
     { to: '/admin/users', key: 'admin.title', icon: <UsersRound size={22} />, perm: 'users:read' },
+    ...(cloudMode ? [{ to: '/admin/stats', key: 'stats.title', icon: <BarChart3 size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/alerts', key: 'adm.alerts', icon: <BellRing size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/opportunities', key: 'opp.title', icon: <Handshake size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/knowledge', key: 'know.title', icon: <BookOpenText size={22} />, perm: 'knowledge:manage' }] : []),

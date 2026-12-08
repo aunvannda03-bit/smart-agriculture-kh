@@ -1,7 +1,7 @@
 // Registry of every module in the product. `status` is honest: only `available` modules have working screens.
 // Planned modules open an explanatory screen (never a dead button).
 import type { LucideIcon } from 'lucide-react';
-import { Building2, BellRing, BookOpenText, Handshake, Info, BookOpen, Calculator, CalendarDays, CloudSun, Droplets, Landmark, Bell, Settings, ShieldCheck, UserCog, MessagesSquare, Inbox, Siren, Store, UsersRound, Wallet, Layers } from 'lucide-react';
+import { BarChart3, Building2, BellRing, BookOpenText, Handshake, Info, BookOpen, Calculator, CalendarDays, CloudSun, Droplets, Landmark, Bell, Settings, ShieldCheck, UserCog, MessagesSquare, Inbox, Siren, Store, UsersRound, Wallet, Layers } from 'lucide-react';
 import type { MessageKey } from '../i18n/km';
 import type { Tone } from '../components/ui/primitives';
 import { cloudMode } from '../lib/api';
@@ -28,6 +28,7 @@ export const MODULES: AppModule[] = [
   { id: 'report', titleKey: 'mod.report', descKey: 'mod.report.desc', icon: Siren, tone: 'red', route: '/report', status: 'available', group: 'knowledge' },
   { id: 'cases', titleKey: 'mod.cases', descKey: 'mod.cases.desc', icon: MessagesSquare, tone: 'green', route: '/cases', status: 'available', group: 'knowledge' },
   { id: 'officerInbox', titleKey: 'mod.officerInbox', descKey: 'mod.officerInbox.desc', icon: Inbox, tone: 'blue', route: '/officer/cases', status: 'available', group: 'knowledge', permission: 'cases:respond' },
+  { id: 'stats', titleKey: 'stats.title', descKey: 'stats.subtitle', icon: BarChart3, tone: 'green', route: '/stats', status: 'available', group: 'knowledge' },
   { id: 'library', titleKey: 'mod.library', descKey: 'mod.library.desc', icon: BookOpen, tone: 'green', route: '/library', status: 'available', group: 'knowledge' },
   { id: 'community', titleKey: 'mod.community', descKey: 'mod.community.desc', icon: UsersRound, tone: 'blue', route: cloudMode ? '/community' : '/planned/community', status: cloudMode ? 'available' : 'planned', phase: 5, group: 'knowledge' },
   ...(cloudMode ? [

@@ -11,6 +11,7 @@ import { interpretSoil } from '../../shared/soil';
 import { fieldAdvice, openMeteoUrl, parseOpenMeteo, PROVINCE_CENTROIDS } from '../../shared/weather';
 import { normalizeCambodianPhone } from '../phone';
 import { PROVINCES } from '../../data/provinces';
+import { DEFAULT_AGRI_STATS } from '../../data/agriStats';
 
 export const CONSENT_VERSION = '2026-12-v1';
 const PROVINCE_CODES = PROVINCES.map((p) => p.code) as [string, ...string[]];
@@ -1557,6 +1558,31 @@ const oppBody = z.object({
   deadline: isoDate.nullish(), contactName: optText(120), contactPhone: optText(30), link: z.string().url().max(500).regex(/^https:\/\//).nullish(),
   photo, pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
 });
+/* ---------------- Agricultural statistics: one document, edited by admins ---------------- */
+const yearN = z.number().int().min(1990).max(2100);
+const pct = z.number().min(-100).max(100);
+const statsBody = z.object({
+  share: z.array(z.object({ year: yearN, current: pct, constant: pct })).max(40),
+  valueAdded: z.array(z.object({ year: yearN, value: z.number().min(0).max(1e9) })).max(40),
+  growth: z.array(z.object({ year: yearN, value: pct })).max(40),
+  subsectors: z.array(z.object({ year: yearN, crops: pct, livestock: pct, fisheries: pct, forestry: pct })).max(40),
+  note: z.string().trim().max(300).default(''),
+});
+const byYear = <T extends { year: number }>(rows: T[]) => [...new Map(rows.map((r) => [r.year, r])).values()].sort((a, b) => a.year - b.year);
+route('GET', '/stats/agri', 'self:read', async (c) => {
+  const d = await c.ctx.store.get('stats/agri').catch(() => null);
+  if (!d) return { stats: DEFAULT_AGRI_STATS, saved: false };
+  const { updatedBy: _u, ...rest } = d;
+  return { stats: rest, saved: true };
+});
+route('PUT', '/admin/stats/agri', 'knowledge:manage', async (c) => {
+  const b = statsBody.parse(c.body);
+  const doc = { share: byYear(b.share), valueAdded: byYear(b.valueAdded), growth: byYear(b.growth), subsectors: byYear(b.subsectors), note: b.note, updatedBy: c.uid, updatedAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'set', path: 'stats/agri', data: doc }, await audit(c, 'stats.edited', 'stats', 'agri')]);
+  const { updatedBy: _u, ...rest } = doc;
+  return { stats: rest, saved: true };
+});
+
 route('GET', '/opportunities', 'self:read', async (c) => {
   const type = c.q.get('type');
   const province = (c.q.get('province') || ((await c.ctx.store.get(`profiles/${c.uid}`))?.provinceCode as string | undefined)) ?? null;

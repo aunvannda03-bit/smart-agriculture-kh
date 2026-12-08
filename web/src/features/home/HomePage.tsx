@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, BookOpen, BookOpenText, Building2, ChevronRight, Handshake, MessagesSquare, Store, Tractor, Wallet, CloudSun, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, ScanSearch, SendHorizonal, Siren, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { BarChart3, Bell, BookOpen, BookOpenText, Building2, ChevronRight, Handshake, MessagesSquare, Store, Tractor, Wallet, CloudSun, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, SendHorizonal, Siren, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { Badge, Card, DemoBadge, IconTile, SectionHeader, type Tone } from '../../components/ui/primitives';
 import { FarmScene } from '../../components/illustrations/FarmScene';
 import { LanguageSwitch, Page } from '../../components/layout/AppShell';
@@ -22,7 +22,7 @@ import { AlarmClock } from 'lucide-react';
 
 interface QuickAction { key: MessageKey; to: string; icon: JSX.Element; tone: Tone }
 const QUICK_ACTIONS: QuickAction[] = [
-  { key: 'quick.identify', to: '/scan?mode=identify', icon: <ScanSearch size={26} />, tone: 'green' },
+  { key: 'quick.stats', to: '/stats', icon: <BarChart3 size={26} />, tone: 'green' },
   { key: 'quick.knowledge', to: '/knowledge', icon: <BookOpenText size={26} />, tone: 'green' },
   { key: 'quick.library', to: '/library', icon: <BookOpen size={26} />, tone: 'blue' },
   { key: 'quick.chat', to: '/community', icon: <MessagesSquare size={26} />, tone: 'blue' },

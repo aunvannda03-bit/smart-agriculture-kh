@@ -5,6 +5,7 @@
 // - Firebase: no server, Firebase configured — the same API answered from Cloud Firestore (lib/cloud),
 //   like the Digital Care app. Nothing to host.
 // - demo: neither — sample data on the device, no accounts.
+import type { AgriStats } from '../data/agriStats';
 import { firebaseEnabled } from './firebase';
 
 export const API_URL: string = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
@@ -300,6 +301,10 @@ export const api = {
     list: (sector: string, item?: string) => request<{ articles: KnowledgeArticle[] }>(`/knowledge?sector=${sector}${item ? `&item=${item}` : ''}`),
     save: (d: Record<string, unknown>) => request<{ article: KnowledgeArticle }>('/admin/knowledge', json('PUT', d)),
     remove: (id: string) => request<{ ok: true }>(`/admin/knowledge/${id}`, { method: 'DELETE' }),
+  },
+  stats: {
+    get: () => request<{ stats: AgriStats; saved: boolean }>('/stats/agri'),
+    save: (d: AgriStats) => request<{ stats: AgriStats; saved: boolean }>('/admin/stats/agri', json('PUT', d)),
   },
   opportunities: {
     list: (type?: string, all = false) => request<{ opportunities: Opportunity[] }>(`/opportunities?${new URLSearchParams({ ...(type ? { type } : {}), ...(all ? { all: '1' } : {}) }).toString()}`),

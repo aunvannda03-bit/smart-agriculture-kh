@@ -200,14 +200,14 @@ export function Page({ children, className, wide }: { children: ReactNode; class
 }
 
 /** Header used on tab roots (no back button) and sub-pages (with back button). */
-export function PageHeader({ title, subtitle, back, actions }: { title: string; subtitle?: string; back?: boolean; actions?: ReactNode }) {
+export function PageHeader({ title, subtitle, back, backTo, actions }: { title: string; subtitle?: string; back?: boolean; backTo?: string; actions?: ReactNode }) {
   const navigate = useNavigate();
   const { t } = useI18n();
   return (
     <header className="sticky top-safe z-30 border-b border-line/70 bg-cream/90 backdrop-blur">
       <div className="mx-auto flex min-h-[72px] w-full max-w-6xl items-center gap-3 px-4 py-3 sm:px-6 lg:px-10">
         {back && (
-          <button type="button" aria-label={t('common.back')} onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))} className="-ml-2 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl hover:bg-cream-100">
+          <button type="button" aria-label={t('common.back')} onClick={() => (backTo ? navigate(backTo) : window.history.length > 1 ? navigate(-1) : navigate('/'))} className="-ml-2 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl hover:bg-cream-100">
             <ArrowLeft size={24} aria-hidden />
           </button>
         )}

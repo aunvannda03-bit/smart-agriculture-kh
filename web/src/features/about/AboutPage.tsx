@@ -51,11 +51,6 @@ export function AboutPage() {
           <p className="font-bold">{t('about.importantTitle')}</p>
           <p className="mt-1 text-sm text-ink-soft">{t('about.important')}</p>
         </Card>
-        <Card className="p-4">
-          <p className="font-bold">{t('about.sourcesTitle')}</p>
-          <p className="mt-1 whitespace-pre-line text-sm text-ink-soft">{t('about.sources')}</p>
-          <p className="mt-2 text-xs text-ink-muted">Fonts: Kantumruy Pro (SIL OFL 1.1) · Icons: Lucide (ISC)</p>
-        </Card>
       </Page>
     </>
   );

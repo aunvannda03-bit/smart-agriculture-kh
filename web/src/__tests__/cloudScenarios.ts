@@ -5,6 +5,7 @@ import { expect } from 'vitest';
 import { describe, it } from 'vitest';
 import { handle, type CloudUser, type Ctx } from '../lib/cloud/backend';
 import type { Data, Store } from '../lib/cloud/store';
+import { DEFAULT_AGRI_STATS } from '../data/agriStats';
 
 export const OWNER = 'aunvannda06@gmail.com';
 export interface Env {
@@ -549,6 +550,22 @@ export function scenarios(env: Env) {
       expect((await a.put('/admin/knowledge', { ...body, bodyKm: 'កែថ្មី៖ ពូជផ្ការំដួល។' })).body.article.bodyKm).toBe('កែថ្មី៖ ពូជផ្ការំដួល។');
       await a.del('/admin/knowledge/cultivation__rice__water');
       expect((await guest.get('/knowledge?sector=cultivation&item=rice')).body.articles).toHaveLength(1);
+    });
+
+    it('shows everyone the agricultural statistics and lets only admins change them', async () => {
+      const f = await farmer('f1');
+      const first = (await f.get('/stats/agri')).body;
+      expect(first.saved).toBe(false);
+      expect(first.stats.valueAdded[9]).toEqual({ year: 2025, value: 33149 });
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const body = { ...DEFAULT_AGRI_STATS, growth: [{ year: 2026, value: 1.4 }, ...DEFAULT_AGRI_STATS.growth], note: 'ទិន្នន័យបឋម' };
+      expect((await f.put('/admin/stats/agri', body)).status).toBe(403);
+      expect((await a.put('/admin/stats/agri', { ...body, growth: [{ year: 2026, value: 'x' }] })).status).toBe(400);
+      expect((await a.put('/admin/stats/agri', body)).body.stats.growth.map((r: { year: number }) => r.year).slice(-2)).toEqual([2025, 2026]);
+      const seen = (await f.get('/stats/agri')).body;
+      expect(seen).toMatchObject({ saved: true, stats: { note: 'ទិន្នន័យបឋម' } });
+      expect(seen.stats).not.toHaveProperty('updatedBy');
     });
 
     it('gives the AI the app\'s own articles, documents and posts about what the farmer asks', async () => {

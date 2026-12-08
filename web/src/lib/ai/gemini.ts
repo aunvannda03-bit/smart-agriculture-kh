@@ -4,7 +4,7 @@
 import { firebaseApp } from '../firebase';
 
 export interface AiTurn { role: 'user' | 'model'; text: string }
-export interface AiImage { mimeType: 'image/jpeg'; base64: string }
+export interface AiImage { mimeType: 'image/jpeg' | 'application/pdf'; base64: string }
 
 export class AiError extends Error {
   /** `detail`: what the service actually said, shown small under the message so problems can be reported. */
@@ -62,6 +62,20 @@ export async function askGemini(models: string[], system: string, turns: AiTurn[
     }
   }
   throw new AiError(last, lastDetail);
+}
+
+/** Largest PDF sent to the AI (inline requests must stay under about 20 MB once encoded). */
+export const MAX_AI_PDF_BYTES = 15 * 1024 * 1024;
+
+const isPdf = (f: Blob) => f.type === 'application/pdf' || ('name' in f && /\.pdf$/i.test((f as File).name));
+
+/** A file for the AI: PDFs go as they are; photos are shrunk (see below). */
+export async function fileForAi(file: Blob): Promise<AiImage> {
+  if (!isPdf(file)) return photoForAi(file);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { mimeType: 'application/pdf', base64: btoa(bin) };
 }
 
 /** Shrinks a photo to at most 1024 px and JPEG, so it uploads quickly on a rural connection. */
