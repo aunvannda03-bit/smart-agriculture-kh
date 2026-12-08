@@ -14,6 +14,8 @@ import { demoAnimals, demoCrops, demoTips } from '../../data/demo';
 import { useAuth } from '../../lib/auth';
 import { useFarmer } from '../../lib/useFarmer';
 import { AnimalCard, CropCard, TasksCard, WeatherCard } from '../farm/widgets';
+import { LiveWeatherCard } from '../weather/weather';
+import { AlarmClock } from 'lucide-react';
 
 interface QuickAction { key: MessageKey; to: string; icon: JSX.Element; tone: Tone }
 const QUICK_ACTIONS: QuickAction[] = [
@@ -26,6 +28,20 @@ const QUICK_ACTIONS: QuickAction[] = [
   { key: 'quick.weather', to: '/weather', icon: <CloudSun size={26} />, tone: 'blue' },
   { key: 'quick.more', to: '/more', icon: <LayoutGrid size={26} />, tone: 'gray' },
 ];
+
+/** In-app reminder for tasks left undone on earlier days. Push notifications come with the Notifications module. */
+function OverdueReminder() {
+  const { t } = useI18n();
+  const { tasks } = useAppState();
+  const today = new Date().toLocaleDateString('en-CA');
+  const overdue = tasks.filter((x) => x.date && x.date < today && !x.done).length;
+  if (!overdue) return null;
+  return (
+    <Link to="/calendar" className="flex min-h-[56px] items-center gap-3 rounded-2xl border border-harvest-100 bg-harvest-50 px-4 text-sm font-semibold text-harvest-700">
+      <AlarmClock size={20} aria-hidden /><span className="flex-1">{t('rem.overdue', { n: overdue })}</span><span className="flex items-center">{t('rem.view')}<ChevronRight size={16} aria-hidden /></span>
+    </Link>
+  );
+}
 
 function DemoStrip() {
   const { t } = useI18n();
@@ -223,6 +239,7 @@ export function HomePage() {
           <DemoStrip />
           <AskHero />
           <QuickActions />
+          <OverdueReminder />
           <section aria-labelledby="tasks-title">
             <SectionHeader id="tasks-title" title={t('home.tasksToday')} extra={status === 'demo' ? <DemoBadge /> : undefined} action={t('common.seeAll')} to="/farm?tab=tasks" />
             <TasksCard limit={4} />
@@ -230,7 +247,7 @@ export function HomePage() {
           <FarmStatus />
         </div>
         <aside className="space-y-7 lg:col-span-4">
-          <section aria-label={t('home.weather')}><WeatherCard /></section>
+          <section aria-label={t('home.weather')}>{status === 'signedIn' ? <LiveWeatherCard /> : <WeatherCard />}</section>
           <HelpCards />
         </aside>
         <div className="lg:col-span-12"><Tips /></div>

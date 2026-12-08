@@ -51,6 +51,15 @@ Most Android phones already have a Google (Gmail) account, so this is the primar
 
 How it works: Google's button returns an ID token; the server verifies its signature against Google's published keys, the issuer, the audience (your client ID) and expiry. Accounts are keyed on Google's stable `sub`. An existing account is linked by email only when Google is authoritative for that address (`@gmail.com` or a verified Workspace domain).
 
+## Weather (Open-Meteo)
+1. Decide the licence: Open-Meteo's public API is free for **non-commercial** use. For a commercial service, buy an API key (`WEATHER_API_KEY`; requests then go to `customer-api.open-meteo.com`) or self-host Open-Meteo and set `WEATHER_BASE_URL`.
+2. Set `WEATHER_PROVIDER=open-meteo`. Check `GET /health` shows `"weather": "Open-Meteo"`.
+3. Location used: the farm's GPS point only when the farmer granted location consent, otherwise the provincial town of their province. The app shows which, plus the source and fetch time.
+4. Results are cached for 30 minutes per ~1 km cell in the API process; run Redis if you scale to several API instances.
+5. **Official alerts** (floods, storms) are not provided by Open-Meteo. Field guidance in the app is labelled general guidance; connect an official national source before presenting warnings.
+
+Note: the adapter is tested against Open-Meteo's documented response format. The development sandbox used to build it could not reach the internet, so verify one live call after deployment.
+
 ## SMS gateway (fallback sign-in)
 Codes are generated, hashed and rate-limited server-side; only delivery is missing. To connect a provider:
 1. Choose a gateway with reliable delivery to Cambodian networks (Cellcard, Smart, Metfone) and Khmer Unicode SMS support.

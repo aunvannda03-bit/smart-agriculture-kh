@@ -3,6 +3,7 @@ import { migrateDb, openDb } from './db/client';
 import { DevSmsProvider, LocalDiskStorage, NotConfiguredSmsProvider } from './lib/services';
 import { buildApp } from './app';
 import { createGoogleVerifier } from './lib/google';
+import { CachedWeather, OpenMeteoProvider } from './lib/weather';
 
 async function main() {
   const config = loadConfig();
@@ -12,7 +13,9 @@ async function main() {
 
   const sms = config.SMS_PROVIDER === 'dev' ? new DevSmsProvider((m) => console.warn(m)) : new NotConfiguredSmsProvider();
   const google = config.googleClientIds.length ? createGoogleVerifier(config.googleClientIds) : null;
-  const app = await buildApp({ config, db: handle.db, sms, storage: new LocalDiskStorage(config.UPLOAD_DIR), google });
+  const weather = config.WEATHER_PROVIDER === 'open-meteo' ? new CachedWeather(new OpenMeteoProvider(fetch, config.WEATHER_API_KEY || undefined, 'Asia/Phnom_Penh', config.WEATHER_BASE_URL || undefined)) : null;
+  const app = await buildApp({ config, db: handle.db, sms, storage: new LocalDiskStorage(config.UPLOAD_DIR), google, weather });
+  if (!weather) app.log.warn('WEATHER_PROVIDER=none: the app will show weather as not connected.');
   if (!google) app.log.warn('GOOGLE_CLIENT_IDS is empty: Google sign-in is disabled.');
   if (config.SMS_PROVIDER === 'none') app.log.warn('SMS_PROVIDER=none: sign-in codes cannot be sent until an SMS gateway adapter is configured.');
 

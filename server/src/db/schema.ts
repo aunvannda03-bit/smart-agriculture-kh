@@ -8,6 +8,7 @@ export const userStatusEnum = pgEnum('user_status', ['active', 'suspended']);
 export const consentTypeEnum = pgEnum('consent_type', ['terms_privacy', 'ai_personalization', 'location']);
 export const taskCategoryEnum = pgEnum('task_category', ['crop', 'livestock', 'water', 'fish', 'custom']);
 export const uploadPurposeEnum = pgEnum('upload_purpose', ['scan', 'chat', 'profile']);
+export const recurrenceEnum = pgEnum('task_recurrence', ['none', 'daily', 'weekly']);
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -87,6 +88,9 @@ export const farmTasks = pgTable('farm_tasks', {
   category: taskCategoryEnum('category').notNull().default('custom'),
   dueDate: date('due_date'),
   dueTime: text('due_time'), // HH:MM local time
+  recurrence: recurrenceEnum('recurrence').notNull().default('none'),
+  cropCycleId: uuid('crop_cycle_id').references(() => cropCycles.id, { onDelete: 'set null' }), // lazily resolved
+  notes: text('notes'),
   done: boolean('done').notNull().default(false),
   ...timestamps,
 }, (t) => [index('tasks_user_due_idx').on(t.userId, t.dueDate)]);
@@ -201,3 +205,65 @@ export const transactions = pgTable('transactions', {
   index('tx_user_date_idx').on(t.userId, t.occurredOn),
   check('tx_amount_positive', sql`${t.amountMinor} > 0`),
 ]);
+
+/* ================= Phase 3B: water and soil ================= */
+export const waterSourceTypeEnum = pgEnum('water_source_type', ['pond', 'well', 'canal', 'reservoir', 'river', 'rain_tank', 'other']);
+export const equipmentTypeEnum = pgEnum('irrigation_equipment_type', ['pump', 'drip', 'sprinkler', 'hose', 'other']);
+
+export const waterSources = pgTable('water_sources', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  type: waterSourceTypeEnum('type').notNull(),
+  name: text('name').notNull(),
+  capacityM3: doublePrecision('capacity_m3'),  // farmer's estimate
+  notes: text('notes'),
+  ...timestamps,
+}, (t) => [index('water_sources_user_idx').on(t.userId)]);
+
+export const irrigationEquipment = pgTable('irrigation_equipment', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  type: equipmentTypeEnum('type').notNull(),
+  name: text('name').notNull(),
+  flowM3PerHour: doublePrecision('flow_m3_per_hour'), // from the pump plate or the farmer's measurement
+  power: text('power'),                               // e.g. "diesel 7 HP", "solar 1.5 kW"
+  purchasedOn: date('purchased_on'),
+  notes: text('notes'),
+  ...timestamps,
+}, (t) => [index('equipment_user_idx').on(t.userId)]);
+
+export const irrigationLogs = pgTable('irrigation_logs', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  irrigatedOn: date('irrigated_on').notNull(),
+  cropCycleId: uuid('crop_cycle_id').references(() => cropCycles.id, { onDelete: 'set null' }),
+  sourceId: uuid('source_id').references(() => waterSources.id, { onDelete: 'set null' }),
+  equipmentId: uuid('equipment_id').references(() => irrigationEquipment.id, { onDelete: 'set null' }),
+  hours: doublePrecision('hours'),
+  // Either entered directly or estimated as hours x pump flow; `volumeEstimated` records which.
+  volumeM3: doublePrecision('volume_m3'),
+  volumeEstimated: boolean('volume_estimated').notNull().default(false),
+  notes: text('notes'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('irrigation_user_date_idx').on(t.userId, t.irrigatedOn)]);
+
+/** Laboratory soil-test results as reported by the lab. The app interprets only pH and EC (standard classes). */
+export const soilTests = pgTable('soil_tests', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  plotId: uuid('plot_id').references(() => plots.id, { onDelete: 'set null' }),
+  cropCycleId: uuid('crop_cycle_id').references(() => cropCycles.id, { onDelete: 'set null' }),
+  sampledOn: date('sampled_on').notNull(),
+  lab: text('lab'),
+  ph: doublePrecision('ph'),
+  phMethod: text('ph_method'),               // e.g. 'water 1:1', 'water 1:2.5', 'CaCl2'
+  ecDsM: doublePrecision('ec_ds_m'),
+  ecMethod: text('ec_method'),               // 'saturated_paste' | '1:5' | other
+  nitrogen: text('nitrogen'),                // kept as the lab wrote it, with units
+  phosphorus: text('phosphorus'),
+  potassium: text('potassium'),
+  organicMatterPct: doublePrecision('organic_matter_pct'),
+  texture: text('texture'),
+  notes: text('notes'),
+  ...timestamps,
+}, (t) => [index('soil_user_date_idx').on(t.userId, t.sampledOn)]);

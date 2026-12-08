@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import { Link } from 'react-router-dom';
 import { Bird, Check, ClipboardList, CloudSun, Droplets, Fish, Sprout, Sun, Trash2, Wind } from 'lucide-react';
@@ -63,7 +64,7 @@ const taskIcon: Record<FarmTask['category'], { icon: JSX.Element; tone: Tone }> 
   custom: { icon: <ClipboardList size={20} />, tone: 'gray' },
 };
 
-export function TaskRow({ task, removable }: { task: FarmTask; removable?: boolean }) {
+export function TaskRow({ task, removable, onToggled, extra }: { task: FarmTask; removable?: boolean; onToggled?: () => void; extra?: ReactNode }) {
   const { t, lang } = useI18n();
   const { toggleTask, removeTask } = useAppState();
   const label = task.labelKey ? t(task.labelKey) : task.label ?? '';
@@ -74,6 +75,7 @@ export function TaskRow({ task, removable }: { task: FarmTask; removable?: boole
       <div className="min-w-0 flex-1">
         <p className={clsx('font-medium', task.done ? 'text-ink-faint line-through' : 'text-ink')}>{label}</p>
         {task.time && <p className="text-xs text-ink-muted">{formatTime(task.time, lang)}</p>}
+        {extra}
       </div>
       {removable && (
         <button type="button" onClick={() => removeTask(task.id)} aria-label={`${t('farm.deleteTask')}: ${label}`} className="flex h-11 w-11 items-center justify-center rounded-xl text-ink-faint hover:bg-alert-50 hover:text-alert-500">
@@ -85,7 +87,7 @@ export function TaskRow({ task, removable }: { task: FarmTask; removable?: boole
         role="checkbox"
         aria-checked={task.done}
         aria-label={`${task.done ? t('task.markUndone') : t('task.markDone')}: ${label}`}
-        onClick={() => toggleTask(task.id)}
+        onClick={async () => { await toggleTask(task.id); onToggled?.(); }}
         className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
       >
         <span className={clsx('flex h-8 w-8 items-center justify-center rounded-full border-2 transition-colors', task.done ? 'border-leaf-600 bg-leaf-600 text-white' : 'border-line bg-white text-transparent hover:border-leaf-400')}>
@@ -98,7 +100,10 @@ export function TaskRow({ task, removable }: { task: FarmTask; removable?: boole
 
 export function TasksCard({ limit }: { limit?: number }) {
   const { t, n } = useI18n();
-  const { tasks, tasksLoading, tasksError, reloadTasks } = useAppState();
+  const { tasks: all, tasksLoading, tasksError, reloadTasks } = useAppState();
+  // Today's list: tasks due today, plus undated ones (demo tasks and quick notes).
+  const today = new Date().toLocaleDateString('en-CA');
+  const tasks = all.filter((x) => !x.date || x.date === today);
   const done = tasks.filter((x) => x.done).length;
   const shown = limit ? tasks.slice(0, limit) : tasks;
   if (tasksError) return <Card><ErrorState onRetry={reloadTasks} /></Card>;

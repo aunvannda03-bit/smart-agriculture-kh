@@ -34,7 +34,7 @@ export const demoAnimals: DemoAnimal[] = [
   { id: 'a3', nameKey: 'animal.tilapia', count: 1, unit: 'ponds', status: 'watch', kind: 'fish', lastCheckDays: 6 },
 ];
 
-export interface FarmTask { id: string; labelKey?: MessageKey; label?: string; time?: string; done: boolean; category: 'crop' | 'livestock' | 'water' | 'fish' | 'custom' }
+export interface FarmTask { id: string; labelKey?: MessageKey; label?: string; time?: string; date?: string; recurrence?: 'none' | 'daily' | 'weekly'; done: boolean; category: 'crop' | 'livestock' | 'water' | 'fish' | 'custom' }
 export const demoTasks: FarmTask[] = [
   { id: 't1', labelKey: 'task.water', time: '07:00', done: true, category: 'water' },
   { id: 't2', labelKey: 'task.feed', time: '07:30', done: true, category: 'livestock' },

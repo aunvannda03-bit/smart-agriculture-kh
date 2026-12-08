@@ -101,3 +101,10 @@ Every query filters by the signed-in user; links to plots, crops or groups must 
 ### Calculators (`web/src/lib/calculators.ts`, client-side, work offline and in demo mode)
 Land area (rectangle, triangle, m² ↔ ha) · seed · fertilizer (`product = target × area ÷ nutrient%`) · irrigation (`1 mm × 1 ha = 10 m³`, pump hours) · feed · profit (revenue, margin, per-hectare, break-even price).
 Rates (seed, nutrient target, feed per animal) are always entered by the farmer from a label, soil test or officer, and each calculator shows its formula and a warning.
+
+## Phase 3B: weather, calendar, water, soil
+
+- **Weather** (`server/src/lib/weather.ts`): `WeatherProvider` interface, Open-Meteo adapter (Cambodia time zone, 7 past + 7 forecast days, 24 h hourly), 30-minute cache, and rule-based general guidance (rain → postpone spraying; wind ≥ 15 km/h → no spraying; ≥ 35 °C → heat care; ≥ 50 mm/day → drainage; dry week → check water). `GET /api/v1/me/weather` returns data with source, fetch time and location basis; `503 weather_not_configured` and `502 weather_unavailable` are shown honestly in the app.
+- **Calendar & reminders**: tasks have a date, time, type, optional crop link and `daily`/`weekly` repeat. Completing a repeating task creates the next copy. A month view marks tasks, overdue days and crop planting/harvest dates; Home shows today's tasks and an overdue reminder. Push notifications arrive with the Notifications module (3C).
+- **Water** (migration `0003`): water sources, pumps/irrigation equipment (flow, power), irrigation log. Volume is either entered or **estimated** as hours × pump flow and flagged as an estimate; 30-day totals; rainfall from the forecast. Sensor (IoT) integration can plug in later.
+- **Soil**: lab results stored as reported (N, P, K kept with the lab's units). The app interprets only pH (USDA soil-survey reaction classes, 1:1 water method) and salinity (saturated-paste EC: saline above 4 dS/m, preferably below 2). Other EC methods are not classified. Crop-specific advice waits for the approved knowledge base (Phase 4).
