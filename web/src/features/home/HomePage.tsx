@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { GuestSignInCard } from '../account/GuestSignIn';
 import { Link, useNavigate } from 'react-router-dom';
-import { BarChart3, Bell, CloudRain, Loader2, BookOpen, BookOpenText, Building2, ChevronRight, Handshake, MessagesSquare, Store, Tractor, Wallet, CloudSun, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, SendHorizonal, Siren, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { BarChart3, ScrollText, Bell, CloudRain, Loader2, BookOpen, BookOpenText, Building2, ChevronRight, Handshake, MessagesSquare, Store, Tractor, Wallet, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, SendHorizonal, Siren, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { Badge, Card, DemoBadge, IconTile, SectionHeader, type Tone } from '../../components/ui/primitives';
 import { LanguageSwitch, Page } from '../../components/layout/AppShell';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -16,6 +16,7 @@ import { AlertCard, useAlerts } from '../alerts/AlertsPage';
 import { useFarmer } from '../../lib/useFarmer';
 import { AnimalCard, CropCard, TasksCard, WeatherCard } from '../farm/widgets';
 import { LiveWeatherCard } from '../weather/weather';
+import { RainAlertCard } from '../weather/RainAlert';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { localPrefs, useUnreadCount } from '../notifications/NotificationsPage';
 import { AlarmClock } from 'lucide-react';
@@ -32,7 +33,7 @@ const QUICK_ACTIONS: QuickAction[] = [
   { key: 'quick.officers', to: '/officers', icon: <Landmark size={26} />, tone: 'green' },
   { key: 'quick.myFarm', to: '/farm', icon: <Tractor size={26} />, tone: 'brown' },
   { key: 'quick.finance', to: '/finance', icon: <Wallet size={26} />, tone: 'amber' },
-  { key: 'quick.weather', to: '/weather', icon: <CloudSun size={26} />, tone: 'blue' },
+  { key: 'quick.publicServices', to: '/public-services', icon: <ScrollText size={26} />, tone: 'blue' },
   { key: 'quick.more', to: '/more', icon: <LayoutGrid size={26} />, tone: 'gray' },
 ];
 
@@ -131,7 +132,6 @@ function AskHero() {
           <span className="sm:hidden"><LanguageSwitch tone="onDark" /></span>
         </div>
         <h2 id="hero-title" className="mt-3 max-w-md text-2xl font-bold sm:text-3xl">{t('home.heroTitle')}</h2>
-        <p className="mt-1 text-sm text-white/90">{t('home.heroSub')}</p>
         <form onSubmit={submit} className="mt-5 flex items-center gap-2 rounded-full bg-white p-1.5 pl-2 shadow-lift">
           <label htmlFor="home-ask" className="sr-only">{t('home.heroTitle')}</label>
           <input
@@ -291,6 +291,7 @@ export function HomePage() {
           <DemoStrip />
           <GuestSignInCard compact />
           <AskHero />
+          {status === 'signedIn' && prefs.weather && <ErrorBoundary inline><RainAlertCard /></ErrorBoundary>}
           <QuickActions />
           {prefs.tasks && <OverdueReminder />}
           <section aria-labelledby="tasks-title">

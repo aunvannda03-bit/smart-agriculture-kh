@@ -100,6 +100,7 @@ export interface CoopApplication { id: string; coopId: string; coopName: string;
 export type AlertKind = 'announcement' | 'weather' | 'heavy_rain' | 'flood' | 'landslide' | 'storm' | 'drought' | 'pest' | 'disease' | 'livestock' | 'market' | 'tip' | 'other';
 export interface FarmAlert { id: string; title: string; body: string; kind: AlertKind; severity: 'info' | 'warning' | 'danger'; provinces: string[]; validUntil: string | null; source: string | null; sourceUrl: string | null; status: 'active' | 'archived'; createdAt: string }
 export interface KnowledgeArticle { id: string; sector: string; item: string; topic: string; bodyKm: string; bodyEn: string | null; images: string[]; pdfUrl: string | null; source: string | null; updatedAt: string }
+export interface PublicService { id: string; name: string; category: string; feeRiel: number | null; feeText: string | null; duration: string | null; validity: string | null; office: string | null; note: string | null; updatedAt: string }
 export type KnowledgeEntryKind = 'article' | 'pdf' | 'audio' | 'image';
 export interface KnowledgeEntry {
   id: string; sector: string; item: string; topic: string; kind: KnowledgeEntryKind; title: string; publishedOn: string;
@@ -313,12 +314,19 @@ export const api = {
     applications: (status = 'pending') => request<{ applications: CoopApplication[] }>(`/admin/coop-applications?status=${status}`),
     decide: (id: string, decision: 'approve' | 'reject', note?: string) => request<{ ok: true }>(`/admin/coop-applications/${id}/decide`, json('POST', { decision, note: note || null })),
   },
+  publicServices: {
+    list: () => request<{ services: PublicService[] }>('/public-services'),
+    create: (d: Record<string, unknown>) => request<{ service: PublicService }>('/admin/public-services', json('POST', d)),
+    update: (id: string, d: Record<string, unknown>) => request<{ service: PublicService }>(`/admin/public-services/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/public-services/${id}`, { method: 'DELETE' }),
+  },
   knowledgeEntries: {
     list: (sector: string, item: string) => request<{ entries: KnowledgeEntry[] }>(`/knowledge/entries?sector=${sector}&item=${item}`),
     get: (id: string) => request<{ entry: KnowledgeEntry & { images: string[]; body: string | null } }>(`/knowledge/entries/${id}`),
     create: (d: Record<string, unknown>) => request<{ entry: KnowledgeEntry }>('/admin/knowledge/entries', json('POST', d)),
     update: (id: string, d: Record<string, unknown>) => request<{ entry: KnowledgeEntry }>(`/admin/knowledge/entries/${id}`, json('PATCH', d)),
     remove: (id: string) => request<{ ok: true }>(`/admin/knowledge/entries/${id}`, { method: 'DELETE' }),
+    setCover: (id: string, thumb: string, pdfText?: string | null) => request<{ ok: true }>(`/admin/knowledge/entries/${id}/cover`, json('PUT', { thumb, ...(pdfText ? { pdfText } : {}) })),
   },
   knowledge: {
     list: (sector: string, item?: string) => request<{ articles: KnowledgeArticle[] }>(`/knowledge?sector=${sector}${item ? `&item=${item}` : ''}`),

@@ -3,7 +3,7 @@ import { GuestSignInCard } from '../account/GuestSignIn';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Card, DemoBadge, IconTile } from '../../components/ui/primitives';
 import { useI18n } from '../../i18n/I18nProvider';
-import { MODULES, type AppModule } from '../../data/modules';
+import { HOME_ROUTES, MODULES, type AppModule } from '../../data/modules';
 import type { MessageKey } from '../../i18n/km';
 import { useAuth } from '../../lib/auth';
 
@@ -24,13 +24,13 @@ const GROUPS: { id: AppModule['group']; key: MessageKey }[] = [
 export function MorePage() {
   const { t } = useI18n();
   const auth = useAuth();
-  const visible = MODULES.filter((m) => !m.permission || auth.can(m.permission));
+  const visible = MODULES.filter((m) => (!m.permission || auth.can(m.permission)) && !HOME_ROUTES.includes(m.route));
   return (
     <>
       <PageHeader title={t('more.title')} />
       <Page wide className="space-y-8 pt-5">
         <GuestSignInCard />
-        {GROUPS.map((g) => (
+        {GROUPS.filter((g) => visible.some((m) => m.group === g.id)).map((g) => (
           <section key={g.id} aria-labelledby={`g-${g.id}`}>
             <h2 id={`g-${g.id}`} className="mb-3 text-lg font-bold">{t(g.key)}</h2>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

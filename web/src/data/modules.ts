@@ -45,3 +45,6 @@ export const MODULES: AppModule[] = [
 ];
 
 export const moduleById = (id: string) => MODULES.find((m) => m.id === id);
+
+/** Routes already on the Home page (main features and the report cards): not repeated under More. */
+export const HOME_ROUTES = ['/stats', '/knowledge', '/library', '/community', '/coops', '/market', '/opportunities', '/officers', '/farm', '/finance', '/public-services', '/report', '/disasters/report'];

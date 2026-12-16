@@ -16,6 +16,7 @@ import { AdminOpportunitiesPage, OpportunitiesPage, OpportunityPage } from './fe
 import { AboutPage } from './features/about/AboutPage';
 import { AdminStatsPage, StatsPage } from './features/stats/StatsPage';
 import { PdfReaderPage } from './features/library/PdfReaderPage';
+import { PublicServicesPage } from './features/services/PublicServicesPage';
 import { AdminDisastersPage, DisasterDetailPage, DisasterReportPage, DisastersPage, NewDisasterPage } from './features/disasters/DisasterPages';
 import { AdminAlertsPage, AdminCoopsPage } from './features/admin/AdminContentPages';
 import { ScannerPage } from './features/scanner/ScannerPage';
@@ -141,6 +142,7 @@ export function AppRoutes() {
         <Route path="admin/opportunities" element={<AdminOpportunitiesPage />} />
         <Route path="about" element={<AboutPage />} />
         <Route path="stats" element={<StatsPage />} />
+        <Route path="public-services" element={<PublicServicesPage />} />
         <Route path="reader" element={<PdfReaderPage />} />
         <Route path="disasters" element={<DisastersPage />} />
         <Route path="disasters/new" element={<NewDisasterPage />} />

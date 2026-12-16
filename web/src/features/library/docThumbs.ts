@@ -2,20 +2,22 @@
 // A cover made by an admin is saved with the document, so everyone gets it; others keep theirs on the
 // phone. To spare mobile data, farmers make covers only on Wi-Fi (or when the phone does not say).
 import { useEffect, useState } from 'react';
-import { api, type DocSummary } from '../../lib/api';
+import { api } from '../../lib/api';
 import { readStore, writeStore } from '../../lib/storage';
 
 type Cache = Record<string, { pdf: string; img: string; at: number }>;
+/** What a cover needs: an id, the PDF link and any saved cover. */
+export interface CoverSource { id: string; pdfUrl?: string | null; thumbnail?: string | null }
 const KEY = 'docThumbs';
 const MAX_CACHED = 40;
 const failed = new Set<string>();
 let queue: Promise<unknown> = Promise.resolve();
 
-function cached(d: DocSummary): string | null {
+function cached(d: CoverSource): string | null {
   const c = readStore<Cache>(KEY, {})[d.id];
   return c && c.pdf === d.pdfUrl ? c.img : null;
 }
-function remember(d: DocSummary, img: string) {
+function remember(d: CoverSource, img: string) {
   const all = readStore<Cache>(KEY, {});
   all[d.id] = { pdf: d.pdfUrl!, img, at: Date.now() };
   const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_CACHED);
@@ -27,7 +29,7 @@ function metered(): boolean {
 }
 
 /** The card's cover: saved, cached, or made now (once the card is on screen). */
-export function useDocThumb(d: DocSummary, visible: boolean, canSave: boolean): string | null {
+export function useDocThumb(d: CoverSource, visible: boolean, canSave: boolean, save?: (img: string, text: string | null) => Promise<unknown>): string | null {
   const [img, setImg] = useState<string | null>(() => d.thumbnail ?? (d.pdfUrl ? cached(d) : null));
   useEffect(() => {
     if (img || !visible || !d.pdfUrl || failed.has(d.id) || (!canSave && metered())) return;
@@ -40,10 +42,11 @@ export function useDocThumb(d: DocSummary, visible: boolean, canSave: boolean): 
         const { thumbnail: url, text } = await pdfCoverAndText(await fetchPdfBytes(d.pdfUrl!), 300);
         remember(d, url);
         if (alive) setImg(url);
-        if (canSave) await api.setDocThumbnail(d.id, url, text).catch(() => undefined);
+        if (canSave) await (save ? save(url, text) : api.setDocThumbnail(d.id, url, text)).catch(() => undefined);
       } catch { failed.add(d.id); }
     });
     return () => { alive = false; };
-  }, [img, visible, d, canSave]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [img, visible, d.id, d.pdfUrl, canSave]);
   return img;
 }

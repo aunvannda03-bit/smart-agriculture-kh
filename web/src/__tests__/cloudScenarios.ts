@@ -700,6 +700,26 @@ export function scenarios(env: Env) {
       expect((await f.get('/opportunities')).body.opportunities).toEqual([]);
     });
 
+    it('lists public services that only admins can add, change and remove', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const f = await farmer('f1');
+      const body = { name: 'Land title certificate', category: 'Land', feeRiel: 50000, duration: '30 days', validity: 'Permanent' };
+      expect((await f.post('/admin/public-services', body)).status).toBe(403);
+      const s = await a.post('/admin/public-services', body);
+      expect(s.status).toBe(201);
+      await a.post('/admin/public-services', { name: 'Business licence', category: 'Commerce', feeText: 'Free' });
+      expect((await a.post('/admin/public-services', { name: 'x', category: '' })).body.error).toBe('validation_error');
+      const list = (await f.get('/public-services')).body.services;
+      expect(list.map((x: { category: string }) => x.category)).toEqual(['Commerce', 'Land']);
+      expect(list[1]).toMatchObject({ name: 'Land title certificate', feeRiel: 50000, validity: 'Permanent' });
+      const id = s.body.service.id;
+      expect((await f.patch(`/admin/public-services/${id}`, { feeRiel: 1 })).status).toBe(403);
+      expect((await a.patch(`/admin/public-services/${id}`, { ...body, feeRiel: 60000 })).body.service.feeRiel).toBe(60000);
+      expect((await a.del(`/admin/public-services/${id}`)).status).toBe(200);
+      expect((await f.get('/public-services')).body.services).toHaveLength(1);
+    });
+
     it('files library documents under a sub-category', async () => {
       await farmer('a1'); await farmer('a2'); await setRole('a1', 'admin'); await setRole('a2', 'admin');
       const d = (await as(person('a1')).post('/admin/library', { publishedOn: '2026-01-15', titleKm: 'ការដាំម្រេច', category: 'crops', subcategory: 'pepper', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' })).body.document;

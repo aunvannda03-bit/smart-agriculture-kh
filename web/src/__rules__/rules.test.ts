@@ -115,6 +115,14 @@ describe('direct writes that skip the app are refused', () => {
     await assertFails(as('f1').doc('knowledgeEntries/e1').delete());
   });
 
+  it('public services: everyone signed in reads, only admins write', async () => {
+    const v = { name: 'Land title', category: 'Land', feeRiel: 50000 };
+    await assertFails(as('f1').doc('publicServices/s1').set(v));
+    await assertSucceeds(as('a1').doc('publicServices/s1').set(v));
+    await assertSucceeds(as('f1').doc('publicServices/s1').get());
+    await assertFails(as('f1').doc('publicServices/s1').delete());
+  });
+
   it('only admins write the statistics, and only the one document', async () => {
     const stats = { share: [], valueAdded: [], growth: [], subsectors: [], note: '', updatedAt: at };
     await assertFails(as('f1').doc('stats/agri').set({ ...stats, updatedBy: 'f1' }));

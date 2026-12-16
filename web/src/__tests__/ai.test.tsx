@@ -29,7 +29,7 @@ const renderPage = () => render(
   </AppStateProvider></AuthProvider></I18nProvider>,
 );
 const askQ = (q: string) => {
-  fireEvent.change(screen.getByLabelText('Type your question...'), { target: { value: q } });
+  fireEvent.change(screen.getByLabelText('Ask here!'), { target: { value: q } });
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 };
 

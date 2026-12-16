@@ -50,7 +50,7 @@ describe('weather', () => {
   it('shows the live forecast with its source, location basis and guidance', async () => {
     renderAt('/', { 'GET /me/tasks': () => ({ tasks: [] }), 'GET /me/weather': () => weather });
     expect(await screen.findByText('29°')).toBeInTheDocument();
-    expect(screen.getByText(/Source: Open-Meteo/)).toBeInTheDocument();
+    expect(screen.queryByText(/Open-Meteo/)).not.toBeInTheDocument();
     expect(screen.getByText(/Location: Takeo \(provincial town\)/)).toBeInTheDocument();
     expect(screen.getByText(/postpone spraying/)).toBeInTheDocument();
     expect(screen.getByText(/the spray can drift/)).toBeInTheDocument();

@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Bookmark, BookmarkCheck, BookOpenText, CalendarDays, ChevronRight, Clock3, FileText, Filter, Headphones, Image as ImageIcon,
+  ArrowUpDown, Bookmark, BookmarkCheck, BookOpenText, CalendarDays, ChevronRight, Clock3, FileText, Filter, Headphones, Image as ImageIcon,
   Library, Loader2, Mic, Pause, Pencil, Play, Plus, Search, Sparkles, Trash2, X,
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -25,6 +25,7 @@ import { searchItems } from '../../shared/search';
 import { audioDuration, cachedAudioSrc, mmss, smallThumb, streamUrl } from '../../lib/audio';
 import { findItem, label, topicsFor } from '../../data/knowledge';
 import { Pager } from '../library/LibraryPages';
+import { useDocThumb } from '../library/docThumbs';
 import { readerLink } from '../library/PdfReaderPage';
 
 const KINDS: KnowledgeEntryKind[] = ['article', 'pdf', 'audio', 'image'];
@@ -77,45 +78,62 @@ function usePlayer() {
 }
 type Player = ReturnType<typeof usePlayer>;
 
-function Cover({ e }: { e: KnowledgeEntry }) {
+/** Cover like the library cards: the saved picture, page 1 of the PDF (made on the phone), or an icon. */
+function Cover({ e, canSave }: { e: KnowledgeEntry; canSave: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const main = e.id.startsWith('main:');
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || e.thumb || !e.pdfUrl) return;
+    const io = new IntersectionObserver((x) => { if (x.some((y) => y.isIntersecting)) { setVisible(true); io.disconnect(); } });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [e.thumb, e.pdfUrl]);
+  const img = useDocThumb({ id: `k:${e.id}`, pdfUrl: e.pdfUrl, thumbnail: e.thumb }, visible, canSave && !main,
+    async (url, text) => api.knowledgeEntries.setCover(e.id, url.length <= 45_000 ? url : await smallThumb(url, 200), text));
   const Icon = KIND_ICON[e.kind];
-  return e.thumb
-    ? <img src={e.thumb} alt="" loading="lazy" className="h-[72px] w-[100px] shrink-0 rounded-xl object-cover" />
-    : <span className={clsx('flex h-[72px] w-[100px] shrink-0 items-center justify-center rounded-xl', e.kind === 'pdf' ? 'bg-alert-50 text-alert-700' : e.kind === 'audio' ? 'bg-leaf-50 text-leaf-700' : e.kind === 'image' ? 'bg-sky-50 text-sky-700' : 'bg-harvest-50 text-harvest-700')}><Icon size={28} aria-hidden /></span>;
+  return (
+    <div ref={ref} className="relative aspect-[12/17] w-[30%] max-w-[150px] shrink-0 overflow-hidden rounded-xl border border-line/60 bg-white">
+      {img
+        ? <img src={img} alt="" loading="lazy" className={clsx('h-full w-full', e.kind === 'pdf' ? 'object-contain' : 'object-cover')} />
+        : <span className={clsx('flex h-full w-full items-center justify-center', e.kind === 'pdf' ? 'bg-alert-50 text-alert-700' : e.kind === 'audio' ? 'bg-leaf-50 text-leaf-700' : e.kind === 'image' ? 'bg-sky-50 text-sky-700' : 'bg-harvest-50 text-harvest-700')}><Icon size={30} aria-hidden /></span>}
+    </div>
+  );
 }
 
 function EntryCard({ e, player, topicName, admin, onEdit, onDelete }: {
   e: KnowledgeEntry; player: Player; topicName: string; admin: boolean; onEdit?: () => void; onDelete?: () => void;
 }) {
-  const { t, n, lang } = useI18n();
+  const { t, lang } = useI18n();
   const [saved, setSaved] = useState(() => marks.all().has(e.id));
   const date = formatNumericDate(new Date(`${e.publishedOn}T00:00:00`), lang);
   const isCurrent = player.current === e.id;
   const total = (isCurrent && player.duration) || e.durationSec || 0;
   const pos = isCurrent ? player.time : 0;
   const to = e.kind === 'pdf' && e.pdfUrl ? readerLink(e.pdfUrl, e.title) : e.id.startsWith('main:') ? `/knowledge/entry/${e.id}?s=${e.sector}&i=${e.item}` : `/knowledge/entry/${e.id}`;
-  const body = (
-    <div className="min-w-0 flex-1 space-y-1">
-      <span className="inline-block rounded-full bg-leaf-50 px-2 py-0.5 text-[11px] font-semibold text-leaf-800">{e.id.startsWith('main:') ? t('kl.mainArticle') : t(`kl.kind.${e.kind}` as MessageKey)}</span>
-      <p className="line-clamp-2 font-bold leading-snug">{e.title}</p>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-muted">
-        <span className="flex items-center gap-1"><CalendarDays size={13} aria-hidden />{date}</span>
-        {e.kind === 'audio' && total > 0 && <span className="flex items-center gap-1"><Clock3 size={13} aria-hidden />{t('kl.minutes', { n: n(Math.max(1, Math.round(total / 60))) })}</span>}
-        {e.kind === 'image' && (e.imageCount ?? 0) > 0 && <span className="flex items-center gap-1"><ImageIcon size={13} aria-hidden />{n(e.imageCount ?? 0)}</span>}
-        {topicName && <span className="truncate">{topicName}</span>}
-      </p>
-    </div>
-  );
+  const Icon = KIND_ICON[e.kind];
   return (
-    <Card className="p-3">
-      <div className="flex items-start gap-3">
-        <Link to={to} className="flex min-w-0 flex-1 items-start gap-3"><Cover e={e} />{body}</Link>
-        <div className="flex shrink-0 flex-col items-center gap-1">
-          <button type="button" aria-label={t(saved ? 'pdf.saved' : 'pdf.save')} aria-pressed={saved} onClick={() => setSaved(marks.toggle(e.id))} className="flex h-10 w-10 items-center justify-center rounded-xl text-ink-soft hover:bg-cream-100">
-            {saved ? <BookmarkCheck size={20} className="text-leaf-700" aria-hidden /> : <Bookmark size={20} aria-hidden />}
-          </button>
-          {admin && onEdit && <button type="button" aria-label={t('adm.edit')} onClick={onEdit} className="flex h-10 w-10 items-center justify-center rounded-xl text-ink-soft hover:bg-cream-100"><Pencil size={18} aria-hidden /></button>}
-          {admin && onDelete && <button type="button" aria-label={t('form.delete')} onClick={onDelete} className="flex h-10 w-10 items-center justify-center rounded-xl text-alert-700 hover:bg-alert-50"><Trash2 size={18} aria-hidden /></button>}
+    <Card className="p-2.5 transition-shadow hover:shadow-lift">
+      <div className="flex gap-3">
+        <Link to={to} className="contents"><Cover e={e} canSave={admin} /></Link>
+        <div className="flex min-w-0 flex-1 flex-col gap-1 py-0.5">
+          <div className="flex items-start gap-1">
+            <span className="inline-flex max-w-full items-center gap-1 self-start rounded-full bg-leaf-50 px-2.5 py-1 text-xs font-semibold text-leaf-800">
+              <Icon size={13} className="shrink-0" aria-hidden /><span>{topicName || t(`kl.kind.${e.kind}` as MessageKey)}</span>
+            </span>
+            <button type="button" aria-label={t(saved ? 'pdf.saved' : 'pdf.save')} aria-pressed={saved} onClick={() => setSaved(marks.toggle(e.id))} className="-mr-1 -mt-1 ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-ink-soft hover:bg-cream-100">
+              {saved ? <BookmarkCheck size={20} className="text-leaf-700" aria-hidden /> : <Bookmark size={20} aria-hidden />}
+            </button>
+          </div>
+          <Link to={to} className="line-clamp-4 text-base font-bold leading-snug">{e.title}</Link>
+          <div className="mt-auto flex items-center gap-2 text-xs text-ink-muted">
+            <CalendarDays size={13} className="shrink-0" aria-hidden /><span className="tabular-nums">{date}</span>
+            {e.kind === 'audio' && total > 0 && <span className="flex items-center gap-1"><Clock3 size={13} aria-hidden />{mmss(total)}</span>}
+            {admin && onEdit && <button type="button" aria-label={t('adm.edit')} onClick={onEdit} className="ml-auto flex h-9 w-9 items-center justify-center rounded-xl text-ink-soft hover:bg-cream-100"><Pencil size={17} aria-hidden /></button>}
+            {admin && onDelete && <button type="button" aria-label={t('form.delete')} onClick={onDelete} className={clsx('flex h-9 w-9 items-center justify-center rounded-xl text-alert-700 hover:bg-alert-50', !onEdit && 'ml-auto')}><Trash2 size={17} aria-hidden /></button>}
+            {!(admin && (onEdit || onDelete)) && <Link to={to} aria-hidden tabIndex={-1} className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-leaf-50 text-leaf-700"><ChevronRight size={14} /></Link>}
+          </div>
         </div>
       </div>
       {e.kind === 'audio' && e.audioUrl && (
@@ -156,6 +174,7 @@ export function KnowledgeLibraryPage() {
   const topic = params.get('topic') ?? '';
   const [tab, setTab] = useState<Tab>((params.get('tab') as Tab) || 'all');
   const [perPage, setPerPage] = useState<number>(() => readStore('klPerPage', 10));
+  const [sort, setSort] = useState<'new' | 'old' | 'az'>('new');
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<KnowledgeEntry | 'new' | null>(null);
   const [deleting, setDeleting] = useState<KnowledgeEntry | null>(null);
@@ -164,21 +183,25 @@ export function KnowledgeLibraryPage() {
   const topics = found ? topicsFor(found.sector) : [];
   const topicName = (id: string) => { const tp = topics.find((x) => x.id === id); return found?.sector.flat ? '' : tp ? label(tp, lang) : ''; };
   const all = useMemo<KnowledgeEntry[]>(() => {
-    // Each topic's main article joins the "Articles" tab.
-    const mains = (main.data ?? []).map((a) => ({
-      id: `main:${a.id}`, sector: a.sector, item: a.item, topic: a.topic, kind: 'article' as const, title: found?.sector.flat ? label(found.item, lang) : topicName(a.topic),
-      publishedOn: a.updatedAt.slice(0, 10), thumb: a.images?.[0] ?? null, pdfUrl: null, audioUrl: null, durationSec: null, source: a.source, excerpt: a.bodyKm.slice(0, 160), createdAt: a.updatedAt, updatedAt: a.updatedAt,
-    }));
+    // Each topic's main text shows as what it holds: its PDF (opened in the reader) or an article.
+    const mains = (main.data ?? []).map((a) => {
+      const first = a.bodyKm.split('\n').map((x) => x.trim()).find(Boolean) ?? '';
+      return {
+      id: `main:${a.id}`, sector: a.sector, item: a.item, topic: a.topic, kind: (a.pdfUrl ? 'pdf' : 'article') as KnowledgeEntryKind,
+      title: first && first.length <= 140 ? first : found?.sector.flat ? label(found.item, lang) : topicName(a.topic),
+      publishedOn: a.updatedAt.slice(0, 10), thumb: a.images?.[0] ?? null, pdfUrl: a.pdfUrl ?? null, audioUrl: null, durationSec: null, source: a.source, excerpt: a.bodyKm.slice(0, 160), createdAt: a.updatedAt, updatedAt: a.updatedAt,
+      };
+    });
     return [...mains, ...(entries.data ?? [])];
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [main.data, entries.data, lang]);
   const counts = useMemo(() => Object.fromEntries(TABS.map((k) => [k, all.filter((e) => (k === 'all' || e.kind === k) && (!topic || e.topic === topic)).length])), [all, topic]);
   const shown = useMemo(() => {
     const list = all.filter((e) => (tab === 'all' || e.kind === tab) && (!topic || e.topic === topic))
-      .sort((a, b) => b.publishedOn.localeCompare(a.publishedOn));
+      .sort((a, b) => (sort === 'az' ? a.title.localeCompare(b.title, 'km') : sort === 'old' ? a.publishedOn.localeCompare(b.publishedOn) : b.publishedOn.localeCompare(a.publishedOn)));
     return searchItems(list, q, (e) => [e.title, e.excerpt ?? '', topicName(e.topic)].join(' ')).map((x) => x.item);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, tab, topic, q]);
+  }, [all, tab, topic, q, sort]);
   useEffect(() => setPage(1), [tab, topic, q, perPage]);
 
   if (!live || !found) return <><PageHeader back title={t('kl.title')} /><Page className="pt-5"><Card><EmptyState title={t('kl.title')} body={t('common.signInToUse')} /></Card></Page></>;
@@ -186,7 +209,6 @@ export function KnowledgeLibraryPage() {
   const itemName = label(found.item, lang);
   const pages = Math.max(1, Math.ceil(shown.length / perPage));
   const current = Math.min(page, pages);
-  const usedTopics = topics.filter((tp) => all.some((e) => e.topic === tp.id));
   const setTopic = (v: string) => { const p = new URLSearchParams(params); if (v) p.set('topic', v); else p.delete('topic'); setParams(p, { replace: true }); };
 
   return (
@@ -222,14 +244,21 @@ export function KnowledgeLibraryPage() {
             </label>
           )}
         </div>
-        {!found.sector.flat && usedTopics.length > 0 && (
-          <div className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4" role="group" aria-label={t('kl.filterTopic')}>
-            <button type="button" onClick={() => setTopic('')} className={clsx('h-10 shrink-0 rounded-full px-4 text-sm font-semibold', !topic ? 'bg-leaf-700 text-white' : 'bg-cream-100 text-ink-soft')}>{t('com.all')}</button>
-            {usedTopics.map((tp) => (
-              <button key={tp.id} type="button" onClick={() => setTopic(tp.id)} className={clsx('h-10 shrink-0 rounded-full px-4 text-sm font-semibold', topic === tp.id ? 'bg-leaf-700 text-white' : 'bg-cream-100 text-ink-soft')}>{label(tp, lang)}</button>
-            ))}
-          </div>
-        )}
+        {/* Per page and sort, as in the library */}
+        <div className="flex items-center justify-between gap-2">
+          <label className="flex h-11 items-center gap-2 rounded-2xl border border-line bg-white pl-3 pr-2 text-sm">
+            <Filter size={16} className="text-leaf-700" aria-hidden /><span className="text-ink-muted">{t('kl.perPage')}</span>
+            <select value={perPage} onChange={(e) => { const v = Number(e.target.value); setPerPage(v); writeStore('klPerPage', v); }} className="bg-transparent font-bold text-leaf-800 focus:outline-none focus-visible:ring-0">
+              {PER_PAGE_OPTIONS.map((v) => <option key={v} value={v}>{v}</option>)}
+            </select>
+          </label>
+          <label className="flex h-11 items-center gap-1.5 rounded-2xl border border-line bg-white pl-3 pr-2 text-sm">
+            <ArrowUpDown size={16} aria-hidden /><span className="sr-only">{t('lib.sort')}</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value as 'new' | 'old' | 'az')} className="bg-transparent font-semibold focus:outline-none focus-visible:ring-0">
+              <option value="new">{t('lib.sortNew')}</option><option value="old">{t('lib.sortOld')}</option><option value="az">{t('lib.sortAz')}</option>
+            </select>
+          </label>
+        </div>
         {entries.failed && main.failed && <Card><ErrorState error={entries.error} onRetry={() => { entries.reload(); main.reload(); }} /></Card>}
         {entries.failed !== main.failed && (
           <div role="alert" className="flex items-center gap-3 rounded-2xl bg-harvest-50 px-4 py-3 text-sm text-harvest-700">
@@ -248,17 +277,7 @@ export function KnowledgeLibraryPage() {
               onEdit={() => setEditing(e)} onDelete={() => setDeleting(e)} />
           ))}
         </div>
-        {shown.length > 0 && (
-          <>
-            <label className="flex h-11 w-fit items-center gap-2 rounded-2xl border border-line bg-white pl-3 pr-2 text-sm">
-              <Filter size={16} className="text-leaf-700" aria-hidden /><span className="text-ink-muted">{t('kl.perPage')}</span>
-              <select value={perPage} onChange={(e) => { const v = Number(e.target.value); setPerPage(v); writeStore('klPerPage', v); }} className="bg-transparent font-bold text-leaf-800 focus:outline-none focus-visible:ring-0">
-                {PER_PAGE_OPTIONS.map((v) => <option key={v} value={v}>{v}</option>)}
-              </select>
-            </label>
-            <Pager page={current} pages={pages} total={shown.length} onPage={(p) => { setPage(p); top.current?.scrollIntoView({ behavior: 'smooth' }); }} />
-          </>
-        )}
+        {shown.length > 0 && <Pager page={current} pages={pages} total={shown.length} onPage={(p) => { setPage(p); top.current?.scrollIntoView({ behavior: 'smooth' }); }} />}
         <Link to={`/assistant?q=${encodeURIComponent(t('know.askItem', { x: itemName }))}&k=${found.sector.id}:${found.item.id}${topic ? `:${topic}` : ''}`}
           className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-leaf-50 px-4 font-semibold text-leaf-800">
           <Sparkles size={20} aria-hidden /><span className="flex-1">{t('know.askAiAbout', { x: itemName })}</span><ChevronRight size={18} aria-hidden />

@@ -13,7 +13,7 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   android: {
     allowMixedContent: false,
-    ...(withFirebase ? {} : { includePlugins: ['@capacitor/app', '@capacitor/filesystem', '@capacitor/share', '@capacitor/splash-screen', '@capacitor/status-bar'] }),
+    ...(withFirebase ? {} : { includePlugins: ['@capacitor/app', '@capacitor/filesystem', '@capacitor/local-notifications', '@capacitor/share', '@capacitor/splash-screen', '@capacitor/status-bar'] }),
   },
   plugins: {
     // Edge-to-edge on Android 15+: Capacitor passes the status/navigation bar sizes to CSS (--safe-area-inset-*).
@@ -23,6 +23,8 @@ const config: CapacitorConfig = {
     StatusBar: { backgroundColor: '#FAF8F3', style: 'LIGHT', overlaysWebView: false },
     // Native Google account picker only; the Firebase JS SDK signs in with the result (lib/firebase.ts),
     // so Firestore and the app share one Firebase session.
+    // Rain alerts (lib/rainAlerts.ts): white rain-cloud icon, app green.
+    LocalNotifications: { smallIcon: 'ic_stat_rain', iconColor: '#1A6A45' },
     FirebaseAuthentication: { skipNativeAuth: true, providers: ['google.com'] },
   },
 };

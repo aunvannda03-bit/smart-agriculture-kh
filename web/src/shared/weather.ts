@@ -90,3 +90,24 @@ export const PROVINCE_CENTROIDS: Record<string, [number, number]> = {
   PSH: [10.627, 103.522], PVH: [13.808, 104.981], PVG: [11.484, 105.325], PST: [12.539, 103.919], RTK: [13.739, 106.987],
   SRP: [13.362, 103.860], STG: [13.526, 105.969], SVR: [11.088, 105.800], TKO: [10.990, 104.785], TBK: [11.906, 105.660],
 };
+
+/** Rain coming up, read from the forecast: within the next hours, tomorrow, and over the next 3 days. */
+export interface RainOutlook {
+  soon: { time: string; prob: number | null; mm: number | null } | null; // first rainy hour in the next 6 h
+  today: { prob: number | null; mm: number | null } | null;              // later today (when not "soon")
+  tomorrow: { date: string; prob: number | null; mm: number | null } | null;
+  next3: { date: string; prob: number | null; mm: number | null }[];      // rainy days among the next 3
+}
+const rainyHour = (h: { rainProb: number | null; precipMm: number | null }) => (h.rainProb ?? 0) >= 60 || (h.precipMm ?? 0) >= 1;
+const rainyDay = (d: { rainProb: number | null; rainMm: number | null }) => (d.rainProb ?? 0) >= 60 || (d.rainMm ?? 0) >= 3;
+export function rainOutlook(w: Pick<WeatherData, 'hourly' | 'daily'>): RainOutlook {
+  const s = w.hourly.slice(0, 6).find(rainyHour);
+  const t0 = w.daily[0];
+  const t1 = w.daily[1];
+  return {
+    soon: s ? { time: s.time, prob: s.rainProb, mm: s.precipMm } : null,
+    today: !s && t0 && rainyDay(t0) && w.hourly.slice(0, 24).some((h) => h.time.slice(0, 10) === t0.date && rainyHour(h)) ? { prob: t0.rainProb, mm: t0.rainMm } : null,
+    tomorrow: t1 && rainyDay(t1) ? { date: t1.date, prob: t1.rainProb, mm: t1.rainMm } : null,
+    next3: w.daily.slice(1, 4).filter(rainyDay).map((d) => ({ date: d.date, prob: d.rainProb, mm: d.rainMm })),
+  };
+}

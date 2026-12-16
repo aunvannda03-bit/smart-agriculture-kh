@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSun, Droplets, Loader2, LocateFixed, MapPin, PlugZap, RefreshCw, Sun, Thermometer, Umbrella, Wind } from 'lucide-react';
 import { Page, PageHeader } from '../../components/layout/AppShell';
@@ -31,11 +31,25 @@ export const seasonKey = (d = new Date()): MessageKey => (d.getMonth() >= 4 && d
 
 type State = { status: 'loading' } | { status: 'ok'; data: Weather } | { status: 'off' } | { status: 'error' } | { status: 'needProvince' };
 
+// One forecast request is shared by the Home card and the rain alert (kept for 10 minutes).
+let shared: { at: number; p: Promise<Weather> } | null = null;
+function fetchWeather(force: boolean): Promise<Weather> {
+  if (force || !shared || Date.now() - shared.at > 10 * 60_000) {
+    const p = api.weather();
+    shared = { at: Date.now(), p };
+    p.catch(() => { if (shared?.p === p) shared = null; });
+  }
+  return shared.p;
+}
+
 export function useLiveWeather() {
   const [state, setState] = useState<State>({ status: 'loading' });
+  const first = useRef(true);
   const load = useCallback(() => {
     setState({ status: 'loading' });
-    api.weather()
+    const force = !first.current;
+    first.current = false;
+    fetchWeather(force)
       // Never render a forecast we can't fully read: a malformed answer counts as "unavailable".
       .then((data) => setState(data && data.current && typeof data.current.tempC === 'number' && Array.isArray(data.daily) && Array.isArray(data.hourly) && Array.isArray(data.advice)
         ? { status: 'ok', data } : { status: 'error' }))
@@ -56,7 +70,7 @@ function Provenance({ w }: { w: Weather }) {
       <p className="flex items-center gap-1"><MapPin size={12} aria-hidden />
         {w.location.basis === 'farm_gps' ? t('wx.basis.farm_gps') : t('wx.basis.province', { p: prov ? (lang === 'km' ? prov.km : prov.en) : '—' })}
       </p>
-      <p>{t('wx.source', { s: w.source })} · {t('wx.updated', { t: formatTime(hhmm, lang) })}</p>
+      <p>{t('wx.updated', { t: formatTime(hhmm, lang) })}</p>
     </div>
   );
 }
@@ -123,9 +137,9 @@ export function LiveWeatherCard() {
   );
 }
 
-const weekday = (iso: string, lang: 'km' | 'en') => {
+export const weekday = (iso: string, lang: 'km' | 'en') => {
   const d = new Date(`${iso}T00:00:00`);
-  return lang === 'km' ? ['អា', 'ច', 'អ', 'ព', 'ព្រ', 'សុ', 'ស'][d.getDay()] : d.toLocaleDateString('en-GB', { weekday: 'short' });
+  return lang === 'km' ? ['អាទិត្យ', 'ច័ន្ទ', 'អង្គារ', 'ពុធ', 'ព្រហស្បតិ៍', 'សុក្រ', 'សៅរ៍'][d.getDay()] : d.toLocaleDateString('en-GB', { weekday: 'long' });
 };
 
 /** "Share my current location": the forecast then comes for the exact place, not the province centre. */
@@ -201,7 +215,7 @@ export function LiveWeatherPage() {
                   const c = condition(d.code);
                   return (
                     <div key={d.date} className="flex items-center gap-3 px-4 py-3">
-                      <span className="w-10 text-sm font-semibold">{weekday(d.date, lang)}</span>
+                      <span className="w-24 shrink-0 text-sm font-semibold">{weekday(d.date, lang)}</span>
                       <c.Icon size={22} className="text-sky-500" aria-label={t(c.key)} />
                       <span className="flex-1 text-sm text-ink-muted">{t(c.key)}</span>
                       <span className="flex items-center gap-1 text-sm text-sky-700"><Umbrella size={14} aria-hidden />{d.rainMm != null ? `${n(d.rainMm)} mm` : '—'}</span>

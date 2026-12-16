@@ -1671,6 +1671,14 @@ route('PATCH', '/admin/knowledge/entries/:id', 'knowledge:manage', async (c) => 
   await c.ctx.store.commit([{ type: 'set', path: `knowledgeEntries/${id}`, data: doc }, await audit(c, 'knowledge.entry_edited', 'knowledgeEntry', id)]);
   return { entry: { id, ...doc } };
 });
+// Cover and PDF text made in the app from the entry's PDF (no other change).
+route('PUT', '/admin/knowledge/entries/:id/cover', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const b = z.object({ thumb: dataImage(45_000), pdfText: z.string().max(60_000).nullish() }).parse(c.body);
+  if (!(await c.ctx.store.get(`knowledgeEntries/${id}`))) throw notFound();
+  await c.ctx.store.commit([{ type: 'update', path: `knowledgeEntries/${id}`, data: b.pdfText ? { thumb: b.thumb, pdfText: b.pdfText } : { thumb: b.thumb } }]);
+  return { ok: true };
+});
 route('DELETE', '/admin/knowledge/entries/:id', 'knowledge:manage', async (c) => {
   const id = c.params[0];
   if (!(await c.ctx.store.get(`knowledgeEntries/${id}`))) throw notFound();
@@ -1812,6 +1820,39 @@ route('PUT', '/admin/stats/agri', 'knowledge:manage', async (c) => {
   await c.ctx.store.commit([{ type: 'set', path: 'stats/agri', data: doc }, await audit(c, 'stats.edited', 'stats', 'agri')]);
   const { updatedBy: _u, ...rest } = doc;
   return { stats: rest, saved: true };
+});
+
+/* ---------------- Public services: name, category, fee (riel), processing time, validity ---------------- */
+const serviceBody = z.object({
+  name: z.string().trim().min(2).max(200), category: z.string().trim().min(1).max(80),
+  feeRiel: z.number().min(0).max(1e10).nullish(), feeText: optText(120),
+  duration: optText(120), validity: optText(120), office: optText(200), note: optText(1000),
+});
+route('GET', '/public-services', 'self:read', async (c) => ({
+  services: (await c.ctx.store.query('publicServices')).map(withId).sort((a, b) => String(a.category).localeCompare(String(b.category)) || String(a.name).localeCompare(String(b.name))),
+}));
+route('POST', '/admin/public-services', 'knowledge:manage', async (c) => {
+  const b = serviceBody.parse(c.body);
+  const id = c.ctx.store.newId('publicServices');
+  const at = c.now.toISOString();
+  const doc = { ...nulls(b), createdBy: c.uid, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `publicServices/${id}`, data: doc }, await audit(c, 'service.created', 'publicService', id)]);
+  c.setStatus(201);
+  return { service: { id, ...doc } };
+});
+route('PATCH', '/admin/public-services/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const prev = await c.ctx.store.get(`publicServices/${id}`);
+  if (!prev) throw notFound();
+  const doc = { ...prev, ...nulls(serviceBody.parse(c.body)), updatedAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'set', path: `publicServices/${id}`, data: doc }, await audit(c, 'service.edited', 'publicService', id)]);
+  return { service: { id, ...doc } };
+});
+route('DELETE', '/admin/public-services/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  if (!(await c.ctx.store.get(`publicServices/${id}`))) throw notFound();
+  await c.ctx.store.commit([{ type: 'delete', path: `publicServices/${id}` }, await audit(c, 'service.deleted', 'publicService', id)]);
+  return { ok: true };
 });
 
 route('GET', '/opportunities', 'self:read', async (c) => {

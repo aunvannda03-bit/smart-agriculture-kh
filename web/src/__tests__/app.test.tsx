@@ -71,7 +71,7 @@ describe('core journeys', () => {
 
   it('never fabricates an AI answer: sending shows the not-connected notice', () => {
     renderAt('/assistant');
-    fireEvent.change(screen.getByLabelText('Type your question...'), { target: { value: 'Why are my rice leaves yellow?' } });
+    fireEvent.change(screen.getByLabelText('Ask here!'), { target: { value: 'Why are my rice leaves yellow?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(screen.getByText('Why are my rice leaves yellow?')).toBeInTheDocument();
     expect(screen.getByText('AI service not connected yet')).toBeInTheDocument();
