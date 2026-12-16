@@ -9,7 +9,7 @@ import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { useAppState } from '../../lib/AppState';
 import { dayPart, formatLongDate } from '../../lib/format';
-import { useSpeechInput, useTextToSpeech } from '../../lib/speech';
+import { useMic, useTextToSpeech } from '../../lib/speech';
 import { demoAnimals, demoCrops, demoTips } from '../../data/demo';
 import { useAuth } from '../../lib/auth';
 import { apiEnabled, cloudMode } from '../../lib/api';
@@ -106,7 +106,7 @@ function AskHero() {
   const { t, lang } = useI18n();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
-  const voice = useSpeechInput(lang, (text) => setQ(text));
+  const voice = useMic(lang, (text) => setQ(text));
   const submit = (e: FormEvent) => {
     e.preventDefault();
     navigate(q.trim() ? `/assistant?q=${encodeURIComponent(q.trim())}` : '/assistant');
@@ -127,7 +127,7 @@ function AskHero() {
             id="home-ask"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={voice.listening ? t('ai.listening') : t('home.askPlaceholder')}
+            placeholder={voice.listening ? `${t('ai.listening')} · ${t('ai.tapToStop')}` : voice.working ? t('ai.transcribing') : t('home.askPlaceholder')}
             className="h-12 min-w-0 flex-1 bg-transparent px-3 text-base text-ink placeholder:text-ink-faint focus:outline-none"
           />
           {voice.supported && (

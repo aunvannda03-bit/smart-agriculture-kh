@@ -105,19 +105,20 @@ service cloud.firestore {
     /* ---------------- Library: draft → in review → approved by someone else ---------------- */
     match /library/{docId} {
       allow read: if (active() && resource.data.status == 'approved') || isAdmin();
-      allow create: if isAdmin() && data().createdBy == uid() && data().status == 'draft' && data().reviewedBy == null;
+      // Admins publish directly (no second reviewer); a draft is still possible.
+      allow create: if isAdmin() && data().createdBy == uid()
+        && ((data().status == 'draft' && data().reviewedBy == null) || (data().status == 'approved' && data().reviewedBy == uid()));
       allow update: if isAdmin() && (
         (resource.data.status == 'draft' && data().status == 'in_review' && changedOnly(['status', 'updatedAt']))
-        || (resource.data.status == 'in_review' && data().status == 'approved' && resource.data.createdBy != uid()
+        || (resource.data.status in ['draft', 'in_review'] && data().status == 'approved'
             && data().reviewedBy == uid() && changedOnly(['status', 'updatedAt', 'reviewedBy', 'reviewedAt']))
         || (resource.data.status == 'in_review' && data().status == 'draft' && changedOnly(['status', 'updatedAt']))
         || (resource.data.status != 'archived' && data().status == 'archived' && changedOnly(['status', 'updatedAt']))
         // The cover image made from page 1 of the PDF: no text changes, so no new review.
-        || changedOnly(['thumbnail'])
-        // Editing: back to draft, with the editor as author, so a different person must approve the new text.
-        || (resource.data.status != 'archived' && data().status == 'draft' && data().createdBy == uid()
-            && data().reviewedBy == null && data().reviewedAt == null
-            && changedOnly(['titleKm', 'titleEn', 'summaryKm', 'summaryEn', 'bodyKm', 'bodyEn', 'category', 'publisher', 'sourceUrl', 'publishedOn', 'pdfUrl', 'subcategory', 'thumbnail', 'categoryOther', 'status', 'createdBy', 'reviewedBy', 'reviewedAt', 'updatedAt'])));
+        || changedOnly(['thumbnail', 'pdfText'])
+        // Editing: stays published (or archived), recorded with the editor as reviewer.
+        || (data().status == (resource.data.status == 'archived' ? 'archived' : 'approved') && data().reviewedBy == uid()
+            && changedOnly(['titleKm', 'titleEn', 'summaryKm', 'summaryEn', 'bodyKm', 'bodyEn', 'category', 'publisher', 'sourceUrl', 'publishedOn', 'pdfUrl', 'pdfText', 'subcategory', 'thumbnail', 'categoryOther', 'status', 'reviewedBy', 'reviewedAt', 'updatedAt'])));
       allow delete: if isAdmin();
     }
 

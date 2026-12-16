@@ -158,3 +158,32 @@ export async function sharePdf(bytes: Uint8Array | null, title: string, link: st
   }
   await navigator.clipboard?.writeText(link);
 }
+
+/**
+ * The text inside a PDF (first pages, up to about 60,000 characters), so the AI can answer from it.
+ * PDFs made from scans, or with old Khmer fonts, may give little or garbled text: that is skipped.
+ */
+export async function pdfTextContent(source: Blob | Uint8Array, maxPages = 80, maxChars = 58_000): Promise<string | null> {
+  const bytes = source instanceof Uint8Array ? source : new Uint8Array(await source.arrayBuffer());
+  const doc = await openPdf(bytes);
+  try {
+    let out = '';
+    for (let i = 1; i <= Math.min(doc.numPages, maxPages) && out.length < maxChars; i++) {
+      const page = await doc.getPage(i);
+      const tc = await page.getTextContent();
+      out += tc.items.map((it) => ('str' in it ? it.str : '')).join(' ').replace(/\s+/g, ' ').trim() + '\n';
+    }
+    out = out.slice(0, maxChars).trim();
+    // Keep it only if it reads as words (Khmer or Latin letters), not as symbols from a broken font.
+    const letters = (out.match(/[ក-៿A-Za-z]/g) ?? []).length;
+    return out.length >= 200 && letters / out.length > 0.5 ? out : null;
+  } finally { void doc.destroy(); }
+}
+
+/** Cover and text from one download (used when a PDF is uploaded or an admin opens the library). */
+export async function pdfCoverAndText(source: Blob | Uint8Array, width = 360): Promise<{ thumbnail: string; text: string | null }> {
+  const bytes = source instanceof Uint8Array ? source : new Uint8Array(await source.arrayBuffer());
+  const thumbnail = await pdfThumbnail(bytes, width);
+  const text = await pdfTextContent(bytes).catch(() => null);
+  return { thumbnail, text };
+}

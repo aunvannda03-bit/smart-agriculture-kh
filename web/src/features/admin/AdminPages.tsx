@@ -212,7 +212,7 @@ export function AdminLibraryPage() {
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const emptyDoc = { titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: todayIso(), pdfUrl: '', subcategory: '', thumbnail: null as string | null, categoryOther: '' };
+  const emptyDoc = { titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: todayIso(), pdfUrl: '', subcategory: '', thumbnail: null as string | null, categoryOther: '', pdfText: null as string | null };
   const [f, setF] = useState(emptyDoc);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
@@ -220,7 +220,7 @@ export function AdminLibraryPage() {
     setMsg(null);
     try {
       const { document: d } = await api.doc(id);
-      setF({ titleKm: d.titleKm, titleEn: d.titleEn ?? '', summaryKm: d.summaryKm ?? '', bodyKm: d.bodyKm, category: d.category, publisher: d.publisher ?? '', sourceUrl: d.sourceUrl ?? '', publishedOn: d.publishedOn ?? '', pdfUrl: d.pdfUrl ?? '', subcategory: d.subcategory ?? '', thumbnail: d.thumbnail ?? null, categoryOther: d.categoryOther ?? '' });
+      setF({ titleKm: d.titleKm, titleEn: d.titleEn ?? '', summaryKm: d.summaryKm ?? '', bodyKm: d.bodyKm, category: d.category, publisher: d.publisher ?? '', sourceUrl: d.sourceUrl ?? '', publishedOn: d.publishedOn ?? '', pdfUrl: d.pdfUrl ?? '', subcategory: d.subcategory ?? '', thumbnail: d.thumbnail ?? null, categoryOther: d.categoryOther ?? '', pdfText: null });
       setEditing(id); setCreating(true);
     } catch (e) { setMsg(errorMessage(lang, e)); }
   };
@@ -234,7 +234,7 @@ export function AdminLibraryPage() {
     e.preventDefault(); setMsg(null);
     if (f.titleKm.trim().length < 2 || !f.publishedOn) { setMsg(t('adm.docRequired')); return; }
     try {
-      const body = { ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn, publisher: f.publisher.trim() || null, pdfUrl: f.pdfUrl.trim() || null, subcategory: subcategoriesFor(f.category).length && f.subcategory ? f.subcategory : null, categoryOther: f.category === 'other' && f.categoryOther.trim() ? f.categoryOther.trim() : null };
+      const body = { ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn, publisher: f.publisher.trim() || null, pdfText: f.pdfText || undefined, pdfUrl: f.pdfUrl.trim() || null, subcategory: subcategoriesFor(f.category).length && f.subcategory ? f.subcategory : null, categoryOther: f.category === 'other' && f.categoryOther.trim() ? f.categoryOther.trim() : null };
       if (editing) await api.admin.editDoc(editing, body); else await api.admin.createDoc(body);
       setCreating(false); setEditing(null); setF(emptyDoc); setStatus('draft'); list.reload();
     } catch (er) { setMsg(errorMessage(lang, er)); }
@@ -280,7 +280,7 @@ export function AdminLibraryPage() {
           )}
           <TextInput label={t('adm.publishedOn')} type="date" value={f.publishedOn} onChange={(e) => setF({ ...f, publishedOn: e.target.value })} />
           {cloudMode && <PdfField value={f.pdfUrl} onChange={(v) => setF((p) => ({ ...p, pdfUrl: v }))}
-            onFile={(file) => { if (file.size > 80 * 1024 * 1024) return; /* very large PDFs: choose a cover picture instead */ void import('../../lib/pdf').then(({ pdfThumbnail }) => pdfThumbnail(file)).then((th) => setF((p) => ({ ...p, thumbnail: th }))).catch(() => undefined); }} />}
+            onFile={(file) => { if (file.size > 80 * 1024 * 1024) return; /* very large PDFs: choose a cover picture instead */ void import('../../lib/pdf').then(({ pdfCoverAndText }) => pdfCoverAndText(file)).then(({ thumbnail, text }) => setF((p) => ({ ...p, thumbnail, pdfText: text }))).catch(() => undefined); }} />}
           {cloudMode && <CoverField value={f.thumbnail} onChange={(v) => setF((p) => ({ ...p, thumbnail: v }))} pdfUrl={f.pdfUrl} />}
           <details className="rounded-2xl border border-line bg-white px-4 py-2" open={!!(f.titleEn || f.summaryKm || f.bodyKm || f.publisher || f.sourceUrl)}>
             <summary className="min-h-[44px] cursor-pointer py-2 font-semibold text-ink-soft">{t('adm.moreOptional')}</summary>

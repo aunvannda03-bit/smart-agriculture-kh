@@ -64,6 +64,30 @@ export async function askGemini(models: string[], system: string, turns: AiTurn[
   throw new AiError(last, lastDetail);
 }
 
+/** Writes down what was said in a short voice recording (Khmer or English), for the question box. */
+export async function transcribeAudio(models: string[], audio: Blob, lang: 'km' | 'en'): Promise<string> {
+  const bytes = new Uint8Array(await audio.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const [{ getAI, getGenerativeModel, GoogleAIBackend }, app] = await Promise.all([import('firebase/ai'), firebaseApp()]);
+  const ai = getAI(app, { backend: new GoogleAIBackend() });
+  const prompt = lang === 'km'
+    ? 'សរសេរពាក្យដែលបាននិយាយក្នុងសម្លេងនេះ ជាអក្សរខ្មែរ ឱ្យបានត្រឹមត្រូវ។ សរសេរតែពាក្យដែលបាននិយាយប៉ុណ្ណោះ គ្មានការពន្យល់។ បើគ្មានពាក្យ សរសេរទទេ។'
+    : 'Write down exactly what is said in this recording. Only the words, no explanation. If nothing is said, return nothing.';
+  let last: AiError['code'] = 'ai_failed';
+  for (const model of models) {
+    try {
+      const m = getGenerativeModel(ai, { model, generationConfig: { temperature: 0, maxOutputTokens: 512 } });
+      const r = await m.generateContent({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: (audio.type || 'audio/webm').split(';')[0], data: btoa(bin) } }, { text: prompt }] }] });
+      return r.response.text().trim().replace(/^["“]|["”]$/g, '');
+    } catch (err) {
+      last = classifyAiError(err);
+      if (last !== 'ai_busy' && last !== 'ai_failed') throw new AiError(last, aiErrorDetail(err));
+    }
+  }
+  throw new AiError(last);
+}
+
 /** Largest PDF sent to the AI (inline requests must stay under about 20 MB once encoded). */
 export const MAX_AI_PDF_BYTES = 15 * 1024 * 1024;
 

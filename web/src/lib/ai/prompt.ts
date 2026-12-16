@@ -45,8 +45,12 @@ export function farmContextText(c: FarmContext | null): string {
 /** What the app's own pages say about the question: admins' knowledge articles, approved library documents, farmers' posts. */
 export function referencesText(refs: AiReference[] | undefined): string {
   if (!refs?.length) return '';
-  const label = { knowledge: 'App knowledge article (written by the app team)', library: 'Approved library document', community: 'Farmer community post (experience, NOT verified)' };
-  return `\n\nReference material from this app. Prefer it over general knowledge when it answers the question, say which part you used (e.g. "according to the app's knowledge page on rice"), and don't present community posts as verified advice. Never copy pesticide or drug doses from it; refer to the label and an officer instead:\n`
+  const label: Record<AiReference['kind'], string> = {
+    knowledge: 'App knowledge article or file (written by the app team)', library: 'Approved library document', community: 'Farmer community post (experience, NOT verified)',
+    opportunity: 'Support opportunity listed in the app', alert: 'Current warning or notice in the app', coop: 'Cooperative listed in the app',
+    market: 'Market price recorded in the app', stats: 'Agricultural statistics in the app', disaster: 'Verified disaster report in the app',
+  };
+  return `\n\nReference material from this app (looked up first). Prefer it over general knowledge when it answers the question, say which part you used (e.g. "according to the app's knowledge page on rice"), and don't present community posts as verified advice. Never copy pesticide or drug doses from it; refer to the label and an officer instead:\n`
     + refs.map((r, i) => `[${i + 1}] ${label[r.kind]} — ${r.title}\n${r.text}`).join('\n\n');
 }
 

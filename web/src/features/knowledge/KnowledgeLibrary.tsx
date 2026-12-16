@@ -108,7 +108,7 @@ function EntryCard({ e, player, topicName, admin, onEdit, onDelete }: {
     <Card className="p-3">
       <div className="flex items-start gap-3">
         {to ? <Link to={to} className="flex min-w-0 flex-1 items-start gap-3"><Cover e={e} />{body}</Link>
-          : e.id.startsWith('main:') ? <Link to={`/knowledge/${e.sector}/${e.item}?topic=${e.topic}`} className="flex min-w-0 flex-1 items-start gap-3"><Cover e={e} />{body}</Link>
+          : e.id.startsWith('main:') ? <Link to={`/knowledge/${e.sector}/${e.item}/topics?topic=${e.topic}`} className="flex min-w-0 flex-1 items-start gap-3"><Cover e={e} />{body}</Link>
           : <div className="flex min-w-0 flex-1 items-start gap-3"><Cover e={e} />{body}</div>}
         <div className="flex shrink-0 flex-col items-center gap-1">
           <button type="button" aria-label={t(saved ? 'pdf.saved' : 'pdf.save')} aria-pressed={saved} onClick={() => setSaved(marks.toggle(e.id))} className="flex h-10 w-10 items-center justify-center rounded-xl text-ink-soft hover:bg-cream-100">
@@ -181,7 +181,7 @@ export function KnowledgeLibraryPage() {
   // Open on a tab that has something, the first time the lists arrive.
   const picked = useRef(!!params.get('tab'));
   useEffect(() => {
-    if (picked.current || !entries.data || !main.data) return;
+    if (picked.current || !(entries.data || entries.failed) || !(main.data || main.failed)) return;
     picked.current = true;
     const first = KINDS.find((k) => counts[k] > 0);
     if (first) setTab(first);
@@ -236,9 +236,15 @@ export function KnowledgeLibraryPage() {
             ))}
           </div>
         )}
-        {(entries.failed || main.failed) && <Card><ErrorState onRetry={() => { entries.reload(); main.reload(); }} /></Card>}
-        {(!entries.data || !main.data) && !entries.failed && <div className="space-y-3"><Skeleton className="h-28" /><Skeleton className="h-28" /></div>}
-        {entries.data && main.data && shown.length === 0 && (
+        {entries.failed && main.failed && <Card><ErrorState error={entries.error} onRetry={() => { entries.reload(); main.reload(); }} /></Card>}
+        {entries.failed !== main.failed && (
+          <div role="alert" className="flex items-center gap-3 rounded-2xl bg-harvest-50 px-4 py-3 text-sm text-harvest-700">
+            <span className="flex-1">{t('kl.partial')}</span>
+            <Button variant="secondary" onClick={() => { entries.reload(); main.reload(); }}>{t('common.retry')}</Button>
+          </div>
+        )}
+        {!(entries.data || entries.failed) || !(main.data || main.failed) ? <div className="space-y-3"><Skeleton className="h-28" /><Skeleton className="h-28" /></div> : null}
+        {(entries.data || main.data) && shown.length === 0 && (
           <Card><EmptyState icon={(() => { const I = KIND_ICON[tab]; return <I size={28} />; })()} title={q ? t('com.searchNone') : t('kl.empty')}
             action={admin && !q ? <Button onClick={() => setEditing('new')}><Plus size={18} aria-hidden />{t('kl.add')}</Button> : undefined} /></Card>
         )}
@@ -249,6 +255,11 @@ export function KnowledgeLibraryPage() {
           ))}
         </div>
         {shown.length > PER_PAGE && <Pager page={current} pages={pages} total={shown.length} onPage={(p) => { setPage(p); top.current?.scrollIntoView({ behavior: 'smooth' }); }} />}
+        {admin && (
+          <Link to={`/knowledge/${found.sector.id}/${found.item.id}/topics`} className="flex min-h-[52px] items-center gap-3 rounded-2xl border border-line bg-white px-4 font-semibold text-ink-soft">
+            <Pencil size={18} aria-hidden /><span className="flex-1">{t('kl.editGuides')}</span><ChevronRight size={18} aria-hidden />
+          </Link>
+        )}
         <Link to={`/assistant?q=${encodeURIComponent(t('know.askItem', { x: itemName }))}&k=${found.sector.id}:${found.item.id}${topic ? `:${topic}` : ''}`}
           className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-leaf-50 px-4 font-semibold text-leaf-800">
           <Sparkles size={20} aria-hidden /><span className="flex-1">{t('know.askAiAbout', { x: itemName })}</span><ChevronRight size={18} aria-hidden />
@@ -275,7 +286,7 @@ function EntrySheet({ sector, item, topics, entry, defaultKind, defaultTopic, on
   const { t, n, lang } = useI18n();
   const [full, setFull] = useState<(KnowledgeEntry & { images: string[]; body: string | null }) | null>(null);
   const [f, setF] = useState({ kind: entry?.kind ?? defaultKind, title: entry?.title ?? '', topic: entry?.topic ?? defaultTopic, publishedOn: entry?.publishedOn ?? todayIso(),
-    body: '', images: [] as string[], pdfUrl: entry?.pdfUrl ?? '', audioUrl: entry?.audioUrl ?? '', durationSec: entry?.durationSec ?? null as number | null, thumb: entry?.thumb ?? null as string | null, source: entry?.source ?? '' });
+    body: '', images: [] as string[], pdfUrl: entry?.pdfUrl ?? '', audioUrl: entry?.audioUrl ?? '', durationSec: entry?.durationSec ?? null as number | null, thumb: entry?.thumb ?? null as string | null, source: entry?.source ?? '', pdfText: null as string | null });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [audioBusy, setAudioBusy] = useState<number | null>(null);
@@ -309,7 +320,7 @@ function EntrySheet({ sector, item, topics, entry, defaultKind, defaultTopic, on
       const body = {
         sector, item, topic: f.topic, kind: f.kind, title: f.title.trim(), publishedOn: f.publishedOn,
         body: f.body.trim() || null, images: f.kind === 'article' || f.kind === 'image' ? f.images : [], thumb: thumb && thumb.length <= 45_000 ? thumb : thumb ? await smallThumb(thumb, 180) : null,
-        pdfUrl: f.kind === 'pdf' ? f.pdfUrl.trim() : null, audioUrl: f.kind === 'audio' ? f.audioUrl.trim() : null, durationSec: f.kind === 'audio' ? f.durationSec : null, source: f.source.trim() || null,
+        pdfUrl: f.kind === 'pdf' ? f.pdfUrl.trim() : null, ...(f.kind === 'pdf' && f.pdfText ? { pdfText: f.pdfText } : {}), audioUrl: f.kind === 'audio' ? f.audioUrl.trim() : null, durationSec: f.kind === 'audio' ? f.durationSec : null, source: f.source.trim() || null,
       };
       if (entry) await api.knowledgeEntries.update(entry.id, body); else await api.knowledgeEntries.create(body);
       onSaved();
@@ -331,7 +342,7 @@ function EntrySheet({ sector, item, topics, entry, defaultKind, defaultTopic, on
         {f.kind === 'pdf' && (
           <>
             <PdfField value={f.pdfUrl} onChange={(v) => setF((x) => ({ ...x, pdfUrl: v }))}
-              onFile={(file) => { if (file.size > 80 * 1024 * 1024) return; void import('../../lib/pdf').then(({ pdfThumbnail }) => pdfThumbnail(file, 240)).then((th) => setF((x) => ({ ...x, thumb: th }))).catch(() => undefined); }} />
+              onFile={(file) => { if (file.size > 80 * 1024 * 1024) return; void import('../../lib/pdf').then(({ pdfCoverAndText }) => pdfCoverAndText(file, 240)).then(({ thumbnail, text }) => setF((x) => ({ ...x, thumb: thumbnail, pdfText: text }))).catch(() => undefined); }} />
             <CoverField value={f.thumb} onChange={(v) => setF((x) => ({ ...x, thumb: v }))} pdfUrl={f.pdfUrl} />
           </>
         )}

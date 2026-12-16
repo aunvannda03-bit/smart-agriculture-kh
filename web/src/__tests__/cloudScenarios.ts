@@ -178,17 +178,14 @@ export function scenarios(env: Env) {
   });
 
   describe('Firebase mode: shared hub', () => {
-    it('publishes library documents only after a second person approves them', async () => {
-      await farmer('a1'); await farmer('a2'); const reader = await farmer('f1');
-      await setRole('a1', 'admin'); await setRole('a2', 'admin');
-      const a1 = as(person('a1')), a2 = as(person('a2'));
+    it('publishes a library document as soon as an admin adds it', async () => {
+      await farmer('a1'); const reader = await farmer('f1');
+      await setRole('a1', 'admin');
+      const a1 = as(person('a1'));
       const body = { publishedOn: '2026-01-15', titleKm: 'ការដាំស្រូវ', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' };
       expect((await reader.post('/admin/library', body)).status).toBe(403);
       const d = (await a1.post('/admin/library', body)).body.document;
-      await a1.post(`/admin/library/${d.id}/submit`);
-      expect((await a1.post(`/admin/library/${d.id}/approve`)).body.error).toBe('reviewer_must_differ');
-      expect((await reader.get(`/library/${d.id}`)).status).toBe(404);
-      expect((await a2.post(`/admin/library/${d.id}/approve`)).body.document.status).toBe('approved');
+      expect(d).toMatchObject({ status: 'approved', createdBy: 'a1', reviewedBy: 'a1' });
       expect((await reader.get('/library')).body.documents.map((x: { id: string }) => x.id)).toEqual([d.id]);
       await reader.put(`/library/${d.id}/bookmark`);
       expect((await reader.get('/library/bookmarks')).body.documents).toHaveLength(1);
@@ -300,7 +297,7 @@ export function scenarios(env: Env) {
       expect((await c.post('/ai/start')).body.models[0]).toBe('gemini-2.5-flash');
       await c.post('/ai/start');
       expect((await c.post('/ai/start')).body.error).toBe('ai_daily_limit');
-      expect((await c.get('/ai/status')).body).toEqual({ dailyLimit: 2, used: 2, remaining: 0 });
+      expect((await c.get('/ai/status')).body).toMatchObject({ dailyLimit: 2, used: 2, remaining: 0 });
       env.advance(24 * 3600_000);
       expect((await c.post('/ai/start')).status).toBe(200);
     });
@@ -314,19 +311,17 @@ export function scenarios(env: Env) {
     }
     const docBody = { publishedOn: '2026-01-15', titleKm: 'ការដាំស្រូវ', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' };
 
-    it('sends an edited library document back for a second approval, and deletes it', async () => {
+    it('keeps an edited library document published, and deletes it', async () => {
       const [a1, a2] = await admins();
       const reader = await farmer('f1');
       const d = (await a1.post('/admin/library', docBody)).body.document;
-      await a1.post(`/admin/library/${d.id}/submit`);
-      await a2.post(`/admin/library/${d.id}/approve`);
-      // a2 edits the approved text: it leaves the library until someone other than a2 approves it.
       const e = (await a2.patch(`/admin/library/${d.id}`, { titleKm: 'ការដាំស្រូវ (កែ)' })).body.document;
-      expect(e).toMatchObject({ status: 'draft', createdBy: 'a2', reviewedBy: null, titleKm: 'ការដាំស្រូវ (កែ)' });
+      expect(e).toMatchObject({ status: 'approved', createdBy: 'a1', reviewedBy: 'a2', titleKm: 'ការដាំស្រូវ (កែ)' });
+      expect((await reader.get('/library')).body.documents.map((x: { titleKm: string }) => x.titleKm)).toEqual(['ការដាំស្រូវ (កែ)']);
+      // Archived: out of the library (approving applies only to drafts).
+      await a1.post(`/admin/library/${d.id}/archive`);
       expect((await reader.get('/library')).body.documents).toEqual([]);
-      await a2.post(`/admin/library/${d.id}/submit`);
-      expect((await a2.post(`/admin/library/${d.id}/approve`)).body.error).toBe('reviewer_must_differ');
-      expect((await a1.post(`/admin/library/${d.id}/approve`)).body.document.status).toBe('approved');
+      expect((await a1.post(`/admin/library/${d.id}/approve`)).status).toBe(409);
       expect((await reader.patch(`/admin/library/${d.id}`, { titleKm: 'hack' })).status).toBe(403);
       expect((await reader.del(`/admin/library/${d.id}`)).status).toBe(403);
       expect((await a1.del(`/admin/library/${d.id}`)).status).toBe(200);

@@ -15,13 +15,16 @@ export function EmptyState({ icon, title, body, action }: { icon?: ReactNode; ti
   );
 }
 
-export function ErrorState({ onRetry }: { onRetry?: () => void }) {
+/** A failed load. With the error, it says what went wrong instead of always blaming the internet. */
+export function ErrorState({ onRetry, error }: { onRetry?: () => void; error?: unknown }) {
   const { t } = useI18n();
+  const code = (error as { code?: string } | null)?.code;
+  const known = code === 'forbidden' || code === 'index_needed' || code === 'app_check';
   return (
     <EmptyState
       icon={<WifiOff size={28} className="text-alert-500" />}
       title={t('state.errorTitle')}
-      body={t('state.errorBody')}
+      body={known ? t(`state.error.${code}` as 'state.error.forbidden') : t('state.errorBody')}
       action={onRetry && <Button variant="secondary" onClick={onRetry}>{t('common.retry')}</Button>}
     />
   );

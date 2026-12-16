@@ -175,12 +175,13 @@ describe('direct writes that skip the app are refused', () => {
     await assertFails(as('a1').doc('users/f1').update({ displayName: 'renamed' }));
   });
 
-  it('library text needs a second person to approve it, and farmers cannot publish', async () => {
+  it('admins publish library documents themselves, in their own name; farmers cannot', async () => {
     const approve = { status: 'approved', reviewedBy: 'a1', reviewedAt: at, updatedAt: at };
-    await assertFails(as('a1').doc('library/d1').update(approve));
     await assertFails(as('a2').doc('library/d1').update({ ...approve, reviewedBy: 'a1' }));
-    await assertFails(as('a2').doc('library/d1').update({ ...approve, reviewedBy: 'a2', titleKm: 'changed' }));
-    await assertSucceeds(as('a2').doc('library/d1').update({ ...approve, reviewedBy: 'a2' }));
+    await assertFails(as('a1').doc('library/d1').update({ ...approve, createdBy: 'a2' }));
+    await assertSucceeds(as('a1').doc('library/d1').update(approve));
+    await assertSucceeds(as('a1').doc('library/d3').set({ status: 'approved', createdBy: 'a1', reviewedBy: 'a1', titleKm: 'x' }));
+    await assertFails(as('a1').doc('library/d4').set({ status: 'approved', createdBy: 'a1', reviewedBy: null, titleKm: 'x' }));
     await assertFails(as('f1').doc('library/d2').set({ status: 'approved', createdBy: 'f1', reviewedBy: null }));
     await assertFails(as('f1').doc('library/d1').update({ titleKm: 'edited after approval' }));
   });

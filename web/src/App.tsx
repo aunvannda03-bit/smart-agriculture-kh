@@ -1,9 +1,10 @@
+import { useEffect } from 'react';
 import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { I18nProvider } from './i18n/I18nProvider';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppStateProvider } from './lib/AppState';
 import { AuthProvider, useAuth } from './lib/auth';
-import { AppShell, BrandMark } from './components/layout/AppShell';
+import { AppShell } from './components/layout/AppShell';
 import { HomePage } from './features/home/HomePage';
 import { AssistantPage } from './features/assistant/AssistantPage';
 import { CommunityPage, PostPage } from './features/community/CommunityPages';
@@ -41,10 +42,15 @@ import { AdminAiPage, AdminAuditPage, AdminCommunityPage, AdminHubPage, AdminLib
 // Single-file previews have no server rewrites, so they use hash routing; production uses clean URLs.
 const Router = import.meta.env.MODE === 'single' ? HashRouter : BrowserRouter;
 
+/** While the account loads: the same green screen as the opening animation (no white flash). */
 function Splash() {
+  useEffect(() => {
+    document.documentElement.dataset.appLoading = '1';
+    return () => { delete document.documentElement.dataset.appLoading; };
+  }, []);
   return (
-    <div className="flex min-h-screen items-center justify-center" role="status" aria-live="polite">
-      <div className="animate-pulse"><BrandMark /></div>
+    <div className="intro" role="status" aria-live="polite">
+      <div className="intro-center"><img src="/icon-192.png" alt="" className="intro-logo-still" /></div>
     </div>
   );
 }
@@ -125,8 +131,10 @@ export function AppRoutes() {
         <Route path="alerts" element={<AlertsPage />} />
         <Route path="knowledge" element={<KnowledgeHome />} />
         <Route path="knowledge/:sector" element={<KnowledgeSector />} />
-        <Route path="knowledge/:sector/:item" element={<KnowledgeItem />} />
+        {/* A crop or animal opens straight on its files (articles, PDFs, audio, pictures); topics page for admins' main articles */}
+        <Route path="knowledge/:sector/:item" element={<KnowledgeLibraryPage />} />
         <Route path="knowledge/:sector/:item/library" element={<KnowledgeLibraryPage />} />
+        <Route path="knowledge/:sector/:item/topics" element={<KnowledgeItem />} />
         <Route path="knowledge/entry/:id" element={<KnowledgeEntryPage />} />
         <Route path="opportunities" element={<OpportunitiesPage />} />
         <Route path="opportunities/:id" element={<OpportunityPage />} />

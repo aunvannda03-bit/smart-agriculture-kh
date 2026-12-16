@@ -103,6 +103,8 @@ const docBody = z.object({
   thumbnail: z.string().max(200_000).regex(/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/).nullish(),
   /** Free text when the category is "other". */
   categoryOther: optText(80),
+  /** Text read from the PDF in the app (for the AI's answers); not shown to readers. */
+  pdfText: z.string().max(60_000).nullish(),
 });
 const officerBody = z.object({
   name: z.string().trim().min(2).max(120), title: z.string().trim().min(2).max(120), organization: z.string().trim().min(2).max(160),
@@ -199,7 +201,8 @@ export async function handle(ctx: Ctx, method: string, url: string, body: unknow
     const code = (err as { code?: string } | null)?.code ?? '';
     if (/app.?check/i.test(`${code} ${(err as Error)?.message ?? ''}`)) return { status: 403, body: { error: 'app_check' } };
     if (/permission-denied/.test(code)) return { status: 403, body: { error: 'forbidden' } };
-    if (/unavailable|failed-precondition|deadline/.test(code)) return { status: 0, body: { error: 'network_error' } };
+    if (/failed-precondition/.test(code)) return { status: 500, body: { error: 'index_needed', message: (err as Error)?.message } };
+    if (/unavailable|deadline/.test(code)) return { status: 0, body: { error: 'network_error' } };
     console.error('[cloud]', err);
     return { status: 500, body: { error: 'request_failed' } };
   }
@@ -285,6 +288,13 @@ route('POST', '/me/onboarding', 'self:write', async ({ ctx, uid, body, now }) =>
 function nulls<T extends Record<string, unknown>>(o: T): Data {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v ?? null]));
 }
+// "Share my current location" (e.g. for an exact weather forecast): needs the location consent first.
+route('PUT', '/me/location', 'self:write', async ({ ctx, uid, body, now }) => {
+  const b = z.object({ latitude: z.number().min(9).max(15).nullable(), longitude: z.number().min(102).max(108).nullable() }).parse(body);
+  if (b.latitude != null && !(await currentConsents(ctx.store, uid)).location?.granted) throw forbidden('location_consent_required');
+  await ctx.store.commit([{ type: 'set', path: `profiles/${uid}`, merge: true, data: { latitude: b.latitude, longitude: b.latitude == null ? null : b.longitude, updatedAt: now.toISOString() } }]);
+  return { ok: true };
+});
 route('PUT', '/me/profile', 'self:write', async ({ ctx, uid, body, now }) => {
   const b = profileBody.parse(body);
   if (b.latitude != null || b.longitude != null) {
@@ -621,7 +631,7 @@ route('PUT', '/me/notifications/prefs', 'self:write', async (c) => {
 
 /* ---------------- Library (approved documents; staff review with four eyes) ---------------- */
 const summary = (d: Data & { id: string }) => {
-  const { bodyKm: _b, bodyEn: _e, ...s } = d;
+  const { bodyKm: _b, bodyEn: _e, pdfText: _p, ...s } = d;
   return { isDemo: false, reviewedAt: null, ...s };
 };
 const docFilter = (c: Call) => (d: Data) => {
@@ -646,7 +656,8 @@ route('GET', '/library/:id', 'self:read', async (c) => {
   const d = await c.ctx.store.get(`library/${id}`).catch(() => null);
   if (!d || (d.status !== 'approved' && !can(c.role, 'knowledge:manage'))) throw notFound();
   const bm = await c.ctx.store.get(`${sub(c.uid, 'bookmarks')}/${id}`);
-  return { document: { isDemo: false, reviewedAt: null, ...d, id }, bookmarked: !!bm };
+  const { pdfText: _p, ...doc } = d;
+  return { document: { isDemo: false, reviewedAt: null, ...doc, id }, bookmarked: !!bm };
 });
 route('PUT', '/library/:id/bookmark', 'self:write', async (c) => {
   const d = await c.ctx.store.get(`library/${c.params[0]}`).catch(() => null);
@@ -671,14 +682,15 @@ route('POST', '/admin/library', 'knowledge:manage', async (c) => {
   const b = docBody.parse(c.body);
   const id = c.ctx.store.newId('library');
   const at = c.now.toISOString();
-  const doc = { ...nulls(b), status: 'draft', createdBy: c.uid, reviewedBy: null, reviewedAt: null, isDemo: false, createdAt: at, updatedAt: at };
+  // Published at once: the admin who adds a document is trusted (no second reviewer).
+  const doc = { ...nulls(b), status: 'approved', createdBy: c.uid, reviewedBy: c.uid, reviewedAt: at, isDemo: false, createdAt: at, updatedAt: at };
   await c.ctx.store.commit([{ type: 'set', path: `library/${id}`, data: doc }, await audit(c, 'document.created', 'document', id)]);
   c.setStatus(201);
   return { document: { id, ...doc } };
 });
 const TRANSITIONS: Record<string, { from: string[]; to: string; action: string; fourEyes?: boolean }> = {
   submit: { from: ['draft'], to: 'in_review', action: 'document.submitted' },
-  approve: { from: ['in_review'], to: 'approved', action: 'document.approved', fourEyes: true },
+  approve: { from: ['draft', 'in_review'], to: 'approved', action: 'document.approved' },
   archive: { from: ['draft', 'in_review', 'approved'], to: 'archived', action: 'document.archived' },
   return: { from: ['in_review'], to: 'draft', action: 'document.returned' },
 };
@@ -701,9 +713,9 @@ route('POST', '/admin/library/:id/(submit|approve|archive|return)', 'knowledge:m
 // Cover image only (made in the app from page 1 of the PDF): no new review needed, the text is unchanged.
 route('PUT', '/admin/library/:id/thumbnail', 'knowledge:manage', async (c) => {
   const id = c.params[0];
-  const { thumbnail } = z.object({ thumbnail: z.string().max(200_000).regex(/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/) }).parse(c.body);
+  const b = z.object({ thumbnail: z.string().max(200_000).regex(/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/), pdfText: z.string().max(60_000).nullish() }).parse(c.body);
   if (!(await c.ctx.store.get(`library/${id}`))) throw notFound();
-  await c.ctx.store.commit([{ type: 'update', path: `library/${id}`, data: { thumbnail } }]);
+  await c.ctx.store.commit([{ type: 'update', path: `library/${id}`, data: b.pdfText ? { thumbnail: b.thumbnail, pdfText: b.pdfText } : { thumbnail: b.thumbnail } }]);
   return { ok: true };
 });
 route('PATCH', '/admin/library/:id', 'knowledge:manage', async (c) => {
@@ -711,9 +723,9 @@ route('PATCH', '/admin/library/:id', 'knowledge:manage', async (c) => {
   const b = docBody.partial().parse(c.body);
   const d = await c.ctx.store.get(`library/${id}`);
   if (!d) throw notFound();
-  if (d.status === 'archived') throw new HttpError(409, 'invalid_transition', 'Archived documents cannot be edited');
   const at = c.now.toISOString();
-  const patch = { ...nulls(b), status: 'draft', createdBy: c.uid, reviewedBy: null, reviewedAt: null, updatedAt: at };
+  // Edits stay published (an archived document stays archived until approved again).
+  const patch = { ...nulls(b), status: d.status === 'archived' ? 'archived' : 'approved', reviewedBy: c.uid, reviewedAt: at, updatedAt: at };
   await c.ctx.store.commit([{ type: 'update', path: `library/${id}`, data: patch }, await audit(c, 'document.edited', 'document', id, { previousStatus: d.status })]);
   return { document: { id, ...d, ...patch } };
 });
@@ -1113,7 +1125,7 @@ export interface FarmContext {
 route('GET', '/ai/status', 'self:read', async (c) => {
   const cfg = await aiConfig(c.ctx.store);
   const used = ((await c.ctx.store.get(`${sub(c.uid, 'aiUsage')}/${khDay(c.now)}`))?.count as number) ?? 0;
-  return { dailyLimit: cfg.dailyLimit, used, remaining: Math.max(0, cfg.dailyLimit - used) };
+  return { dailyLimit: cfg.dailyLimit, used, remaining: Math.max(0, cfg.dailyLimit - used), models: [...new Set([cfg.model, ...AI_FALLBACK_MODELS])] };
 });
 
 /** Counts one question against today's allowance and returns what the app needs to ask the model. */
@@ -1141,45 +1153,76 @@ route('POST', '/ai/start', 'self:write', async (c) => {
   return { models: [...new Set([cfg.model, ...AI_FALLBACK_MODELS])], context, references, remaining: cfg.dailyLimit - used - 1 };
 });
 
-export interface AiReference { kind: 'knowledge' | 'library' | 'community'; title: string; text: string }
+export interface AiReference { kind: 'knowledge' | 'library' | 'community' | 'opportunity' | 'alert' | 'coop' | 'market' | 'stats' | 'disaster'; title: string; text: string }
 /**
- * What the app itself knows about the question: knowledge articles written by admins, approved library
- * documents and farmers' community posts (marked as unverified). Matching is simple: the crop/animal named
- * in the question (Khmer or English) or the topic the farmer opened.
+ * What the app itself holds about the question, looked up before the AI answers: knowledge articles
+ * and files (with the text inside their PDFs), approved library documents (with PDF text), support
+ * opportunities, current warnings, cooperatives, market prices, the agricultural statistics, verified
+ * disaster reports and farmers' posts (marked as unverified). Everything is scored with the same
+ * same-or-similar word search; the crop/animal and topic the farmer came from count extra.
  */
 async function appReferences(store: Store, ask: { question?: string; sector?: string; item?: string; topic?: string }): Promise<AiReference[]> {
   const { SECTORS } = await import('../../data/knowledge');
-  const q = (ask.question ?? '').toLowerCase();
+  const question = ask.question ?? '';
   const strip = (s: string) => s.replace(/^(ដំណាំ|ការចិញ្ចឹម|ព័ត៌មានអំពី)/, '');
-  const items = new Map<string, { sector: string; item: string; km: string; en: string }>();
+  const itemName = new Map<string, string>();
+  for (const s of SECTORS) for (const g of s.groups) for (const it of g.items) itemName.set(`${s.id}__${it.id}`, `${it.km} ${strip(it.km)} ${it.en}`);
+  // Crops/animals named in the question (Khmer questions have no spaces, so names are matched directly).
+  const ql = question.toLowerCase();
+  const named: { key: string; words: string[] }[] = [];
   for (const s of SECTORS) for (const g of s.groups) for (const it of g.items) {
-    const hit = (ask.sector === s.id && ask.item === it.id) || (q && (q.includes(strip(it.km)) || (it.en.length > 3 && q.includes(it.en.toLowerCase()))));
-    if (hit && !s.flat) items.set(`${s.id}__${it.id}`, { sector: s.id, item: it.id, km: it.km, en: it.en });
-    if (hit && s.flat) items.set(`${s.id}__${it.id}`, { sector: s.id, item: it.id, km: it.km, en: it.en });
+    const words = [strip(it.km), ...(it.en.length > 3 ? [it.en.toLowerCase()] : [])].filter((w) => w.length > 1);
+    if (words.some((w) => ql.includes(w))) named.push({ key: `${s.id}__${it.id}`, words });
   }
-  if (q.includes('កៅស៊ូ') || q.includes('rubber')) for (const it of SECTORS.find((s) => s.id === 'rubber')!.groups[0].items) items.set(`rubber__${it.id}`, { sector: 'rubber', item: it.id, km: it.km, en: it.en });
-  const refs: AiReference[] = [];
-  const cut = (t: unknown, n = 1500) => String(t ?? '').slice(0, n);
-  for (const k of [...items.values()].slice(0, 4)) {
-    const arts = (await store.query('knowledge', [['sector', '==', k.sector], ['item', '==', k.item]])).map((r) => r.data)
-      .sort((a, b) => Number(b.topic === ask.topic) - Number(a.topic === ask.topic));
-    for (const a of arts.slice(0, 4)) refs.push({ kind: 'knowledge', title: `${k.km} (${k.en}) – ${a.topic}`, text: cut(a.bodyKm) });
-    // More articles and descriptions admins added under the same crop or animal.
-    const more = (await store.query('knowledgeEntries', [['sector', '==', k.sector], ['item', '==', k.item]])).map((r) => r.data)
-      .filter((e) => typeof e.body === 'string' && e.body.length > 20)
-      .sort((a, b) => Number(b.topic === ask.topic) - Number(a.topic === ask.topic));
-    for (const e of more.slice(0, 3)) refs.push({ kind: 'knowledge', title: `${k.km} – ${e.title}`, text: cut(e.body, 1200) });
+  const mentions = (text: string) => { const t = text.toLowerCase(); return named.some((n) => n.words.some((w) => t.includes(w))); };
+  const today = new Date().toISOString().slice(0, 10);
+  type Cand = { ref: AiReference; text: string; boost: number };
+  const cands: Cand[] = [];
+  const add = (kind: AiReference['kind'], title: string, body: string, boost = 0) => { if (body.trim()) cands.push({ ref: { kind, title, text: body }, text: `${title}\n${body}`, boost }); };
+  const safe = async (col: string, f?: Parameters<Store['query']>[1]) => (await store.query(col, f).catch(() => [])).map((r) => r.data);
+  const here = (d: Data) => (ask.sector && d.sector === ask.sector && d.item === ask.item ? (d.topic === ask.topic ? 0.6 : 0.35) : 0)
+    + (named.some((n) => n.key === `${d.sector}__${d.item}`) ? 0.6 : 0);
+
+  for (const a of await safe('knowledge')) add('knowledge', `${itemName.get(`${a.sector}__${a.item}`) ?? a.item} – ${a.topic}`, String(a.bodyKm ?? ''), here(a));
+  for (const e of await safe('knowledgeEntries')) add('knowledge', `${itemName.get(`${e.sector}__${e.item}`) ?? e.item} – ${e.title}`, [e.body, e.pdfText].filter(Boolean).join('\n'), here(e));
+  for (const d of await safe('library', [['status', '==', 'approved']])) add('library', `${d.titleKm}${d.publisher ? ` (${d.publisher})` : ''}`, [d.summaryKm, d.bodyKm, d.pdfText].filter(Boolean).join('\n'));
+  for (const o of await safe('opportunities', [['status', '==', 'active']])) if (!o.deadline || String(o.deadline) >= today) add('opportunity', `${o.title} (${o.organization ?? ''}${o.deadline ? `, deadline ${o.deadline}` : ''})`, String(o.description ?? ''));
+  for (const a of await safe('alerts', [['status', '==', 'active']])) if (String(a.validUntil) >= today) add('alert', `${a.title} (until ${a.validUntil})`, String(a.body ?? ''), 0.1);
+  for (const k of await safe('coops', [['status', '==', 'active']])) add('coop', `${k.name} (${k.provinceCode})`, [k.description, (k.products as string[] | undefined)?.join(', '), k.type].filter(Boolean).join(' · '));
+  const prices = await safe('prices');
+  for (const p of prices.sort((a, b) => String(b.observedOn).localeCompare(String(a.observedOn))).slice(0, 60)) add('market', `${p.productKm ?? p.product} – ${p.market ?? ''}`, `${p.price} ${p.currency}/${p.unit} on ${p.observedOn}${p.source ? ` (source: ${p.source})` : ''}`);
+  const st = (await store.get('stats/agri').catch(() => null)) ?? DEFAULT_AGRI_STATS;
+  // The statistics only when the question is about figures for the sector.
+  if (/ស្ថិតិ|សេដ្ឋកិច្ច|GDP|ផលិតផលក្នុងស្រុក|តម្លៃបន្ថែម|កំណើន|ភាគរយ|អនុវិស័យ|statistic|economy|growth|value added|share|sub-?sector/i.test(question))
+    add('stats', 'ស្ថិតិកសិកម្ម Agricultural statistics', `GDP share %: ${JSON.stringify(st.share)}\nValue added (billion riel): ${JSON.stringify(st.valueAdded)}\nGrowth % (constant prices): ${JSON.stringify(st.growth)}\nSub-sectors %: ${JSON.stringify(st.subsectors)}`, 0.5);
+  for (const d of await safe('disasters', [['published', '==', true]])) add('disaster', `${d.type} – ${d.provinceCode} (${String(d.createdAt).slice(0, 10)}, ${d.status})`, String(d.description ?? ''), 0.05);
+  for (const p of (await safe('posts', [['status', '==', 'active']])).slice(0, 300)) add('community', 'Farmer post', String(p.text ?? ''));
+
+  // Score: same or similar words in the question; the place the farmer came from counts extra.
+  const scored = cands.map((c) => ({ ...c, score: Math.max(question ? searchScore(question, c.text) : 0, c.boost > 0 ? 0 : mentions(c.text) ? 0.55 : 0) + c.boost }))
+    .filter((c) => c.score >= 0.5)
+    .sort((a, b) => b.score - a.score);
+  const out: AiReference[] = [];
+  const perKind = new Map<string, number>();
+  for (const c of scored) {
+    const n = perKind.get(c.ref.kind) ?? 0;
+    if (n >= (c.ref.kind === 'community' ? 2 : 4)) continue;
+    perKind.set(c.ref.kind, n + 1);
+    out.push({ ...c.ref, text: excerpt(c.ref.text, question, c.ref.kind === 'community' ? 600 : 1500) });
+    if (out.length >= 10) break;
   }
-  const words = [...items.values()].flatMap((k) => [strip(k.km), k.en.toLowerCase()]).filter((w) => w.length > 1);
-  if (words.length) {
-    const docs = (await store.query('library', [['status', '==', 'approved']])).map((r) => r.data)
-      .filter((d) => words.some((w) => [d.titleKm, d.titleEn, d.summaryKm, d.summaryEn].some((v) => typeof v === 'string' && v.toLowerCase().includes(w))));
-    for (const d of docs.slice(0, 3)) refs.push({ kind: 'library', title: `${d.titleKm} (${d.publisher})`, text: cut(d.summaryKm || d.bodyKm, 1200) });
-    const posts = (await store.query('posts', [['status', '==', 'active']])).map((r) => r.data)
-      .filter((p) => words.some((w) => String(p.text).toLowerCase().includes(w)));
-    for (const p of posts.slice(0, 3)) refs.push({ kind: 'community', title: 'Farmer post', text: cut(p.text, 600) });
-  }
-  return refs.slice(0, 10);
+  return out;
+}
+
+/** The part of a long text around the first word of the question it contains. */
+function excerpt(text: string, question: string, max: number): string {
+  if (text.length <= max) return text;
+  const words = question.split(/\s+/).filter((w) => w.length > 1);
+  const lower = text.toLowerCase();
+  let at = -1;
+  for (const w of words) { at = lower.indexOf(w.toLowerCase()); if (at >= 0) break; }
+  const start = Math.max(0, Math.min(text.length - max, at - Math.floor(max / 3)));
+  return `${start > 0 ? '…' : ''}${text.slice(start, start + max)}${start + max < text.length ? '…' : ''}`;
 }
 
 route('GET', '/admin/ai-config', 'users:manage', async (c) => ({ config: await aiConfig(c.ctx.store) }));
@@ -1591,12 +1634,12 @@ const kEntryBody = z.object({
   item: z.string().regex(/^[a-z_]{2,40}$/), topic: z.string().regex(/^[a-z_]{2,40}$/),
   kind: z.enum(KENTRY_KINDS), title: z.string().trim().min(2).max(200), publishedOn: isoDate,
   body: optText(30_000), images: z.array(dataImage(220_000)).max(4).default([]), thumb: dataImage(45_000).nullish(),
-  pdfUrl: httpsUrl.nullish(), audioUrl: httpsUrl.nullish(), durationSec: z.number().int().min(0).max(36_000).nullish(), source: optText(300),
+  pdfUrl: httpsUrl.nullish(), pdfText: z.string().max(60_000).nullish(), audioUrl: httpsUrl.nullish(), durationSec: z.number().int().min(0).max(36_000).nullish(), source: optText(300),
 }).superRefine((b, ctx) => {
   const need = b.kind === 'pdf' ? b.pdfUrl : b.kind === 'audio' ? b.audioUrl : b.kind === 'image' ? b.images.length > 0 : (b.body ?? '').length >= 5;
   if (!need) ctx.addIssue({ code: 'custom', message: `${b.kind} needs its content`, path: [b.kind] });
 });
-const kEntrySummary = ({ images, body, ...rest }: Data) => ({ ...rest, imageCount: Array.isArray(images) ? images.length : 0, excerpt: typeof body === 'string' ? body.slice(0, 160) : null });
+const kEntrySummary = ({ images, body, pdfText: _p, ...rest }: Data) => ({ ...rest, imageCount: Array.isArray(images) ? images.length : 0, excerpt: typeof body === 'string' ? body.slice(0, 160) : null });
 route('GET', '/knowledge/entries', 'self:read', async (c) => {
   const sector = c.q.get('sector'), item = c.q.get('item'), topic = c.q.get('topic');
   if (!sector || !item) throw badRequest('validation_error', 'sector and item are required');
@@ -1623,7 +1666,8 @@ route('PATCH', '/admin/knowledge/entries/:id', 'knowledge:manage', async (c) => 
   const prev = await c.ctx.store.get(`knowledgeEntries/${id}`);
   if (!prev) throw notFound();
   const b = kEntryBody.parse(c.body);
-  const doc = { ...nulls(b), images: b.images, createdBy: prev.createdBy, createdAt: prev.createdAt, updatedBy: c.uid, updatedAt: c.now.toISOString() };
+  // Keep the PDF's text when the same PDF stays (the edit form does not send it again).
+  const doc = { ...nulls(b), pdfText: b.pdfText ?? (b.pdfUrl === prev.pdfUrl ? prev.pdfText ?? null : null), images: b.images, createdBy: prev.createdBy, createdAt: prev.createdAt, updatedBy: c.uid, updatedAt: c.now.toISOString() };
   await c.ctx.store.commit([{ type: 'set', path: `knowledgeEntries/${id}`, data: doc }, await audit(c, 'knowledge.entry_edited', 'knowledgeEntry', id)]);
   return { entry: { id, ...doc } };
 });

@@ -22,14 +22,7 @@ export function BrandMark({ compact }: { compact?: boolean }) {
   const { t } = useI18n();
   return (
     <div className="flex items-center gap-3">
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-leaf-700 shadow-sm">
-        <svg viewBox="0 0 512 512" className="h-7 w-7" aria-hidden>
-          <path d="M256 392V214" stroke="#fff" strokeWidth="32" strokeLinecap="round" />
-          <path d="M256 268c-70 0-110-44-110-118 74 0 110 44 110 118Z" fill="#BFE5CD" />
-          <path d="M256 236c0-74 40-118 118-118 0 74-44 118-118 118Z" fill="#fff" />
-          <path d="M136 392h240" stroke="#E0A526" strokeWidth="32" strokeLinecap="round" />
-        </svg>
-      </span>
+      <img src="/icon-192.png" alt="" className="h-11 w-11 shrink-0 rounded-2xl shadow-sm" />
       {!compact && (
         <span className="min-w-0">
           <span className="block text-lg font-bold leading-tight text-leaf-900">{t('app.name')}</span>

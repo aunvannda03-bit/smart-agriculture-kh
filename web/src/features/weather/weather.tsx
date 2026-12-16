@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSun, Droplets, MapPin, PlugZap, RefreshCw, Sun, Thermometer, Umbrella, Wind } from 'lucide-react';
+import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSun, Droplets, Loader2, LocateFixed, MapPin, PlugZap, RefreshCw, Sun, Thermometer, Umbrella, Wind } from 'lucide-react';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Button, Card, Skeleton } from '../../components/ui/primitives';
 import { Notice } from '../../components/ui/states';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { api, ApiError, type Weather } from '../../lib/api';
-import { useAuth } from '../../lib/auth';
+import { errorMessage, useAuth } from '../../lib/auth';
+import { currentPosition, inCambodia } from '../../lib/geo';
 import { formatTime } from '../../lib/format';
 import { PROVINCES } from '../../data/provinces';
 
@@ -127,14 +128,58 @@ const weekday = (iso: string, lang: 'km' | 'en') => {
   return lang === 'km' ? ['អា', 'ច', 'អ', 'ព', 'ព្រ', 'សុ', 'ស'][d.getDay()] : d.toLocaleDateString('en-GB', { weekday: 'short' });
 };
 
+/** "Share my current location": the forecast then comes for the exact place, not the province centre. */
+function ShareLocationCard({ gps, onChanged }: { gps: boolean; onChanged: () => void }) {
+  const { t, lang } = useI18n();
+  const auth = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const share = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      const p = await currentPosition().catch(() => { throw new Error(t('dis.gpsFailed')); });
+      if (!inCambodia(p.lat, p.lng)) throw new Error(t('dis.gpsOutside'));
+      await api.setConsent('location', true);
+      await api.setLocation(Math.min(15, Math.max(9, p.lat)), Math.min(108, Math.max(102, p.lng)));
+      await auth.reloadMe();
+      onChanged();
+    } catch (e) { setMsg(e instanceof Error && !(e instanceof ApiError) ? e.message : errorMessage(lang, e)); } finally { setBusy(false); }
+  };
+  const stop = async () => {
+    setBusy(true);
+    try { await api.setLocation(null, null); await auth.reloadMe(); onChanged(); } catch (e) { setMsg(errorMessage(lang, e)); } finally { setBusy(false); }
+  };
+  return (
+    <Card className="space-y-2 p-4">
+      <div className="flex items-center gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-50 text-sky-700"><LocateFixed size={22} aria-hidden /></span>
+        <div className="min-w-0 flex-1">
+          <p className="font-bold">{gps ? t('wx.gpsOn') : t('wx.shareTitle')}</p>
+          <p className="text-sm text-ink-muted">{gps ? t('wx.gpsOnSub') : t('wx.shareSub')}</p>
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <Button className="flex-1" variant={gps ? 'secondary' : 'primary'} onClick={share} disabled={busy}>
+          {busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <LocateFixed size={18} aria-hidden />}{gps ? t('wx.updateLocation') : t('wx.shareLocation')}
+        </Button>
+        {gps && <Button variant="ghost" onClick={stop} disabled={busy}>{t('wx.stopLocation')}</Button>}
+      </div>
+      {msg && <p role="alert" className="text-sm font-semibold text-alert-700">{msg}</p>}
+    </Card>
+  );
+}
+
 export function LiveWeatherPage() {
   const { t, n, lang } = useI18n();
   const { state, reload } = useLiveWeather();
+  const [version, setVersion] = useState(0);
+  const refresh = () => { reload(); setVersion((v) => v + 1); };
   return (
     <>
-      <PageHeader back title={t('wx.title')} actions={<Button variant="ghost" size="icon" aria-label={t('common.retry')} onClick={reload}><RefreshCw size={20} aria-hidden /></Button>} />
+      <PageHeader back title={t('wx.title')} actions={<Button variant="ghost" size="icon" aria-label={t('common.retry')} onClick={refresh}><RefreshCw size={20} aria-hidden /></Button>} />
       <Page className="space-y-5 pt-5">
-        <LiveWeatherCard />
+        <LiveWeatherCard key={version} />
+        {state.status === 'ok' && <ShareLocationCard gps={state.data.location.basis === 'farm_gps'} onChanged={refresh} />}
         {state.status === 'ok' && (
           <>
             <section aria-labelledby="h24">
@@ -170,7 +215,6 @@ export function LiveWeatherPage() {
               <Card className="p-4"><p className="text-xs text-ink-muted">{t('wx.rain7past')}</p><p className="text-xl font-bold">{state.data.past7dRainMm != null ? `${n(state.data.past7dRainMm)} mm` : '—'}</p></Card>
               <Card className="p-4"><p className="text-xs text-ink-muted">{t('wx.rain7next')}</p><p className="text-xl font-bold">{n(Math.round(state.data.daily.reduce((s, d) => s + (d.rainMm ?? 0), 0) * 10) / 10)} mm</p></Card>
             </div>
-            {state.data.location.basis === 'province' && <Link to="/privacy" className="block text-sm font-semibold text-leaf-700">{t('wx.useGps')} →</Link>}
             <Notice tone="info">{t('wx.adviceNote')}</Notice>
           </>
         )}

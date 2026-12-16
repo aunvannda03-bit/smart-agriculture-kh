@@ -8,7 +8,8 @@ import { ConfirmDialog } from '../../components/ui/states';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { readStore, writeStore } from '../../lib/storage';
-import { useSpeechInput } from '../../lib/speech';
+import { useMic } from '../../lib/speech';
+import { mmss } from '../../lib/audio';
 import { api, cloudMode } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { AiError, MAX_AI_PDF_BYTES, askGemini, fileForAi, type AiTurn } from '../../lib/ai/gemini';
@@ -61,7 +62,7 @@ export function AssistantPage() {
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
-  const voice = useSpeechInput(lang, (text) => setInput((v) => (v ? `${v} ${text}` : text)));
+  const voice = useMic(lang, (text) => setInput((v) => (v ? `${v} ${text}` : text)));
 
   // Persist text only; object URLs for photos are session-scoped.
   useEffect(() => { if (!aiReady) writeStore('chat', messages.map(({ photoUrl: _p, ...m }) => m)); }, [messages, aiReady]);
@@ -246,6 +247,7 @@ export function AssistantPage() {
               <Button variant="ghost" size="icon" aria-label={t('scan.remove')} onClick={() => setPhoto(null)}><X size={18} aria-hidden /></Button>
             </div>
           )}
+          {!!voice.error && <p role="alert" className="mb-2 rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{/NotAllowed|Permission|denied/i.test(String((voice.error as Error)?.name ?? '') + String((voice.error as Error)?.message ?? '')) ? t('ai.micDenied') : t('ai.voiceFailed')}</p>}
           {attachErr && <p role="alert" className="mb-2 rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{attachErr}</p>}
           {attachOpen && (
             <div role="menu" className="mb-2 grid grid-cols-2 gap-2">
@@ -273,12 +275,12 @@ export function AssistantPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input, photo); } }}
-              placeholder={voice.listening ? t('ai.listening') : t('ai.placeholder')}
-              className="max-h-32 min-h-[48px] flex-1 resize-none bg-transparent px-1 py-3 text-base placeholder:text-ink-faint focus:outline-none"
+              placeholder={voice.listening ? `${t('ai.listening')} ${mmss(voice.seconds)} · ${t('ai.tapToStop')}` : voice.working ? t('ai.transcribing') : t('ai.placeholder')}
+              className="max-h-32 min-h-[48px] flex-1 resize-none border-0 bg-transparent px-1 py-3 text-base shadow-none outline-none ring-0 placeholder:text-ink-faint focus:border-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
             />
             {voice.supported && (
-              <button type="button" onClick={voice.listening ? voice.stop : voice.start} aria-label={t('ai.voice')} aria-pressed={voice.listening} className={clsx('flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl', voice.listening ? 'bg-alert-500 text-white' : 'text-leaf-700 hover:bg-leaf-50')}>
-                <Mic size={22} aria-hidden />
+              <button type="button" disabled={voice.working} onClick={voice.listening ? voice.stop : voice.start} aria-label={t('ai.voice')} aria-pressed={voice.listening} className={clsx('flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl', voice.listening ? 'animate-pulse bg-alert-500 text-white' : 'text-leaf-700 hover:bg-leaf-50')}>
+                {voice.working ? <Loader2 size={22} className="animate-spin" aria-hidden /> : <Mic size={22} aria-hidden />}
               </button>
             )}
             <button type="submit" disabled={(!input.trim() && !photo) || thinking} aria-label={t('ai.send')} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-leaf-700 text-white transition-colors hover:bg-leaf-800 disabled:bg-ink-faint/40">

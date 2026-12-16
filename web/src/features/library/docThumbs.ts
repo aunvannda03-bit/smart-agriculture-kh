@@ -35,11 +35,12 @@ export function useDocThumb(d: DocSummary, visible: boolean, canSave: boolean): 
     queue = queue.then(async () => {
       if (!alive) return;
       try {
-        const { fetchPdfBytes, pdfThumbnail } = await import('../../lib/pdf');
-        const url = await pdfThumbnail(await fetchPdfBytes(d.pdfUrl!), 300);
+        const { fetchPdfBytes, pdfCoverAndText } = await import('../../lib/pdf');
+        // An admin saves the cover and the PDF's text (for the AI) with the document, for everyone.
+        const { thumbnail: url, text } = await pdfCoverAndText(await fetchPdfBytes(d.pdfUrl!), 300);
         remember(d, url);
         if (alive) setImg(url);
-        if (canSave) await api.setDocThumbnail(d.id, url).catch(() => undefined);
+        if (canSave) await api.setDocThumbnail(d.id, url, text).catch(() => undefined);
       } catch { failed.add(d.id); }
     });
     return () => { alive = false; };

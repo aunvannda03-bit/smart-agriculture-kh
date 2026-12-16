@@ -151,7 +151,7 @@ export function KnowledgeItem() {
         <Link to={askLink(t('know.askItem', { x: itemName }), s.id, it.id)} className="flex min-h-[56px] items-center gap-3 rounded-2xl bg-leaf-700 px-4 font-semibold text-white">
           <Sparkles size={22} aria-hidden /><span className="flex-1">{t('know.askAiAbout', { x: itemName })}</span><ChevronRight size={18} aria-hidden />
         </Link>
-        <Link to={`/knowledge/${s.id}/${it.id}/library`} className="flex min-h-[56px] items-center gap-3 rounded-2xl border border-line bg-white px-4 font-semibold text-leaf-800 shadow-card">
+        <Link to={`/knowledge/${s.id}/${it.id}`} className="flex min-h-[56px] items-center gap-3 rounded-2xl border border-line bg-white px-4 font-semibold text-leaf-800 shadow-card">
           <Library size={22} aria-hidden /><span className="flex-1">{t('kl.openLibrary')}</span>
           {(extra.data?.length ?? 0) > 0 && <Badge tone="green">{n(extra.data!.length + (data.data?.length ?? 0))}</Badge>}
           <ChevronRight size={18} aria-hidden />
@@ -196,7 +196,7 @@ export function KnowledgeItem() {
                         // From the second document on, the topic's files are listed in the files page (tabs, search, audio player).
                         const more = (extra.data ?? []).filter((x) => x.topic === tp.id).length;
                         return more > 0 && (
-                          <Link to={`/knowledge/${s.id}/${it.id}/library?topic=${tp.id}`} className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-white px-4 font-semibold text-leaf-800 shadow-card">
+                          <Link to={`/knowledge/${s.id}/${it.id}?topic=${tp.id}`} className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-white px-4 font-semibold text-leaf-800 shadow-card">
                             <Library size={20} aria-hidden /><span className="flex-1">{t('kl.moreDocs', { n: n(more) })}</span><ChevronRight size={16} aria-hidden />
                           </Link>
                         );

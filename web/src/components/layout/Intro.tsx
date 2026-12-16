@@ -14,9 +14,19 @@ export function Intro() {
     sessionStorage.setItem(KEY, '1');
     if (Capacitor.isNativePlatform()) void import('@capacitor/splash-screen').then(({ SplashScreen }) => SplashScreen.hide({ fadeOutDuration: 150 })).catch(() => undefined);
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const t1 = setTimeout(() => setPhase('leave'), reduced ? 500 : 2100);
-    const t2 = setTimeout(() => setPhase('gone'), reduced ? 800 : 2650);
-    return () => { clearTimeout(t1); clearTimeout(t2); };
+    // Leave once the animation has played and the app has finished loading the account (max 12 s).
+    const started = Date.now();
+    let t2: ReturnType<typeof setTimeout>;
+    const t1 = setInterval(() => {
+      const played = Date.now() - started >= (reduced ? 500 : 2100);
+      const loading = document.documentElement.dataset.appLoading === '1' && Date.now() - started < 12_000;
+      if (played && !loading) {
+        clearInterval(t1);
+        setPhase('leave');
+        t2 = setTimeout(() => setPhase('gone'), reduced ? 300 : 550);
+      }
+    }, 100);
+    return () => { clearInterval(t1); clearTimeout(t2); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   if (phase === 'gone') return null;

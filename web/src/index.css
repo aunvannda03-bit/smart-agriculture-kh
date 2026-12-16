@@ -62,3 +62,4 @@
 @keyframes intro-breathe { 0%, 100% { transform: scale(.9); opacity: .8; } 50% { transform: scale(1.08); opacity: 1; } }
 @keyframes intro-float { 0% { transform: translateY(0) rotate(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-110vh) rotate(160deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .intro *, .intro { animation: none !important; transition: opacity .3s !important; } }
+.intro-logo-still { width: 132px; height: 132px; border-radius: 34px; box-shadow: 0 24px 50px -16px rgba(0,0,0,.55); }

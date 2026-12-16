@@ -22,6 +22,7 @@ import { imageToDataUrl } from '../../lib/image';
 import { formatShortDate } from '../../lib/format';
 import { PROVINCES } from '../../data/provinces';
 import { nearestProvince } from '../../data/provinceCentres';
+import { currentPosition, inCambodia } from '../../lib/geo';
 
 const DisasterMap = lazy(() => import('./DisasterMap'));
 
@@ -145,13 +146,6 @@ export function DisasterReportSection() {
 
 /* ---------------------------------------------------------------- new report */
 
-/** The phone's location. In the app, Android asks the farmer for permission the first time. */
-async function currentPosition(): Promise<{ lat: number; lng: number }> {
-  return new Promise((resolve, reject) => navigator.geolocation
-    ? navigator.geolocation.getCurrentPosition((p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }), reject, { enableHighAccuracy: true, timeout: 20_000 })
-    : reject(new Error('no geolocation')));
-}
-const inCambodia = (lat: number, lng: number) => lat >= 9 && lat <= 15.5 && lng >= 102 && lng <= 108.5;
 
 export function NewDisasterPage() {
   const { t, n, lang } = useI18n();

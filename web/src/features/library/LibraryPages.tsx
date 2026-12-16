@@ -64,20 +64,20 @@ function DocCard({ d, offline }: { d: DocSummary; offline?: boolean }) {
   const thumb = useDocThumb(d, visible, cloudMode && auth.can('knowledge:manage'));
   return (
     <Link ref={ref} to={docLink(d, lang)} className="block min-w-0">
-      <Card className="flex h-full gap-2 p-2 transition-shadow hover:shadow-lift">
-        <div className="relative aspect-[12/19] w-[40%] shrink-0 overflow-hidden rounded-xl border border-line/60 bg-white">
+      <Card className="flex h-full gap-3 p-2.5 transition-shadow hover:shadow-lift">
+        <div className="relative aspect-[12/17] w-[30%] max-w-[150px] shrink-0 overflow-hidden rounded-xl border border-line/60 bg-white">
           {thumb
             ? <img src={thumb} alt="" loading="lazy" className="h-full w-full object-contain" />
             : <span className={clsx('flex h-full w-full items-center justify-center', look.tint)}><look.Icon size={30} aria-hidden /></span>}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1 py-0.5">
-          <span className={clsx('inline-flex max-w-full items-center gap-1 self-start truncate rounded-full px-2 py-0.5 text-[11px] font-semibold', look.tint)}>
-            <look.Icon size={11} className="shrink-0" aria-hidden /><span className="truncate">{docCategoryLabel(d, t, lang)}</span>
+          <span className={clsx('inline-flex max-w-full items-center gap-1 self-start rounded-full px-2.5 py-1 text-xs font-semibold', look.tint)}>
+            <look.Icon size={13} className="shrink-0" aria-hidden /><span>{docCategoryLabel(d, t, lang)}</span>
           </span>
-          <p className="line-clamp-4 text-sm font-bold leading-snug">{title(d, lang)}</p>
+          <p className="line-clamp-4 text-base font-bold leading-snug">{title(d, lang)}</p>
           <div className="mt-auto flex items-center gap-1 text-ink-muted">
-            <CalendarDays size={11} className="hidden shrink-0 min-[400px]:block" aria-hidden />
-            <span className="whitespace-nowrap text-[10.5px] tabular-nums">{formatNumericDate(date, lang)}</span>
+            <CalendarDays size={13} className="shrink-0" aria-hidden />
+            <span className="whitespace-nowrap text-xs tabular-nums">{formatNumericDate(date, lang)}</span>
             {offline && <CloudOff size={12} className="shrink-0 text-sky-700" aria-label={t('lib.savedOffline')} />}
             {d.isDemo && <span className="shrink-0 font-semibold text-harvest-700">{t('common.demo')}</span>}
             <span className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-leaf-50 text-leaf-700"><ChevronRight size={14} aria-hidden /></span>
@@ -154,7 +154,7 @@ export function DocGrid({ docs, offlineIds }: { docs: DocSummary[]; offlineIds?:
           </select>
         </label>
       </div>
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {sorted.slice((current - 1) * perPage, current * perPage).map((d) => <DocCard key={d.id} d={d} offline={offlineIds?.has(d.id)} />)}
       </div>
       <Pager page={current} pages={pages} total={sorted.length} onPage={go} />
@@ -227,7 +227,7 @@ export function LibraryPage() {
         {tab !== 'offline' && live && (
           <>
             {list.failed && <Card><ErrorState onRetry={list.reload} /></Card>}
-            {!list.data && !list.failed && <div className="grid grid-cols-2 gap-2.5">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-36" />)}</div>}
+            {!list.data && !list.failed && <div className="grid grid-cols-1 gap-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-40" />)}</div>}
             {list.data?.length === 0 && <Card><EmptyState icon={<BookMarked size={28} />} title={t('lib.empty')} body={t('lib.emptySub')} /></Card>}
             {list.data && list.data.length > 0 && <DocGrid docs={list.data} offlineIds={offlineIds} />}
           </>
