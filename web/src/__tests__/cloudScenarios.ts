@@ -636,7 +636,9 @@ export function scenarios(env: Env) {
       await a.post('/admin/knowledge/entries', { ...base, kind: 'image', title: 'រូបភាព', images: ['data:image/jpeg;base64,AAAA', 'data:image/jpeg;base64,BBBB'], publishedOn: '2026-12-05' });
       await a.post('/admin/knowledge/entries', { ...base, kind: 'pdf', title: 'សៀវភៅ', pdfUrl: 'https://drive.google.com/file/d/def123456789/view', topic: 'variety' });
       const list = (await f.get('/knowledge/entries?sector=cultivation&item=rice')).body.entries;
-      expect(list.map((e: { kind: string }) => e.kind)).toEqual(['image', 'audio', 'pdf'].sort((x, y) => (x === 'image' ? -1 : y === 'image' ? 1 : 0)));
+      // Newest date first (audio and PDF share a date, so their order is not fixed).
+      expect(list[0].kind).toBe('image');
+      expect(list.map((e: { kind: string }) => e.kind).sort()).toEqual(['audio', 'image', 'pdf']);
       // Lists carry only a count of pictures, not the pictures.
       expect(list[0]).toMatchObject({ kind: 'image', imageCount: 2 });
       expect(list[0]).not.toHaveProperty('images');
