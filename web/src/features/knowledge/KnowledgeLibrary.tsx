@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Bookmark, BookmarkCheck, BookOpenText, CalendarDays, ChevronRight, Clock3, FileText, Filter, Headphones, Image as ImageIcon,
-  Loader2, Mic, Pause, Pencil, Play, Plus, Search, Sparkles, Trash2, X,
+  Library, Loader2, Mic, Pause, Pencil, Play, Plus, Search, Sparkles, Trash2, X,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
@@ -28,8 +28,10 @@ import { Pager } from '../library/LibraryPages';
 import { readerLink } from '../library/PdfReaderPage';
 
 const KINDS: KnowledgeEntryKind[] = ['article', 'pdf', 'audio', 'image'];
-const KIND_ICON: Record<KnowledgeEntryKind, typeof FileText> = { article: BookOpenText, pdf: FileText, audio: Headphones, image: ImageIcon };
-const PER_PAGE = 10;
+const KIND_ICON: Record<Tab, typeof FileText> = { all: Library, article: BookOpenText, pdf: FileText, audio: Headphones, image: ImageIcon };
+type Tab = KnowledgeEntryKind | 'all';
+const TABS: Tab[] = ['all', 'article', 'pdf', 'audio', 'image'];
+const PER_PAGE_OPTIONS = [10, 15, 20];
 
 /** Saved entries (on this phone). */
 const marks = {
@@ -91,7 +93,7 @@ function EntryCard({ e, player, topicName, admin, onEdit, onDelete }: {
   const isCurrent = player.current === e.id;
   const total = (isCurrent && player.duration) || e.durationSec || 0;
   const pos = isCurrent ? player.time : 0;
-  const to = e.kind === 'pdf' && e.pdfUrl ? readerLink(e.pdfUrl, e.title) : e.id.startsWith('main:') ? null : `/knowledge/entry/${e.id}`;
+  const to = e.kind === 'pdf' && e.pdfUrl ? readerLink(e.pdfUrl, e.title) : e.id.startsWith('main:') ? `/knowledge/entry/${e.id}?s=${e.sector}&i=${e.item}` : `/knowledge/entry/${e.id}`;
   const body = (
     <div className="min-w-0 flex-1 space-y-1">
       <span className="inline-block rounded-full bg-leaf-50 px-2 py-0.5 text-[11px] font-semibold text-leaf-800">{e.id.startsWith('main:') ? t('kl.mainArticle') : t(`kl.kind.${e.kind}` as MessageKey)}</span>
@@ -107,9 +109,7 @@ function EntryCard({ e, player, topicName, admin, onEdit, onDelete }: {
   return (
     <Card className="p-3">
       <div className="flex items-start gap-3">
-        {to ? <Link to={to} className="flex min-w-0 flex-1 items-start gap-3"><Cover e={e} />{body}</Link>
-          : e.id.startsWith('main:') ? <Link to={`/knowledge/${e.sector}/${e.item}/topics?topic=${e.topic}`} className="flex min-w-0 flex-1 items-start gap-3"><Cover e={e} />{body}</Link>
-          : <div className="flex min-w-0 flex-1 items-start gap-3"><Cover e={e} />{body}</div>}
+        <Link to={to} className="flex min-w-0 flex-1 items-start gap-3"><Cover e={e} />{body}</Link>
         <div className="flex shrink-0 flex-col items-center gap-1">
           <button type="button" aria-label={t(saved ? 'pdf.saved' : 'pdf.save')} aria-pressed={saved} onClick={() => setSaved(marks.toggle(e.id))} className="flex h-10 w-10 items-center justify-center rounded-xl text-ink-soft hover:bg-cream-100">
             {saved ? <BookmarkCheck size={20} className="text-leaf-700" aria-hidden /> : <Bookmark size={20} aria-hidden />}
@@ -154,7 +154,8 @@ export function KnowledgeLibraryPage() {
   const [typed, setTyped] = useState('');
   const q = useDebounced(typed.trim());
   const topic = params.get('topic') ?? '';
-  const [tab, setTab] = useState<KnowledgeEntryKind>((params.get('tab') as KnowledgeEntryKind) || 'article');
+  const [tab, setTab] = useState<Tab>((params.get('tab') as Tab) || 'all');
+  const [perPage, setPerPage] = useState<number>(() => readStore('klPerPage', 10));
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<KnowledgeEntry | 'new' | null>(null);
   const [deleting, setDeleting] = useState<KnowledgeEntry | null>(null);
@@ -171,26 +172,19 @@ export function KnowledgeLibraryPage() {
     return [...mains, ...(entries.data ?? [])];
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [main.data, entries.data, lang]);
-  const counts = useMemo(() => Object.fromEntries(KINDS.map((k) => [k, all.filter((e) => e.kind === k && (!topic || e.topic === topic)).length])), [all, topic]);
+  const counts = useMemo(() => Object.fromEntries(TABS.map((k) => [k, all.filter((e) => (k === 'all' || e.kind === k) && (!topic || e.topic === topic)).length])), [all, topic]);
   const shown = useMemo(() => {
-    const list = all.filter((e) => e.kind === tab && (!topic || e.topic === topic));
+    const list = all.filter((e) => (tab === 'all' || e.kind === tab) && (!topic || e.topic === topic))
+      .sort((a, b) => b.publishedOn.localeCompare(a.publishedOn));
     return searchItems(list, q, (e) => [e.title, e.excerpt ?? '', topicName(e.topic)].join(' ')).map((x) => x.item);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, tab, topic, q]);
-  useEffect(() => setPage(1), [tab, topic, q]);
-  // Open on a tab that has something, the first time the lists arrive.
-  const picked = useRef(!!params.get('tab'));
-  useEffect(() => {
-    if (picked.current || !(entries.data || entries.failed) || !(main.data || main.failed)) return;
-    picked.current = true;
-    const first = KINDS.find((k) => counts[k] > 0);
-    if (first) setTab(first);
-  }, [entries.data, main.data, counts]);
+  useEffect(() => setPage(1), [tab, topic, q, perPage]);
 
   if (!live || !found) return <><PageHeader back title={t('kl.title')} /><Page className="pt-5"><Card><EmptyState title={t('kl.title')} body={t('common.signInToUse')} /></Card></Page></>;
   const admin = auth.can('knowledge:manage');
   const itemName = label(found.item, lang);
-  const pages = Math.max(1, Math.ceil(shown.length / PER_PAGE));
+  const pages = Math.max(1, Math.ceil(shown.length / perPage));
   const current = Math.min(page, pages);
   const usedTopics = topics.filter((tp) => all.some((e) => e.topic === tp.id));
   const setTopic = (v: string) => { const p = new URLSearchParams(params); if (v) p.set('topic', v); else p.delete('topic'); setParams(p, { replace: true }); };
@@ -201,7 +195,7 @@ export function KnowledgeLibraryPage() {
         actions={admin ? <Button size="icon" aria-label={t('kl.add')} onClick={() => setEditing('new')}><Plus size={22} aria-hidden /></Button> : undefined} />
       <Page className="space-y-4 pb-10 pt-4">
         <div ref={top} className="scrollbar-none -mx-4 flex scroll-mt-24 gap-2 overflow-x-auto px-4 pb-1" role="tablist" aria-label={t('kl.title')}>
-          {KINDS.map((k) => {
+          {TABS.map((k) => {
             const Icon = KIND_ICON[k];
             return (
               <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
@@ -221,7 +215,7 @@ export function KnowledgeLibraryPage() {
           {!found.sector.flat && (
             <label className="relative flex h-12 shrink-0 items-center gap-1 rounded-2xl border border-line bg-white pl-3 pr-2 text-sm font-semibold text-leaf-800">
               <Filter size={16} aria-hidden /><span className="sr-only">{t('kl.filterTopic')}</span>
-              <select value={topic} onChange={(e) => setTopic(e.target.value)} className="max-w-[7.5rem] truncate bg-transparent focus:outline-none">
+              <select value={topic} onChange={(e) => setTopic(e.target.value)} className="max-w-[7.5rem] truncate bg-transparent focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0">
                 <option value="">{t('kl.filterTopic')}</option>
                 {topics.map((tp) => <option key={tp.id} value={tp.id}>{label(tp, lang)}</option>)}
               </select>
@@ -239,7 +233,7 @@ export function KnowledgeLibraryPage() {
         {entries.failed && main.failed && <Card><ErrorState error={entries.error} onRetry={() => { entries.reload(); main.reload(); }} /></Card>}
         {entries.failed !== main.failed && (
           <div role="alert" className="flex items-center gap-3 rounded-2xl bg-harvest-50 px-4 py-3 text-sm text-harvest-700">
-            <span className="flex-1">{t('kl.partial')}</span>
+            <span className="flex-1">{t('kl.partial')} {errorMessage(lang, entries.failed ? entries.error : main.error)}</span>
             <Button variant="secondary" onClick={() => { entries.reload(); main.reload(); }}>{t('common.retry')}</Button>
           </div>
         )}
@@ -249,16 +243,21 @@ export function KnowledgeLibraryPage() {
             action={admin && !q ? <Button onClick={() => setEditing('new')}><Plus size={18} aria-hidden />{t('kl.add')}</Button> : undefined} /></Card>
         )}
         <div className="space-y-3">
-          {shown.slice((current - 1) * PER_PAGE, current * PER_PAGE).map((e) => (
+          {shown.slice((current - 1) * perPage, current * perPage).map((e) => (
             <EntryCard key={e.id} e={e} player={player} topicName={topic ? '' : topicName(e.topic)} admin={admin && !e.id.startsWith('main:')}
               onEdit={() => setEditing(e)} onDelete={() => setDeleting(e)} />
           ))}
         </div>
-        {shown.length > PER_PAGE && <Pager page={current} pages={pages} total={shown.length} onPage={(p) => { setPage(p); top.current?.scrollIntoView({ behavior: 'smooth' }); }} />}
-        {admin && (
-          <Link to={`/knowledge/${found.sector.id}/${found.item.id}/topics`} className="flex min-h-[52px] items-center gap-3 rounded-2xl border border-line bg-white px-4 font-semibold text-ink-soft">
-            <Pencil size={18} aria-hidden /><span className="flex-1">{t('kl.editGuides')}</span><ChevronRight size={18} aria-hidden />
-          </Link>
+        {shown.length > 0 && (
+          <>
+            <label className="flex h-11 w-fit items-center gap-2 rounded-2xl border border-line bg-white pl-3 pr-2 text-sm">
+              <Filter size={16} className="text-leaf-700" aria-hidden /><span className="text-ink-muted">{t('kl.perPage')}</span>
+              <select value={perPage} onChange={(e) => { const v = Number(e.target.value); setPerPage(v); writeStore('klPerPage', v); }} className="bg-transparent font-bold text-leaf-800 focus:outline-none focus-visible:ring-0">
+                {PER_PAGE_OPTIONS.map((v) => <option key={v} value={v}>{v}</option>)}
+              </select>
+            </label>
+            <Pager page={current} pages={pages} total={shown.length} onPage={(p) => { setPage(p); top.current?.scrollIntoView({ behavior: 'smooth' }); }} />
+          </>
         )}
         <Link to={`/assistant?q=${encodeURIComponent(t('know.askItem', { x: itemName }))}&k=${found.sector.id}:${found.item.id}${topic ? `:${topic}` : ''}`}
           className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-leaf-50 px-4 font-semibold text-leaf-800">
@@ -267,7 +266,7 @@ export function KnowledgeLibraryPage() {
       </Page>
       {admin && editing && (
         <EntrySheet sector={found.sector.id} item={found.item.id} topics={topics.map((tp) => ({ id: tp.id, name: found.sector.flat ? itemName : label(tp, lang) }))}
-          entry={editing === 'new' ? null : editing} defaultKind={tab} defaultTopic={topic || topics[0]?.id || 'general'}
+          entry={editing === 'new' ? null : editing} defaultKind={tab === 'all' ? 'article' : tab} defaultTopic={topic || topics[0]?.id || 'general'}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); entries.reload(); }} />
       )}
       <ConfirmDialog open={!!deleting} danger title={t('adm.deleteTitle')} body={t('adm.deleteBody')} confirmLabel={t('form.delete')}
@@ -386,8 +385,21 @@ function EntrySheet({ sector, item, topics, entry, defaultKind, defaultTopic, on
 export function KnowledgeEntryPage() {
   const { id = '' } = useParams();
   const { t, lang } = useI18n();
-  const live = useAuth().status === 'signedIn';
-  const data = useApi(() => api.knowledgeEntries.get(id).then((r) => r.entry), [id], live);
+  const auth = useAuth();
+  const live = auth.status === 'signedIn';
+  const [params] = useSearchParams();
+  // A topic's main article ("main:<id>") comes from the topic list; other files have their own record.
+  const isMain = id.startsWith('main:');
+  const data = useApi(async (): Promise<KnowledgeEntry & { images?: string[]; body?: string | null }> => {
+    if (!isMain) return (await api.knowledgeEntries.get(id)).entry;
+    const s = params.get('s') ?? '', i = params.get('i') ?? '';
+    const a = (await api.knowledge.list(s, i)).articles.find((x) => `main:${x.id}` === id);
+    if (!a) throw new Error('not found');
+    const f = findItem(s, i);
+    const tp = f ? topicsFor(f.sector).find((x) => x.id === a.topic) : null;
+    return { id, sector: a.sector, item: a.item, topic: a.topic, kind: 'article', title: f?.sector.flat ? label(f.item, lang) : tp ? label(tp, lang) : a.topic, publishedOn: a.updatedAt.slice(0, 10),
+      thumb: null, pdfUrl: a.pdfUrl ?? null, audioUrl: null, durationSec: null, source: a.source, images: a.images ?? [], body: a.bodyKm, createdAt: a.updatedAt, updatedAt: a.updatedAt };
+  }, [id, lang], live);
   const [big, setBig] = useState<string | null>(null);
   const player = usePlayer();
   const e = data.data;
@@ -410,7 +422,7 @@ export function KnowledgeEntryPage() {
               </div>
             )}
             {e.kind === 'audio' && <EntryCard e={e} player={player} topicName="" admin={false} />}
-            {e.kind === 'pdf' && e.pdfUrl && (
+            {(e.kind === 'pdf' || isMain) && e.pdfUrl && (
               <Link to={readerLink(e.pdfUrl, e.title)} className="flex min-h-[56px] items-center gap-3 rounded-2xl bg-leaf-700 px-4 font-semibold text-white">
                 <FileText size={22} aria-hidden /><span className="flex-1">{t('lib.openPdf')}</span><ChevronRight size={18} aria-hidden />
               </Link>
@@ -421,6 +433,9 @@ export function KnowledgeEntryPage() {
               </Card>
             )}
             <p className="text-xs text-ink-muted">{e.source ? `${t('adm.source')}: ${e.source} · ` : ''}{formatNumericDate(new Date(`${e.publishedOn}T00:00:00`), lang)}</p>
+            {isMain && auth.can('knowledge:manage') && (
+              <Link to={`/knowledge/${e.sector}/${e.item}/topics?topic=${e.topic}`} className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold text-leaf-700"><Pencil size={16} aria-hidden />{t('adm.edit')}</Link>
+            )}
             {found && (
               <Link to={`/assistant?q=${encodeURIComponent(t('know.askTopic', { x: label(found.item, lang), y: e.title }))}&k=${e.sector}:${e.item}:${e.topic}`}
                 className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-leaf-50 px-4 font-semibold text-leaf-800">

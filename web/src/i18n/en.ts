@@ -1445,4 +1445,9 @@ export const en: Record<MessageKey, string> = {
   'ai.transcribing': "Writing down what you said...",
   'ai.micDenied': "Please allow the app to use the microphone (Settings → Apps → Smart Agriculture → Permissions).",
   'ai.voiceFailed': "Could not understand the recording. Try again or type.",
+  'com.deletePost': "Delete post",
+  'com.deletePostBody': "This post will be removed from the farmer chat for everyone.",
+  'kl.tab.all': "All",
+  'kl.searchIn.all': "Search files...",
+  'kl.perPage': "Per page:",
 };

@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { GuestSignInCard } from '../account/GuestSignIn';
 import { Link, useNavigate } from 'react-router-dom';
-import { BarChart3, Bell, CloudRain, BookOpen, BookOpenText, Building2, ChevronRight, Handshake, MessagesSquare, Store, Tractor, Wallet, CloudSun, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, SendHorizonal, Siren, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { BarChart3, Bell, CloudRain, Loader2, BookOpen, BookOpenText, Building2, ChevronRight, Handshake, MessagesSquare, Store, Tractor, Wallet, CloudSun, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, SendHorizonal, Siren, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { Badge, Card, DemoBadge, IconTile, SectionHeader, type Tone } from '../../components/ui/primitives';
-import { FarmScene } from '../../components/illustrations/FarmScene';
 import { LanguageSwitch, Page } from '../../components/layout/AppShell';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
@@ -80,12 +79,20 @@ function Greeting() {
   const unread = useUnreadCount();
   const now = new Date();
   return (
-    <div className="flex items-center gap-3 pb-4 pt-5">
-      <Link to="/farm" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-leaf-500 to-leaf-800 text-xl font-bold text-white ring-4 ring-white" aria-label={t('nav.farm')}>
+    <div className="relative isolate -mx-4 flex items-center gap-3 overflow-hidden px-4 pb-4 pt-5 sm:-mx-6 sm:px-6">
+      {/* Soft sky with leaves behind the greeting */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-[#e3f3ff] via-[#eef8ee] to-transparent" />
+      <svg aria-hidden viewBox="0 0 120 80" className="pointer-events-none absolute -right-3 -top-2 -z-10 h-24 w-36 opacity-80">
+        <path d="M120 0C88 4 70 22 66 44c22-2 42-14 54-36Z" fill="#7cc576" />
+        <path d="M120 22c-20 6-30 18-32 34 16-2 28-10 32-24Z" fill="#a6db8f" />
+        <path d="M96 0c-6 14-20 22-36 22C66 10 78 2 96 0Z" fill="#b9e4a4" />
+      </svg>
+      <Link to="/farm" className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#3bb54a] to-[#17692f] text-xl font-bold text-white shadow-card ring-4 ring-white" aria-label={t('nav.farm')}>
         {farmer.initials}
+        <svg aria-hidden viewBox="0 0 24 24" className="absolute -bottom-1 -right-1 h-6 w-6"><path d="M22 2C11 2 4 8 4 17c0 2 .5 3.5 1 5 1-6 5-10 11-12-5 3-8 7-9 12 9 0 15-8 15-20Z" fill="#8bd16b" stroke="#fff" strokeWidth="1.5" /></svg>
       </Link>
       <div className="min-w-0 flex-1">
-        <p className="text-sm text-ink-muted">{t(`greeting.${dayPart(now)}`)} 👋</p>
+        <p className="text-sm font-semibold text-leaf-700">{t(`greeting.${dayPart(now)}`)} 👋</p>
         <p className="truncate text-xl font-bold">{farmer.name}</p>
         <p className="flex items-center gap-1 truncate text-xs text-ink-muted">
           <MapPin size={13} aria-hidden /> {[farmer.district, farmer.province].filter(Boolean).join(', ')} · {formatLongDate(now, lang)}
@@ -93,7 +100,7 @@ function Greeting() {
       </div>
       <div className="flex items-center gap-2">
         <span className="hidden sm:block lg:hidden"><LanguageSwitch /></span>
-        <Link to="/notifications" aria-label={unread ? `${t('mod.notifications')} (${unread})` : t('mod.notifications')} className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-white text-ink-soft">
+        <Link to="/notifications" aria-label={unread ? `${t('mod.notifications')} (${unread})` : t('mod.notifications')} className="relative flex h-12 w-12 items-center justify-center rounded-full bg-white text-ink-soft shadow-card">
           <Bell size={22} aria-hidden />
           {unread > 0 && <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-alert-500 px-1 text-xs font-bold text-white" aria-hidden>{unread > 9 ? '9+' : unread}</span>}
         </Link>
@@ -112,16 +119,20 @@ function AskHero() {
     navigate(q.trim() ? `/assistant?q=${encodeURIComponent(q.trim())}` : '/assistant');
   };
   return (
-    <section aria-labelledby="hero-title" className="relative overflow-hidden rounded-4xl bg-gradient-to-br from-leaf-700 via-leaf-800 to-leaf-900 text-white shadow-lift">
-      <FarmScene className="pointer-events-none absolute inset-x-0 bottom-0 h-44 w-full opacity-90 sm:h-52" />
-      <div className="relative p-5 pb-40 sm:p-7 sm:pb-48">
+    <section aria-labelledby="hero-title" className="relative overflow-hidden rounded-4xl bg-gradient-to-br from-[#2f9a3c] via-[#22843a] to-[#17692f] text-white shadow-lift">
+      {/* Rice field with smart-farming symbols (picture), fading into the green at the top. */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 aspect-[734/360]">
+        <img src="/home-hero.webp" alt="" className="h-full w-full object-cover object-bottom" />
+        <div className="absolute inset-x-0 top-0 h-2/5 bg-gradient-to-b from-[#22843a] to-transparent" />
+      </div>
+      <div className="relative p-5 pb-[46%] sm:p-7 sm:pb-[44%]">
         <div className="flex items-center justify-between gap-2">
           <Badge className="bg-white/15 text-white"><Sparkles size={12} aria-hidden />{t('ai.title')}</Badge>
           <span className="sm:hidden"><LanguageSwitch tone="onDark" /></span>
         </div>
         <h2 id="hero-title" className="mt-3 max-w-md text-2xl font-bold sm:text-3xl">{t('home.heroTitle')}</h2>
-        <p className="mt-1 text-sm text-leaf-100">{t('home.heroSub')}</p>
-        <form onSubmit={submit} className="mt-5 flex items-center gap-2 rounded-2xl bg-white p-1.5 shadow-lift">
+        <p className="mt-1 text-sm text-white/90">{t('home.heroSub')}</p>
+        <form onSubmit={submit} className="mt-5 flex items-center gap-2 rounded-full bg-white p-1.5 pl-2 shadow-lift">
           <label htmlFor="home-ask" className="sr-only">{t('home.heroTitle')}</label>
           <input
             id="home-ask"
@@ -131,11 +142,11 @@ function AskHero() {
             className="h-12 min-w-0 flex-1 bg-transparent px-3 text-base text-ink placeholder:text-ink-faint focus:outline-none"
           />
           {voice.supported && (
-            <button type="button" onClick={voice.listening ? voice.stop : voice.start} aria-label={t('ai.voice')} aria-pressed={voice.listening} className={`flex h-12 w-12 items-center justify-center rounded-xl ${voice.listening ? 'bg-alert-500 text-white' : 'text-leaf-700 hover:bg-leaf-50'}`}>
-              <Mic size={22} aria-hidden />
+            <button type="button" disabled={voice.working} onClick={voice.listening ? voice.stop : voice.start} aria-label={t('ai.voice')} aria-pressed={voice.listening} className={`flex h-12 w-12 items-center justify-center rounded-xl ${voice.listening ? 'animate-pulse bg-alert-500 text-white' : 'text-leaf-700 hover:bg-leaf-50'}`}>
+              {voice.working ? <Loader2 size={22} className="animate-spin" aria-hidden /> : <Mic size={22} aria-hidden />}
             </button>
           )}
-          <button type="submit" aria-label={t('ai.send')} className="flex h-12 w-12 items-center justify-center rounded-xl bg-leaf-700 text-white hover:bg-leaf-800">
+          <button type="submit" aria-label={t('ai.send')} className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-[#2f9a3c] to-[#17692f] text-white shadow-card hover:brightness-110">
             <SendHorizonal size={20} aria-hidden />
           </button>
         </form>

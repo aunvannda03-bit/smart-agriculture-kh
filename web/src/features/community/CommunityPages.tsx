@@ -44,13 +44,18 @@ function Author({ name, role, at }: { name: string | null; role: CommunityPost['
   );
 }
 
-function PostCard({ p }: { p: CommunityPost }) {
+function PostCard({ p, onDelete }: { p: CommunityPost; onDelete?: () => void }) {
   const { t, n, lang } = useI18n();
   const prov = PROVINCES.find((x) => x.code === p.provinceCode);
   return (
     <Link to={`/community/${p.id}`} className="block">
       <Card className="space-y-2 p-4 transition-shadow hover:shadow-lift">
         <div className="flex flex-wrap items-center gap-2">
+          {onDelete && (
+            // Admins and moderators (and the author) can take a post down straight from the list.
+            <button type="button" aria-label={t('com.deletePost')} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onDelete(); }}
+              className="order-last ml-auto flex h-10 w-10 items-center justify-center rounded-xl text-alert-700 hover:bg-alert-50"><Trash2 size={18} aria-hidden /></button>
+          )}
           <Badge tone="blue">{t(`com.topic.${p.topic}` as MessageKey)}</Badge>
           {p.match && <Badge tone={p.match === 'exact' ? 'green' : 'gray'}>{t(p.match === 'exact' ? 'com.matchExact' : 'com.matchSimilar')}</Badge>}
           {prov && <span className="text-xs text-ink-muted">{lang === 'km' ? prov.km : prov.en}</span>}
@@ -67,7 +72,10 @@ function PostCard({ p }: { p: CommunityPost }) {
 
 export function CommunityPage() {
   const { t, lang } = useI18n();
-  const live = useAuth().status === 'signedIn';
+  const auth = useAuth();
+  const live = auth.status === 'signedIn';
+  const mod = auth.can('content:moderate');
+  const [deleting, setDeleting] = useState<CommunityPost | null>(null);
   const [topic, setTopic] = useState<PostTopic | ''>('');
   const [searching, setSearching] = useState(false);
   const [typed, setTyped] = useState('');
@@ -119,7 +127,10 @@ export function CommunityPage() {
         {list.data?.length === 0 && q && <Card><EmptyState icon={<Search size={28} />} title={t('com.searchNone')} body={t('com.searchNoneSub')} /></Card>}
         {list.data?.length === 0 && !q && <Card><EmptyState icon={<UsersRound size={28} />} title={t('com.empty')} body={t('com.emptySub')}
           action={<Button onClick={() => setWriting(true)}><Plus size={18} aria-hidden />{t('com.new')}</Button>} /></Card>}
-        <div className="space-y-3">{list.data?.map((p) => <PostCard key={p.id} p={p} />)}</div>
+        <div className="space-y-3">{list.data?.map((p) => <PostCard key={p.id} p={p} onDelete={mod || p.mine ? () => setDeleting(p) : undefined} />)}</div>
+        <ConfirmDialog open={!!deleting} danger title={t('com.deletePost')} body={t('com.deletePostBody')} confirmLabel={t('form.delete')}
+          onCancel={() => setDeleting(null)}
+          onConfirm={async () => { const id = deleting!.id; setDeleting(null); await api.community.remove(id).catch(() => undefined); list.reload(); }} />
       </Page>
       <Sheet open={writing} title={t('com.new')} onClose={() => setWriting(false)}>
         <form onSubmit={submit} className="space-y-4" noValidate>
