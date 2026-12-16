@@ -137,15 +137,39 @@ export async function firebaseGuestSignIn(): Promise<string> {
 }
 
 /** Adds the person's Google account to their guest account: same account, same data, now with Gmail. */
-export async function firebaseLinkGoogle(): Promise<void> {
+/**
+ * A guest signs in with Gmail. A new Gmail account is linked to the guest account, so everything the guest
+ * saved stays ('linked'). If that Gmail already has an account in the app, the app signs in to it instead
+ * ('switched'): that account's own data is used.
+ */
+export async function firebaseLinkGoogle(): Promise<'linked' | 'switched'> {
   try {
     const auth = await firebaseAuth();
-    const { GoogleAuthProvider, linkWithCredential, linkWithPopup } = await import('firebase/auth');
+    const { GoogleAuthProvider, linkWithCredential, linkWithPopup, signInWithCredential } = await import('firebase/auth');
     const user = auth.currentUser;
     if (!user) throw new FirebaseAuthError('unauthorized');
-    if (isNativeApp) await linkWithCredential(user, await googleCredential());
-    else await linkWithPopup(user, new GoogleAuthProvider());
+    const inUse = (e: unknown) => /credential-already-in-use|email-already-in-use/.test(String((e as { code?: string })?.code ?? (e as Error)?.message ?? ''));
+    if (isNativeApp) {
+      const credential = await googleCredential();
+      try { await linkWithCredential(user, credential); }
+      catch (e) {
+        if (!inUse(e)) throw e;
+        await signInWithCredential(auth, credential);
+        await auth.currentUser?.getIdToken(true);
+        return 'switched';
+      }
+    } else {
+      try { await linkWithPopup(user, new GoogleAuthProvider()); }
+      catch (e) {
+        const credential = inUse(e) ? GoogleAuthProvider.credentialFromError(e as never) : null;
+        if (!credential) throw e;
+        await signInWithCredential(auth, credential);
+        await auth.currentUser?.getIdToken(true);
+        return 'switched';
+      }
+    }
     await user.getIdToken(true); // the new token carries the email the security rules check
+    return 'linked';
   } catch (err) {
     throw mapFirebaseError(err);
   }

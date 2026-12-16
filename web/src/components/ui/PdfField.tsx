@@ -10,16 +10,17 @@ const DRIVE_API_PAGE = `https://console.cloud.google.com/apis/library/drive.goog
 
 /** PDF for admin forms: upload to the admin's Google Drive (link filled in automatically) or paste a link. */
 export function PdfField({ value, onChange, onFile }: { value: string; onChange: (v: string) => void; onFile?: (file: File) => void }) {
-  const { t, lang } = useI18n();
+  const [progress, setProgress] = useState<number | null>(null);
+  const { t, n, lang } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; enableLink?: boolean } | null>(null);
   const upload = async (f: File | undefined) => {
     if (!f) return;
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setProgress(null);
     try {
       const { uploadPdfToDrive } = await import('../../lib/drive');
-      onChange(await uploadPdfToDrive(f));
+      onChange(await uploadPdfToDrive(f, (sent, total) => setProgress(total ? Math.round((sent / total) * 100) : 0)));
       onFile?.(f);
       setMsg({ ok: true, text: t('pdf.uploaded', { name: f.name }) });
     } catch (e) {
@@ -36,8 +37,9 @@ export function PdfField({ value, onChange, onFile }: { value: string; onChange:
       <p className="text-sm font-semibold text-ink-soft">{t('pdf.title')} <span className="font-normal text-ink-faint">({t('onb.optional')})</span></p>
       <input ref={input} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
       <button type="button" disabled={busy} onClick={() => input.current?.click()} className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-leaf-700 px-4 font-semibold text-white disabled:opacity-60">
-        {busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <FileUp size={18} aria-hidden />}{busy ? t('pdf.uploading') : t('pdf.upload')}
+        {busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <FileUp size={18} aria-hidden />}{busy ? `${t('pdf.uploading')}${progress != null ? ` ${n(progress)}%` : ''}` : t('pdf.upload')}
       </button>
+      {busy && progress != null && <div className="h-2 overflow-hidden rounded-full bg-cream-200" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><div className="h-full rounded-full bg-leaf-600 transition-all" style={{ width: `${progress}%` }} /></div>}
       <p className="text-xs text-ink-muted">{t('pdf.uploadHelp')}</p>
       <TextInput label={t('pdf.orLink')} type="url" inputMode="url" placeholder="https://drive.google.com/…" value={value} onChange={(e) => onChange(e.target.value)} />
       {value && /^https:\/\//.test(value) && <a href={value} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-sm font-semibold text-leaf-700"><ExternalLink size={14} aria-hidden />{t('lib.openPdf')}</a>}

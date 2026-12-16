@@ -1,9 +1,9 @@
 // Agricultural knowledge: sectors → items → topics, written by admins (text, photos, PDF).
 // Every topic can be taken to the AI assistant, which also reads these articles as references.
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { readerLink } from '../library/PdfReaderPage';
-import { BookOpenText, ChevronDown, ChevronRight, FileText, Fish, LogIn, Pencil, Sparkles, Sprout, Trash2, Trees } from 'lucide-react';
+import { BookOpenText, ChevronDown, ChevronRight, FileText, Fish, Library, LogIn, Pencil, Sparkles, Sprout, Trash2, Trees } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, IconTile, Skeleton, type Tone } from '../../components/ui/primitives';
@@ -109,12 +109,14 @@ const emptyArticle = { bodyKm: '', bodyEn: '', images: [] as string[], pdfUrl: '
 
 export function KnowledgeItem() {
   const { sector = '', item = '' } = useParams();
-  const { t, lang } = useI18n();
+  const { t, n, lang } = useI18n();
   const auth = useAuth();
   const live = auth.status === 'signedIn';
   const found = findItem(sector, item);
   const data = useApi(() => api.knowledge.list(sector, item).then((r) => r.articles), [sector, item], live && !!found);
-  const [open, setOpen] = useState<string | null>(null);
+  const extra = useApi(() => api.knowledgeEntries.list(sector, item).then((r) => r.entries), [sector, item], live && !!found);
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState<string | null>(params.get('topic'));
   const [editing, setEditing] = useState<KItem | null>(null);
   const [f, setF] = useState(emptyArticle);
   const [msg, setMsg] = useState<string | null>(null);
@@ -148,6 +150,11 @@ export function KnowledgeItem() {
       <Page className="space-y-4 pb-10 pt-5">
         <Link to={askLink(t('know.askItem', { x: itemName }), s.id, it.id)} className="flex min-h-[56px] items-center gap-3 rounded-2xl bg-leaf-700 px-4 font-semibold text-white">
           <Sparkles size={22} aria-hidden /><span className="flex-1">{t('know.askAiAbout', { x: itemName })}</span><ChevronRight size={18} aria-hidden />
+        </Link>
+        <Link to={`/knowledge/${s.id}/${it.id}/library`} className="flex min-h-[56px] items-center gap-3 rounded-2xl border border-line bg-white px-4 font-semibold text-leaf-800 shadow-card">
+          <Library size={22} aria-hidden /><span className="flex-1">{t('kl.openLibrary')}</span>
+          {(extra.data?.length ?? 0) > 0 && <Badge tone="green">{n(extra.data!.length + (data.data?.length ?? 0))}</Badge>}
+          <ChevronRight size={18} aria-hidden />
         </Link>
         {data.failed && <Card><ErrorState onRetry={data.reload} /></Card>}
         {!data.data && !data.failed && <Skeleton className="h-60" />}
@@ -185,6 +192,15 @@ export function KnowledgeItem() {
                           <p className="text-xs text-ink-muted">{a.source ? `${t('adm.source')}: ${a.source} · ` : ''}{t('know.updated', { d: formatLongDate(new Date(a.updatedAt), lang) })}</p>
                         </>
                       ) : <p className="text-sm text-ink-muted">{t('know.notYet')}</p>}
+                      {(() => {
+                        // From the second document on, the topic's files are listed in the files page (tabs, search, audio player).
+                        const more = (extra.data ?? []).filter((x) => x.topic === tp.id).length;
+                        return more > 0 && (
+                          <Link to={`/knowledge/${s.id}/${it.id}/library?topic=${tp.id}`} className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-white px-4 font-semibold text-leaf-800 shadow-card">
+                            <Library size={20} aria-hidden /><span className="flex-1">{t('kl.moreDocs', { n: n(more) })}</span><ChevronRight size={16} aria-hidden />
+                          </Link>
+                        );
+                      })()}
                       <div className="flex flex-wrap gap-2">
                         <Link to={askLink(t('know.askTopic', { x: itemName, y: topicName(tp) }), s.id, it.id, tp.id)} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-leaf-50 px-4 text-sm font-semibold text-leaf-800">
                           <Sparkles size={16} aria-hidden />{t('know.askAi')}

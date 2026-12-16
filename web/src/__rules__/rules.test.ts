@@ -107,6 +107,14 @@ describe('direct writes that skip the app are refused', () => {
     await assertFails(as('f1').doc('disasters/x1').delete());
   });
 
+  it('knowledge files: everyone signed in reads, only admins write', async () => {
+    const e = { sector: 'cultivation', item: 'rice', topic: 'planting', kind: 'audio', title: 'x', publishedOn: '2026-12-01', audioUrl: 'https://drive.google.com/file/d/a/view' };
+    await assertFails(as('f1').doc('knowledgeEntries/e1').set(e));
+    await assertSucceeds(as('a1').doc('knowledgeEntries/e1').set(e));
+    await assertSucceeds(as('f1').doc('knowledgeEntries/e1').get());
+    await assertFails(as('f1').doc('knowledgeEntries/e1').delete());
+  });
+
   it('only admins write the statistics, and only the one document', async () => {
     const stats = { share: [], valueAdded: [], growth: [], subsectors: [], note: '', updatedAt: at };
     await assertFails(as('f1').doc('stats/agri').set({ ...stats, updatedBy: 'f1' }));

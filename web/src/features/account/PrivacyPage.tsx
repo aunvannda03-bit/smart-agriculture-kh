@@ -7,7 +7,7 @@ import { Notice } from '../../components/ui/states';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { api, apiEnabled, cloudMode } from '../../lib/api';
-import { firebaseLinkGoogle } from '../../lib/firebase';
+import { GuestSignInCard } from './GuestSignIn';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { useAppState } from '../../lib/AppState';
 import { formatLongDate, toKhmerDigits } from '../../lib/format';
@@ -43,20 +43,6 @@ export function PrivacyPage() {
   // A Firebase guest account: no phone, no email yet.
   const guest = cloudMode && !me.user.phone && !me.user.email;
   const confirmsByEmail = !me.user.phone && !guest;
-  const linkGoogle = async () => {
-    setError(null); setBusy(true);
-    try {
-      await firebaseLinkGoogle();
-      await api.firebaseSignIn(''); // records the linked address on the account
-      await auth.reloadMe();
-      setMsg(t('privacy.linked'));
-    } catch (err) {
-      if ((err as { code?: string })?.code !== 'firebase_cancelled') {
-        const detail = (err as { detail?: string })?.detail;
-        setError(errorMessage(lang, err) + (detail ? ` (${detail})` : ''));
-      }
-    } finally { setBusy(false); }
-  };
   const terms = me.consents.terms_privacy;
   const location = !!me.consents.location?.granted;
 
@@ -113,13 +99,7 @@ export function PrivacyPage() {
               <LogOut size={18} aria-hidden /><span className="hidden sm:inline">{t('privacy.signOut')}</span>
             </Button>
           </Card>
-          {guest && (
-            <Card className="mt-3 space-y-2 border-harvest-500 bg-harvest-50 p-4">
-              <p className="font-bold text-harvest-700">{t('privacy.guestTitle')}</p>
-              <p className="text-sm text-ink-soft">{t('privacy.guestBody')}</p>
-              <Button block disabled={busy} onClick={linkGoogle}><LogIn size={18} aria-hidden />{t('privacy.linkGoogle')}</Button>
-            </Card>
-          )}
+          {guest && <div className="mt-3"><GuestSignInCard /></div>}
         </section>
 
         <section aria-labelledby="consent-title">

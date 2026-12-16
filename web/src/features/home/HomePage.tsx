@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { GuestSignInCard } from '../account/GuestSignIn';
 import { Link, useNavigate } from 'react-router-dom';
 import { BarChart3, Bell, CloudRain, BookOpen, BookOpenText, Building2, ChevronRight, Handshake, MessagesSquare, Store, Tractor, Wallet, CloudSun, FlaskConical, Landmark, LayoutGrid, MapPin, Mic, SendHorizonal, Siren, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { Badge, Card, DemoBadge, IconTile, SectionHeader, type Tone } from '../../components/ui/primitives';
@@ -277,6 +278,7 @@ export function HomePage() {
       <div className="space-y-6 lg:grid lg:grid-cols-12 lg:gap-8 lg:space-y-0">
         <div className="space-y-7 lg:col-span-8">
           <DemoStrip />
+          <GuestSignInCard compact />
           <AskHero />
           <QuickActions />
           {prefs.tasks && <OverdueReminder />}

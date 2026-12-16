@@ -67,26 +67,34 @@ async function folderId(token: string): Promise<string> {
   return id;
 }
 
-export const MAX_PDF_MB = 50;
+/** Largest file accepted (Drive itself allows far more; this keeps a phone upload reasonable). */
+export const MAX_UPLOAD_MB = 2048;
+export const MAX_PDF_MB = MAX_UPLOAD_MB;
+export const MAX_VIDEO_MB = MAX_UPLOAD_MB;
+export type Progress = (sent: number, total: number) => void;
 
 /** Uploads the PDF, shares it with "anyone with the link", and returns the link to store. */
-export async function uploadPdfToDrive(file: File): Promise<string> {
+export async function uploadPdfToDrive(file: File, onProgress?: Progress): Promise<string> {
   const name = file.name.toLowerCase().endsWith('.pdf') ? file.name : `${file.name}.pdf`;
-  return uploadToDrive(file, name, 'application/pdf', MAX_PDF_MB);
+  return uploadToDrive(file, name, 'application/pdf', onProgress);
 }
-
-export const MAX_VIDEO_MB = 100;
 /** Uploads a video (e.g. for a disaster report) to the user's own Drive, shared by link. */
-export async function uploadVideoToDrive(file: File): Promise<string> {
-  return uploadToDrive(file, file.name || `video-${Date.now()}.mp4`, file.type || 'video/mp4', MAX_VIDEO_MB);
+export async function uploadVideoToDrive(file: File, onProgress?: Progress): Promise<string> {
+  return uploadToDrive(file, file.name || `video-${Date.now()}.mp4`, file.type || 'video/mp4', onProgress);
+}
+/** Uploads an audio recording (knowledge "audio articles"), shared by link. */
+export async function uploadAudioToDrive(file: File, onProgress?: Progress): Promise<string> {
+  return uploadToDrive(file, file.name || `audio-${Date.now()}.m4a`, file.type || 'audio/mpeg', onProgress);
 }
 
-async function uploadToDrive(file: File, name: string, mime: string, maxMb: number): Promise<string> {
-  if (file.size > maxMb * 1024 * 1024) throw new DriveError('drive_too_large');
+// Pieces of 8 MB (a multiple of 256 KB, as Drive requires): a weak connection only repeats one piece.
+const CHUNK = 8 * 1024 * 1024;
+
+async function uploadToDrive(file: File, name: string, mime: string, onProgress?: Progress): Promise<string> {
+  if (file.size > MAX_UPLOAD_MB * 1024 * 1024) throw new DriveError('drive_too_large');
   const token = await accessToken();
   let parent: string | undefined;
   try { parent = await folderId(token); } catch { localStorage.removeItem('sa.driveFolder'); }
-  // Resumable upload: works for large files on slow connections.
   const start = await call('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', token, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(file.size) },
@@ -94,19 +102,55 @@ async function uploadToDrive(file: File, name: string, mime: string, maxMb: numb
   });
   const session = start.headers.get('Location');
   let id: string;
-  if (session) {
-    const put = await call(session, token, { method: 'PUT', headers: { 'Content-Type': mime }, body: file });
-    id = ((await put.json()) as { id: string }).id;
-  } else {
-    // Some WebViews hide the Location header: fall back to a single multipart request.
+  if (session) id = await sendInPieces(session, token, file, mime, onProgress);
+  else {
+    // Some WebViews hide the Location header: fall back to a single multipart request (smaller files).
+    if (file.size > 200 * 1024 * 1024) throw new DriveError('drive_failed', 'no resumable session');
     const boundary = `sa${Date.now()}`;
     const meta = JSON.stringify({ name, mimeType: mime, ...(parent ? { parents: [parent] } : {}) });
     const body = new Blob([`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`, file, `\r\n--${boundary}--`]);
     const r = await call('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', token, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
     id = ((await r.json()) as { id: string }).id;
+    onProgress?.(file.size, file.size);
   }
   await call(`https://www.googleapis.com/drive/v3/files/${id}/permissions`, token, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone' }),
   });
   return `https://drive.google.com/file/d/${id}/view`;
+}
+
+/** Sends the file piece by piece to a resumable session; retries a failed piece a few times. */
+async function sendInPieces(session: string, token: string, file: File, mime: string, onProgress?: Progress): Promise<string> {
+  const total = file.size;
+  let offset = 0;
+  onProgress?.(0, total);
+  while (true) {
+    const end = Math.min(offset + CHUNK, total);
+    let res: Response | null = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        res = await fetch(session, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': mime, 'Content-Range': total ? `bytes ${offset}-${end - 1}/${total}` : 'bytes */0' },
+          body: file.slice(offset, end),
+        });
+        if (res.status < 500) break;
+      } catch { res = null; }
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+    }
+    if (!res) throw new DriveError('drive_failed', 'network');
+    if (res.status === 200 || res.status === 201) {
+      onProgress?.(total, total);
+      return ((await res.json()) as { id: string }).id;
+    }
+    if (res.status === 308) {
+      // Drive says how much it has; without that header, assume the whole piece arrived.
+      const range = res.headers.get('Range');
+      offset = range ? Number(range.split('-')[1]) + 1 : end;
+      onProgress?.(offset, total);
+      continue;
+    }
+    const text = await res.text().catch(() => '');
+    throw new DriveError(res.status === 401 || res.status === 403 ? 'drive_denied' : 'drive_failed', `${res.status} ${text.replace(/\s+/g, ' ').slice(0, 200)}`);
+  }
 }

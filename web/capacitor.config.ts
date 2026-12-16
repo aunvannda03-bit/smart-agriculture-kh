@@ -18,7 +18,8 @@ const config: CapacitorConfig = {
   plugins: {
     // Edge-to-edge on Android 15+: Capacitor passes the status/navigation bar sizes to CSS (--safe-area-inset-*).
     SystemBars: { insetsHandling: 'css', initialViewportFitValueHint: 'cover' },
-    SplashScreen: { launchShowDuration: 900, backgroundColor: '#1A6A45', showSpinner: false },
+    // The app hides the splash itself as soon as its opening animation (same green) is on screen.
+    SplashScreen: { launchShowDuration: 3000, launchAutoHide: true, backgroundColor: '#1A6A45', showSpinner: false },
     StatusBar: { backgroundColor: '#FAF8F3', style: 'LIGHT', overlaysWebView: false },
     // Native Google account picker only; the Firebase JS SDK signs in with the result (lib/firebase.ts),
     // so Firestore and the app share one Firebase session.

@@ -212,7 +212,7 @@ export function AdminLibraryPage() {
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const emptyDoc = { titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: '', pdfUrl: '', subcategory: '', thumbnail: null as string | null, categoryOther: '' };
+  const emptyDoc = { titleKm: '', titleEn: '', summaryKm: '', bodyKm: '', category: 'crops' as DocCategory, publisher: '', sourceUrl: '', publishedOn: todayIso(), pdfUrl: '', subcategory: '', thumbnail: null as string | null, categoryOther: '' };
   const [f, setF] = useState(emptyDoc);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
@@ -220,7 +220,7 @@ export function AdminLibraryPage() {
     setMsg(null);
     try {
       const { document: d } = await api.doc(id);
-      setF({ titleKm: d.titleKm, titleEn: d.titleEn ?? '', summaryKm: d.summaryKm ?? '', bodyKm: d.bodyKm, category: d.category, publisher: d.publisher, sourceUrl: d.sourceUrl ?? '', publishedOn: d.publishedOn ?? '', pdfUrl: d.pdfUrl ?? '', subcategory: d.subcategory ?? '', thumbnail: d.thumbnail ?? null, categoryOther: d.categoryOther ?? '' });
+      setF({ titleKm: d.titleKm, titleEn: d.titleEn ?? '', summaryKm: d.summaryKm ?? '', bodyKm: d.bodyKm, category: d.category, publisher: d.publisher ?? '', sourceUrl: d.sourceUrl ?? '', publishedOn: d.publishedOn ?? '', pdfUrl: d.pdfUrl ?? '', subcategory: d.subcategory ?? '', thumbnail: d.thumbnail ?? null, categoryOther: d.categoryOther ?? '' });
       setEditing(id); setCreating(true);
     } catch (e) { setMsg(errorMessage(lang, e)); }
   };
@@ -232,8 +232,9 @@ export function AdminLibraryPage() {
   };
   const create = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null);
+    if (f.titleKm.trim().length < 2 || !f.publishedOn) { setMsg(t('adm.docRequired')); return; }
     try {
-      const body = { ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn || null, pdfUrl: f.pdfUrl.trim() || null, subcategory: subcategoriesFor(f.category).length && f.subcategory ? f.subcategory : null, categoryOther: f.category === 'other' && f.categoryOther.trim() ? f.categoryOther.trim() : null };
+      const body = { ...f, titleEn: f.titleEn || null, summaryKm: f.summaryKm || null, sourceUrl: f.sourceUrl || null, publishedOn: f.publishedOn, publisher: f.publisher.trim() || null, pdfUrl: f.pdfUrl.trim() || null, subcategory: subcategoriesFor(f.category).length && f.subcategory ? f.subcategory : null, categoryOther: f.category === 'other' && f.categoryOther.trim() ? f.categoryOther.trim() : null };
       if (editing) await api.admin.editDoc(editing, body); else await api.admin.createDoc(body);
       setCreating(false); setEditing(null); setF(emptyDoc); setStatus('draft'); list.reload();
     } catch (er) { setMsg(errorMessage(lang, er)); }
@@ -251,7 +252,7 @@ export function AdminLibraryPage() {
           <Card key={d.id} className="space-y-2 p-4">
             <div className="flex flex-wrap items-center gap-2"><Badge tone={DOC_TONE[d.status]}>{t(`adm.st.${d.status}` as MessageKey)}</Badge><Badge tone="green">{t(`dc.${d.category}` as MessageKey)}</Badge></div>
             <Link to={`/library/${d.id}`} className="block font-bold hover:underline">{d.titleKm}</Link>
-            <p className="text-xs text-ink-muted">{d.publisher} · {formatLongDate(new Date(d.updatedAt), lang)}</p>
+            <p className="text-xs text-ink-muted">{[d.publisher, formatLongDate(new Date(d.updatedAt), lang)].filter(Boolean).join(' · ')}</p>
             {d.status === 'in_review' && <TextInput label={t('adm.note')} optional value={notes[d.id] ?? ''} onChange={(e) => setNotes({ ...notes, [d.id]: e.target.value })} />}
             <div className="flex flex-wrap gap-2">
               {d.status === 'draft' && <Button variant="secondary" className="h-11 text-sm" onClick={() => act(d.id, 'submit')}>{t('adm.submit')}</Button>}
@@ -271,22 +272,27 @@ export function AdminLibraryPage() {
         <form onSubmit={create} className="space-y-4" noValidate>
           {editing && <p className="rounded-xl bg-harvest-50 px-3 py-2 text-sm text-harvest-700">{t('adm.editReview')}</p>}
           <TextInput label={t('adm.titleKm')} value={f.titleKm} onChange={(e) => setF({ ...f, titleKm: e.target.value })} />
-          <TextInput label={t('adm.titleEn')} optional value={f.titleEn} onChange={(e) => setF({ ...f, titleEn: e.target.value })} />
           <SelectInput label={t('fin.category')} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value as DocCategory, subcategory: '' })} options={CATS.map((c) => ({ value: c, label: t(`dc.${c}` as MessageKey) }))} />
           {f.category === 'other' && <TextInput label={t('common.otherSpecify')} maxLength={80} value={f.categoryOther} onChange={(e) => setF({ ...f, categoryOther: e.target.value })} />}
           {subcategoriesFor(f.category).length > 0 && (
             <SelectInput label={t('lib.subcategory')} optional value={f.subcategory} onChange={(e) => setF({ ...f, subcategory: e.target.value })}
               options={[{ value: '', label: '—' }, ...subcategoriesFor(f.category).flatMap((g) => g.items.map((it) => ({ value: it.id, label: `${lang === 'km' ? g.group.km : g.group.en} › ${lang === 'km' ? it.km : it.en}` })))]} />
           )}
-          <TextInput label={t('adm.summaryKm')} optional value={f.summaryKm} onChange={(e) => setF({ ...f, summaryKm: e.target.value })} />
-          <div><label htmlFor="bodyKm" className="mb-1.5 block text-sm font-semibold text-ink-soft">{t('adm.bodyKm')}</label>
-            <textarea id="bodyKm" rows={8} className={clsx(inputCls, 'h-auto py-3')} value={f.bodyKm} onChange={(e) => setF({ ...f, bodyKm: e.target.value })} /></div>
-          <TextInput label={t('lib.publisher')} value={f.publisher} placeholder="MAFF, CARDI, FAO…" onChange={(e) => setF({ ...f, publisher: e.target.value })} />
-          <TextInput label={t('adm.sourceUrl')} optional type="url" value={f.sourceUrl} onChange={(e) => setF({ ...f, sourceUrl: e.target.value })} />
-          <TextInput label={t('adm.publishedOn')} optional type="date" value={f.publishedOn} onChange={(e) => setF({ ...f, publishedOn: e.target.value })} />
+          <TextInput label={t('adm.publishedOn')} type="date" value={f.publishedOn} onChange={(e) => setF({ ...f, publishedOn: e.target.value })} />
           {cloudMode && <PdfField value={f.pdfUrl} onChange={(v) => setF((p) => ({ ...p, pdfUrl: v }))}
-            onFile={(file) => { void import('../../lib/pdf').then(({ pdfThumbnail }) => pdfThumbnail(file)).then((th) => setF((p) => ({ ...p, thumbnail: th }))).catch(() => undefined); }} />}
+            onFile={(file) => { if (file.size > 80 * 1024 * 1024) return; /* very large PDFs: choose a cover picture instead */ void import('../../lib/pdf').then(({ pdfThumbnail }) => pdfThumbnail(file)).then((th) => setF((p) => ({ ...p, thumbnail: th }))).catch(() => undefined); }} />}
           {cloudMode && <CoverField value={f.thumbnail} onChange={(v) => setF((p) => ({ ...p, thumbnail: v }))} pdfUrl={f.pdfUrl} />}
+          <details className="rounded-2xl border border-line bg-white px-4 py-2" open={!!(f.titleEn || f.summaryKm || f.bodyKm || f.publisher || f.sourceUrl)}>
+            <summary className="min-h-[44px] cursor-pointer py-2 font-semibold text-ink-soft">{t('adm.moreOptional')}</summary>
+            <div className="space-y-4 pb-3 pt-2">
+              <TextInput label={t('adm.titleEn')} optional value={f.titleEn} onChange={(e) => setF({ ...f, titleEn: e.target.value })} />
+              <TextInput label={t('adm.summaryKm')} optional value={f.summaryKm} onChange={(e) => setF({ ...f, summaryKm: e.target.value })} />
+              <div><label htmlFor="bodyKm" className="mb-1.5 block text-sm font-semibold text-ink-soft">{t('adm.bodyKm')} <span className="font-normal text-ink-faint">({t('onb.optional')})</span></label>
+                <textarea id="bodyKm" rows={6} className={clsx(inputCls, 'h-auto py-3')} value={f.bodyKm} onChange={(e) => setF({ ...f, bodyKm: e.target.value })} /></div>
+              <TextInput label={t('lib.publisher')} optional value={f.publisher} placeholder="MAFF, CARDI, FAO…" onChange={(e) => setF({ ...f, publisher: e.target.value })} />
+              <TextInput label={t('adm.sourceUrl')} optional type="url" value={f.sourceUrl} onChange={(e) => setF({ ...f, sourceUrl: e.target.value })} />
+            </div>
+          </details>
           {err(msg)}
           <Button type="submit" size="lg" block>{t('form.save')}</Button>
         </form>

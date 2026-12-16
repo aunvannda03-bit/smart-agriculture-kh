@@ -282,6 +282,10 @@ service cloud.firestore {
       allow read: if active();
       allow write: if isAdmin();
     }
+    match /knowledgeEntries/{entryId} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
     match /opportunities/{oppId} {
       allow read: if (active() && resource.data.status == 'active') || isAdmin();
       allow write: if isAdmin();

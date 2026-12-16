@@ -91,9 +91,10 @@ const soilBody = z.object({
 });
 const DOC_CATEGORIES = ['crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other'] as const;
 const docBody = z.object({
-  titleKm: z.string().trim().min(3).max(200), titleEn: optText(200), summaryKm: optText(600), summaryEn: optText(600),
-  bodyKm: z.string().trim().min(20).max(50_000), bodyEn: optText(50_000), category: z.enum(DOC_CATEGORIES),
-  publisher: z.string().trim().min(2).max(120), sourceUrl: z.string().url().max(500).nullish(), publishedOn: isoDate.nullish(),
+  // Required: Khmer title, category and date. Everything else is optional.
+  titleKm: z.string().trim().min(2).max(200), titleEn: optText(200), summaryKm: optText(600), summaryEn: optText(600),
+  bodyKm: z.string().trim().max(50_000).default(''), bodyEn: optText(50_000), category: z.enum(DOC_CATEGORIES),
+  publisher: optText(120), sourceUrl: z.string().url().max(500).nullish(), publishedOn: isoDate,
   /** Link to the PDF (e.g. a Google Drive "anyone with the link" file, or the publisher's site). */
   pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
   /** Item within the category, from the knowledge structure (e.g. crops → rice). */
@@ -1163,6 +1164,11 @@ async function appReferences(store: Store, ask: { question?: string; sector?: st
     const arts = (await store.query('knowledge', [['sector', '==', k.sector], ['item', '==', k.item]])).map((r) => r.data)
       .sort((a, b) => Number(b.topic === ask.topic) - Number(a.topic === ask.topic));
     for (const a of arts.slice(0, 4)) refs.push({ kind: 'knowledge', title: `${k.km} (${k.en}) – ${a.topic}`, text: cut(a.bodyKm) });
+    // More articles and descriptions admins added under the same crop or animal.
+    const more = (await store.query('knowledgeEntries', [['sector', '==', k.sector], ['item', '==', k.item]])).map((r) => r.data)
+      .filter((e) => typeof e.body === 'string' && e.body.length > 20)
+      .sort((a, b) => Number(b.topic === ask.topic) - Number(a.topic === ask.topic));
+    for (const e of more.slice(0, 3)) refs.push({ kind: 'knowledge', title: `${k.km} – ${e.title}`, text: cut(e.body, 1200) });
   }
   const words = [...items.values()].flatMap((k) => [strip(k.km), k.en.toLowerCase()]).filter((w) => w.length > 1);
   if (words.length) {
@@ -1571,6 +1577,60 @@ route('DELETE', '/admin/knowledge/:id', 'knowledge:manage', async (c) => {
   const id = c.params[0];
   if (!(await c.ctx.store.get(`knowledge/${id}`))) throw notFound();
   await c.ctx.store.commit([{ type: 'delete', path: `knowledge/${id}` }, await audit(c, 'knowledge.deleted', 'knowledge', id)]);
+  return { ok: true };
+});
+
+/* ---------------- More knowledge per topic: articles, PDFs, audio and pictures ---------------- */
+// Besides the main article of a topic, admins add as many entries as they like. Lists send only a small
+// cover (thumb); the full pictures come with one entry.
+const KENTRY_KINDS = ['article', 'pdf', 'audio', 'image'] as const;
+const dataImage = (max: number) => z.string().max(max).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/);
+const httpsUrl = z.string().url().max(500).regex(/^https:\/\//);
+const kEntryBody = z.object({
+  sector: z.enum(['cultivation', 'livestock', 'aquaculture', 'rubber']),
+  item: z.string().regex(/^[a-z_]{2,40}$/), topic: z.string().regex(/^[a-z_]{2,40}$/),
+  kind: z.enum(KENTRY_KINDS), title: z.string().trim().min(2).max(200), publishedOn: isoDate,
+  body: optText(30_000), images: z.array(dataImage(220_000)).max(4).default([]), thumb: dataImage(45_000).nullish(),
+  pdfUrl: httpsUrl.nullish(), audioUrl: httpsUrl.nullish(), durationSec: z.number().int().min(0).max(36_000).nullish(), source: optText(300),
+}).superRefine((b, ctx) => {
+  const need = b.kind === 'pdf' ? b.pdfUrl : b.kind === 'audio' ? b.audioUrl : b.kind === 'image' ? b.images.length > 0 : (b.body ?? '').length >= 5;
+  if (!need) ctx.addIssue({ code: 'custom', message: `${b.kind} needs its content`, path: [b.kind] });
+});
+const kEntrySummary = ({ images, body, ...rest }: Data) => ({ ...rest, imageCount: Array.isArray(images) ? images.length : 0, excerpt: typeof body === 'string' ? body.slice(0, 160) : null });
+route('GET', '/knowledge/entries', 'self:read', async (c) => {
+  const sector = c.q.get('sector'), item = c.q.get('item'), topic = c.q.get('topic');
+  if (!sector || !item) throw badRequest('validation_error', 'sector and item are required');
+  const rows = (await c.ctx.store.query('knowledgeEntries', [['sector', '==', sector], ['item', '==', item]])).map(withId)
+    .filter((e) => !topic || e.topic === topic)
+    .sort((a, b) => String(b.publishedOn).localeCompare(String(a.publishedOn)) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  return { entries: rows.map(kEntrySummary) };
+});
+route('GET', '/knowledge/entries/:id', 'self:read', async (c) => {
+  const e = await c.ctx.store.get(`knowledgeEntries/${c.params[0]}`);
+  if (!e) throw notFound();
+  return { entry: { id: c.params[0], ...e } };
+});
+route('POST', '/admin/knowledge/entries', 'knowledge:manage', async (c) => {
+  const b = kEntryBody.parse(c.body);
+  const id = c.ctx.store.newId('knowledgeEntries');
+  const at = c.now.toISOString();
+  const doc = { ...nulls(b), images: b.images, createdBy: c.uid, updatedBy: c.uid, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `knowledgeEntries/${id}`, data: doc }, await audit(c, 'knowledge.entry_created', 'knowledgeEntry', id)]);
+  return { entry: { id, ...doc } };
+});
+route('PATCH', '/admin/knowledge/entries/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const prev = await c.ctx.store.get(`knowledgeEntries/${id}`);
+  if (!prev) throw notFound();
+  const b = kEntryBody.parse(c.body);
+  const doc = { ...nulls(b), images: b.images, createdBy: prev.createdBy, createdAt: prev.createdAt, updatedBy: c.uid, updatedAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'set', path: `knowledgeEntries/${id}`, data: doc }, await audit(c, 'knowledge.entry_edited', 'knowledgeEntry', id)]);
+  return { entry: { id, ...doc } };
+});
+route('DELETE', '/admin/knowledge/entries/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  if (!(await c.ctx.store.get(`knowledgeEntries/${id}`))) throw notFound();
+  await c.ctx.store.commit([{ type: 'delete', path: `knowledgeEntries/${id}` }, await audit(c, 'knowledge.entry_deleted', 'knowledgeEntry', id)]);
   return { ok: true };
 });
 

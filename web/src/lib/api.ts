@@ -70,7 +70,7 @@ export interface FinanceSummary {
 
 export type DocCategory = 'crops' | 'livestock' | 'aquaculture' | 'rubber' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'post_harvest' | 'water' | 'report' | 'other';
 export type ReviewStatus = 'draft' | 'in_review' | 'approved' | 'archived';
-export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null; pdfUrl?: string | null; subcategory?: string | null; thumbnail?: string | null; categoryOther?: string | null }
+export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string | null; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null; pdfUrl?: string | null; subcategory?: string | null; thumbnail?: string | null; categoryOther?: string | null }
 export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null }
 export interface Officer { id: string; name: string; title: string; organization: string; provinceCode: string; district: string | null; commune: string | null; expertise: string[]; phone: string | null; email: string | null; officeAddress: string | null; verifiedAt: string | null; status?: 'pending' | 'verified' | 'rejected'; createdBy?: string | null; verificationSource?: string; photo?: string | null; communes?: string[]; workingHours?: string | null; canReceiveCases?: boolean }
 export type CaseType = 'crop_problem' | 'animal_health' | 'outbreak' | 'poisoning' | 'mass_deaths' | 'other';
@@ -100,6 +100,12 @@ export interface CoopApplication { id: string; coopId: string; coopName: string;
 export type AlertKind = 'announcement' | 'weather' | 'heavy_rain' | 'flood' | 'landslide' | 'storm' | 'drought' | 'pest' | 'disease' | 'livestock' | 'market' | 'tip' | 'other';
 export interface FarmAlert { id: string; title: string; body: string; kind: AlertKind; severity: 'info' | 'warning' | 'danger'; provinces: string[]; validUntil: string | null; source: string | null; sourceUrl: string | null; status: 'active' | 'archived'; createdAt: string }
 export interface KnowledgeArticle { id: string; sector: string; item: string; topic: string; bodyKm: string; bodyEn: string | null; images: string[]; pdfUrl: string | null; source: string | null; updatedAt: string }
+export type KnowledgeEntryKind = 'article' | 'pdf' | 'audio' | 'image';
+export interface KnowledgeEntry {
+  id: string; sector: string; item: string; topic: string; kind: KnowledgeEntryKind; title: string; publishedOn: string;
+  thumb: string | null; pdfUrl: string | null; audioUrl: string | null; durationSec: number | null; source: string | null;
+  imageCount?: number; excerpt?: string | null; images?: string[]; body?: string | null; createdAt: string; updatedAt: string;
+}
 export type OpportunityType = 'credit' | 'aid' | 'scholarship' | 'training' | 'market' | 'project';
 export interface Opportunity { id: string; type: OpportunityType; title: string; organization: string; description: string; provinces: string[]; deadline: string | null; contactName: string | null; contactPhone: string | null; link: string | null; photo?: string | null; pdfUrl: string | null; status: 'active' | 'archived'; createdAt: string }
 export interface AiReference { kind: 'knowledge' | 'library' | 'community'; title: string; text: string }
@@ -305,6 +311,13 @@ export const api = {
     removeNews: (id: string, newsId: string) => request<{ ok: true }>(`/admin/coops/${id}/news/${newsId}`, { method: 'DELETE' }),
     applications: (status = 'pending') => request<{ applications: CoopApplication[] }>(`/admin/coop-applications?status=${status}`),
     decide: (id: string, decision: 'approve' | 'reject', note?: string) => request<{ ok: true }>(`/admin/coop-applications/${id}/decide`, json('POST', { decision, note: note || null })),
+  },
+  knowledgeEntries: {
+    list: (sector: string, item: string) => request<{ entries: KnowledgeEntry[] }>(`/knowledge/entries?sector=${sector}&item=${item}`),
+    get: (id: string) => request<{ entry: KnowledgeEntry & { images: string[]; body: string | null } }>(`/knowledge/entries/${id}`),
+    create: (d: Record<string, unknown>) => request<{ entry: KnowledgeEntry }>('/admin/knowledge/entries', json('POST', d)),
+    update: (id: string, d: Record<string, unknown>) => request<{ entry: KnowledgeEntry }>(`/admin/knowledge/entries/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/knowledge/entries/${id}`, { method: 'DELETE' }),
   },
   knowledge: {
     list: (sector: string, item?: string) => request<{ articles: KnowledgeArticle[] }>(`/knowledge?sector=${sector}${item ? `&item=${item}` : ''}`),

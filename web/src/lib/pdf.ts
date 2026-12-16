@@ -5,7 +5,10 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { webConfig } from './firebase';
 
-export const MAX_PDF_BYTES = 50 * 1024 * 1024;
+/** Largest PDF opened inside the app; bigger ones open in another app. */
+export const MAX_PDF_BYTES = 150 * 1024 * 1024;
+/** Up to this size the reader keeps a copy for Download/Share; above it, those use the link (saves memory). */
+export const KEEP_COPY_BYTES = 40 * 1024 * 1024;
 
 export class PdfError extends Error {
   constructor(public code: 'pdf_download_failed' | 'pdf_too_large' | 'pdf_unreadable', public detail?: string) { super(code); }
@@ -75,12 +78,12 @@ export async function fetchPdfBytes(url: string): Promise<Uint8Array> {
 }
 
 /** Opens a PDF from bytes with PDF.js. */
-export async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
+export async function openPdf(data: Uint8Array, keepCopy = true): Promise<PDFDocumentProxy> {
   const lib = await pdfjs();
   try {
     // PDF.js takes ownership of the buffer, so give it a copy and keep ours for saving/sharing.
     return await lib.getDocument({
-      data: data.slice(), cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/',
+      data: keepCopy ? data.slice() : data, cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/',
     }).promise;
   } catch (e) {
     throw new PdfError('pdf_unreadable', e instanceof Error ? e.message : String(e));

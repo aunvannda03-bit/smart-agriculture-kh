@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { GuestSignInCard } from '../account/GuestSignIn';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Card, DemoBadge, IconTile } from '../../components/ui/primitives';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -28,6 +29,7 @@ export function MorePage() {
     <>
       <PageHeader title={t('more.title')} />
       <Page wide className="space-y-8 pt-5">
+        <GuestSignInCard />
         {GROUPS.map((g) => (
           <section key={g.id} aria-labelledby={`g-${g.id}`}>
             <h2 id={`g-${g.id}`} className="mb-3 text-lg font-bold">{t(g.key)}</h2>

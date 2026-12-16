@@ -1,7 +1,7 @@
 // In-app PDF reader: real pages rendered with PDF.js, scroll up and down, zoom, previous/next page,
 // download, share, bookmark and the document's contents. Opens Library, Knowledge and Opportunity PDFs.
 // URL: /reader?u=<pdf link>&t=<title>[&doc=<library id>][&img=1]
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Info, List, Loader2, Maximize, Minimize, Minus, Plus, Share2 } from 'lucide-react';
@@ -14,9 +14,11 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { readStore, writeStore } from '../../lib/storage';
 import { formatLongDate } from '../../lib/format';
-import { PdfError, downloadPdf, fetchPdfBytes, openPdf, sharePdf } from '../../lib/pdf';
+import { KEEP_COPY_BYTES, PdfError, downloadPdf, fetchPdfBytes, openPdf, sharePdf } from '../../lib/pdf';
 
-const ZOOMS = [0.75, 1, 1.25, 1.5, 2, 2.5, 3];
+const ZOOMS = [0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
+const MIN_ZOOM = 0.75, MAX_ZOOM = 4;
+const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * 100) / 100));
 
 /** Last page read, per document, so the reader opens where the farmer stopped. */
 const lastPage = {
@@ -81,7 +83,8 @@ function PdfPage({ doc, num, width, aspect, onVisible }: { doc: PDFDocumentProxy
       if (cancelled || !canvas.current) return;
       const base = page.getViewport({ scale: 1 });
       setRatio(base.height / base.width);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      // Sharp on the screen, but no canvas wider than 4096 px (phones run out of memory beyond that).
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5, 4096 / width);
       const viewport = page.getViewport({ scale: (width / base.width) * dpr });
       const c = canvas.current;
       c.width = Math.floor(viewport.width); c.height = Math.floor(viewport.height);
@@ -107,6 +110,7 @@ export function PdfReaderPage() {
   const libDoc = useMemo(() => (docId ? api.doc(docId).then((r) => r) : null), [docId]);
   const [meta, setMeta] = useState<{ thumbnail: string | null; date: string | null; bookmarked: boolean } | null>(null);
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
+  const [size, setSize] = useState(0);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<{ code: string; detail?: string } | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -120,6 +124,7 @@ export function PdfReaderPage() {
   const [bookmarked, setBookmarked] = useState(() => pdfBookmarks.has(url));
   const [busy, setBusy] = useState<'download' | 'share' | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const pagesRef = useRef<HTMLDivElement>(null);
   const [boxWidth, setBoxWidth] = useState(360);
   const visible = useRef(new Map<number, number>());
   const key = docId ?? url;
@@ -135,12 +140,14 @@ export function PdfReaderPage() {
     let alive = true;
     fetchPdfBytes(url)
       .then(async (b) => {
-        const d = await openPdf(b);
+        const keep = b.length <= KEEP_COPY_BYTES;
+        setSize(b.length);
+        const d = await openPdf(b, keep);
         if (!alive) { void d.destroy(); return; }
         const p1 = await d.getPage(1);
         const v = p1.getViewport({ scale: 1 });
         setAspect(v.height / v.width);
-        setBytes(b); setDoc(d);
+        setBytes(keep ? b : null); setDoc(d);
         readOutline(d).then(setOutline).catch(() => setOutline([]));
       })
       .catch((e) => alive && setError({ code: e instanceof PdfError ? e.code : 'pdf_download_failed', detail: e instanceof PdfError ? e.detail : String(e) }));
@@ -182,7 +189,7 @@ export function PdfReaderPage() {
   }, [key]);
 
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3500); };
-  const zoomIdx = ZOOMS.findIndex((z) => z >= zoom);
+  usePinchZoom(scroller, pagesRef, zoom, setZoom);
   const pageWidth = Math.round(boxWidth * zoom);
 
   const toggleBookmark = async () => {
@@ -195,7 +202,7 @@ export function PdfReaderPage() {
     setBookmarked(on); flash(t(on ? 'pdf.bookmarked' : 'pdf.unbookmarked'));
   };
   const download = async () => {
-    if (!bytes) return;
+    if (!bytes) { window.open(url, '_blank', 'noopener'); return; }
     setBusy('download');
     try { const where = await downloadPdf(bytes, title); flash(t('pdf.savedTo', { where })); }
     catch { window.open(url, '_blank', 'noopener'); }
@@ -206,7 +213,7 @@ export function PdfReaderPage() {
     try { await sharePdf(bytes, title, url); } catch { /* the farmer closed the share sheet */ } finally { setBusy(null); }
   };
 
-  const sizeText = bytes ? (bytes.length >= 1024 * 1024 ? `${n(bytes.length / 1024 / 1024, 1)} MB` : `${n(Math.max(1, Math.round(bytes.length / 1024)))} KB`) : '';
+  const sizeText = size ? (size >= 1024 * 1024 ? `${n(size / 1024 / 1024, 1)} MB` : `${n(Math.max(1, Math.round(size / 1024)))} KB`) : '';
   const dateText = meta?.date ? formatLongDate(new Date(`${meta.date}T00:00:00`), lang) : '';
 
   return (
@@ -237,16 +244,16 @@ export function PdfReaderPage() {
             <span className="text-sm text-ink-muted">/ {doc ? n(doc.numPages) : '–'}</span>
           </form>
           <span className="mx-1 h-6 w-px bg-line" aria-hidden />
-          <button type="button" aria-label={t('pdf.zoomOut')} disabled={!doc || zoom <= ZOOMS[0]} onClick={() => setZoom(ZOOMS[Math.max(0, zoomIdx - 1)])} className="flex h-10 w-10 items-center justify-center rounded-full border border-line disabled:opacity-40"><Minus size={18} aria-hidden /></button>
+          <button type="button" aria-label={t('pdf.zoomOut')} disabled={!doc || zoom <= MIN_ZOOM} onClick={() => setZoom([...ZOOMS].reverse().find((z) => z < zoom - 0.01) ?? MIN_ZOOM)} className="flex h-10 w-10 items-center justify-center rounded-full border border-line disabled:opacity-40"><Minus size={18} aria-hidden /></button>
           <span className="w-12 text-center text-sm font-semibold tabular-nums" aria-live="polite">{n(Math.round(zoom * 100))}%</span>
-          <button type="button" aria-label={t('pdf.zoomIn')} disabled={!doc || zoom >= ZOOMS[ZOOMS.length - 1]} onClick={() => setZoom(ZOOMS[Math.min(ZOOMS.length - 1, zoomIdx + 1)])} className="flex h-10 w-10 items-center justify-center rounded-full border border-line disabled:opacity-40"><Plus size={18} aria-hidden /></button>
+          <button type="button" aria-label={t('pdf.zoomIn')} disabled={!doc || zoom >= MAX_ZOOM} onClick={() => setZoom(ZOOMS.find((z) => z > zoom + 0.01) ?? MAX_ZOOM)} className="flex h-10 w-10 items-center justify-center rounded-full border border-line disabled:opacity-40"><Plus size={18} aria-hidden /></button>
           <span className="ml-auto" />
           <button type="button" aria-label={t(full ? 'pdf.exitFull' : 'pdf.full')} onClick={() => setFull((v) => !v)} className="flex h-10 w-10 items-center justify-center rounded-xl hover:bg-cream-100">{full ? <Minimize size={20} aria-hidden /> : <Maximize size={20} aria-hidden />}</button>
-          <button type="button" aria-label={t('pdf.download')} disabled={!bytes || busy !== null} onClick={download} className="flex h-10 w-10 items-center justify-center rounded-xl hover:bg-cream-100 disabled:opacity-40">{busy === 'download' ? <Loader2 size={20} className="animate-spin" aria-hidden /> : <Download size={20} aria-hidden />}</button>
+          <button type="button" aria-label={t('pdf.download')} disabled={!doc || busy !== null} onClick={download} className="flex h-10 w-10 items-center justify-center rounded-xl hover:bg-cream-100 disabled:opacity-40">{busy === 'download' ? <Loader2 size={20} className="animate-spin" aria-hidden /> : <Download size={20} aria-hidden />}</button>
         </Card>
 
         {/* Pages */}
-        <div ref={scroller} className="overflow-x-auto rounded-2xl bg-cream-100 p-2">
+        <div ref={scroller} className="touch-pan-x touch-pan-y overflow-x-auto rounded-2xl bg-cream-100 p-2">
           {!doc && !error && (
             <div className="space-y-3 p-2" aria-busy="true">
               <p className="flex items-center justify-center gap-2 py-2 text-sm text-ink-muted"><Loader2 size={16} className="animate-spin" aria-hidden />{t('pdf.loading')}</p>
@@ -264,7 +271,7 @@ export function PdfReaderPage() {
             </div>
           )}
           {doc && (
-            <div className="flex flex-col gap-3" style={{ width: Math.max(pageWidth, boxWidth) }}>
+            <div ref={pagesRef} className="flex flex-col gap-3 will-change-transform" style={{ width: Math.max(pageWidth, boxWidth) }}>
               {Array.from({ length: doc.numPages }, (_, i) => (
                 <PdfPage key={i + 1} doc={doc} num={i + 1} width={pageWidth} aspect={aspect} onVisible={onVisible} />
               ))}
@@ -323,6 +330,87 @@ export function PdfReaderPage() {
       </Sheet>
     </>
   );
+}
+
+/**
+ * Pinch with two fingers to zoom, double-tap to switch between 100% and 200%. While the fingers move,
+ * the pages are scaled with a CSS transform (smooth); when they lift, the pages are drawn again sharp
+ * at the new size and the spot under the fingers stays in place.
+ */
+function usePinchZoom(scrollerRef: React.RefObject<HTMLDivElement | null>, pagesRef: React.RefObject<HTMLDivElement | null>, zoom: number, setZoom: (z: number) => void) {
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const pending = useRef<{ ox: number; oy: number; cx: number; cy: number; k: number } | null>(null);
+
+  useEffect(() => {
+    const box = scrollerRef.current;
+    if (!box) return;
+    let start: { dist: number; zoom: number; ox: number; oy: number; cx: number; cy: number } | null = null;
+    let ratio = 1;
+    let lastTap = 0;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const commit = (newZoom: number, ox: number, oy: number, cx: number, cy: number) => {
+      const old = zoomRef.current;
+      const z = clampZoom(newZoom);
+      if (Math.abs(z - old) < 0.01) return;
+      pending.current = { ox, oy, cx, cy, k: z / old };
+      setZoom(z);
+    };
+    const onStart = (e: TouchEvent) => {
+      const pages = pagesRef.current;
+      if (!pages) return;
+      if (e.touches.length === 2) {
+        const r = pages.getBoundingClientRect();
+        const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        start = { dist: dist(e.touches), zoom: zoomRef.current, ox: cx - r.left, oy: cy - r.top, cx, cy };
+        ratio = 1;
+        pages.style.transformOrigin = `${start.ox}px ${start.oy}px`;
+      } else if (e.touches.length === 1) {
+        const now = Date.now();
+        if (now - lastTap < 300) {
+          const r = pages.getBoundingClientRect();
+          const t0 = e.touches[0];
+          commit(zoomRef.current > 1.05 ? 1 : 2, t0.clientX - r.left, t0.clientY - r.top, t0.clientX, t0.clientY);
+          lastTap = 0;
+        } else lastTap = now;
+      }
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!start || e.touches.length !== 2 || !pagesRef.current) return;
+      e.preventDefault(); // keep the page itself from scrolling while pinching
+      ratio = dist(e.touches) / start.dist;
+      const live = clampZoom(start.zoom * ratio) / start.zoom;
+      pagesRef.current.style.transform = `scale(${live})`;
+    };
+    const onEnd = (e: TouchEvent) => {
+      if (!start || e.touches.length > 1) return;
+      const s = start;
+      start = null;
+      if (pagesRef.current) pagesRef.current.style.transform = '';
+      commit(s.zoom * ratio, s.ox, s.oy, s.cx, s.cy);
+    };
+    box.addEventListener('touchstart', onStart, { passive: true });
+    box.addEventListener('touchmove', onMove, { passive: false });
+    box.addEventListener('touchend', onEnd);
+    box.addEventListener('touchcancel', onEnd);
+    return () => {
+      box.removeEventListener('touchstart', onStart);
+      box.removeEventListener('touchmove', onMove);
+      box.removeEventListener('touchend', onEnd);
+      box.removeEventListener('touchcancel', onEnd);
+    };
+  }, [scrollerRef, pagesRef, setZoom]);
+
+  // After the new size is laid out, scroll so the pinched spot is back under the fingers.
+  useLayoutEffect(() => {
+    const p = pending.current, box = scrollerRef.current, pages = pagesRef.current;
+    if (!p || !box || !pages) return;
+    pending.current = null;
+    const boxRect = box.getBoundingClientRect();
+    box.scrollLeft = Math.max(0, p.ox * p.k - (p.cx - boxRect.left) + 8);
+    const pagesTop = pages.getBoundingClientRect().top + window.scrollY;
+    window.scrollTo({ top: Math.max(0, pagesTop + p.oy * p.k - p.cy), behavior: 'auto' });
+  }, [zoom, scrollerRef, pagesRef]);
 }
 
 /** Link to the in-app reader for a PDF. */

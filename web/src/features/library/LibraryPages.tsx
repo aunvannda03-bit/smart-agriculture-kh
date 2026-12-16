@@ -69,7 +69,6 @@ function DocCard({ d, offline }: { d: DocSummary; offline?: boolean }) {
           {thumb
             ? <img src={thumb} alt="" loading="lazy" className="h-full w-full object-contain" />
             : <span className={clsx('flex h-full w-full items-center justify-center', look.tint)}><look.Icon size={30} aria-hidden /></span>}
-          {d.pdfUrl && <span className="absolute bottom-1 left-1 rounded bg-alert-600 px-1 text-[9px] font-bold leading-4 text-white">PDF</span>}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1 py-0.5">
           <span className={clsx('inline-flex max-w-full items-center gap-1 self-start truncate rounded-full px-2 py-0.5 text-[11px] font-semibold', look.tint)}>
@@ -102,7 +101,7 @@ export function pageItems(current: number, total: number): (number | '…')[] {
   return out;
 }
 
-function Pager({ page, pages, total, onPage }: { page: number; pages: number; total: number; onPage: (p: number) => void }) {
+export function Pager({ page, pages, total, onPage }: { page: number; pages: number; total: number; onPage: (p: number) => void }) {
   const { t, n } = useI18n();
   return (
     <nav aria-label={t('lib.pages')} className="space-y-3">
@@ -273,7 +272,7 @@ export function DocumentPage() {
         <article className="space-y-4">
           <h2 className="text-2xl font-bold leading-snug sm:text-3xl">{title(doc, lang)}</h2>
           <Card className="divide-y divide-line text-sm">
-            <div className="flex justify-between gap-3 px-4 py-2.5"><span className="text-ink-muted">{t('lib.publisher')}</span><span className="text-right font-semibold">{doc.publisher}</span></div>
+            {doc.publisher && <div className="flex justify-between gap-3 px-4 py-2.5"><span className="text-ink-muted">{t('lib.publisher')}</span><span className="text-right font-semibold">{doc.publisher}</span></div>}
             {doc.publishedOn && <div className="flex justify-between gap-3 px-4 py-2.5"><span className="text-ink-muted">{t('lib.published')}</span><span className="font-semibold">{formatLongDate(new Date(`${doc.publishedOn}T00:00:00`), lang)}</span></div>}
             {doc.reviewedAt && <div className="flex items-center justify-between gap-3 px-4 py-2.5"><span className="flex items-center gap-1 text-ink-muted"><ShieldCheck size={16} className="text-leaf-600" aria-hidden />{t('lib.reviewed')}</span><span className="font-semibold">{formatLongDate(new Date(doc.reviewedAt), lang)}</span></div>}
           </Card>

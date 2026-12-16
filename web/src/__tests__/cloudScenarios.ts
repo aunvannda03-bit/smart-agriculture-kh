@@ -182,7 +182,7 @@ export function scenarios(env: Env) {
       await farmer('a1'); await farmer('a2'); const reader = await farmer('f1');
       await setRole('a1', 'admin'); await setRole('a2', 'admin');
       const a1 = as(person('a1')), a2 = as(person('a2'));
-      const body = { titleKm: 'ការដាំស្រូវ', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' };
+      const body = { publishedOn: '2026-01-15', titleKm: 'ការដាំស្រូវ', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' };
       expect((await reader.post('/admin/library', body)).status).toBe(403);
       const d = (await a1.post('/admin/library', body)).body.document;
       await a1.post(`/admin/library/${d.id}/submit`);
@@ -312,7 +312,7 @@ export function scenarios(env: Env) {
       await farmer('a1'); await farmer('a2'); await setRole('a1', 'admin'); await setRole('a2', 'admin');
       return [as(person('a1')), as(person('a2'))] as const;
     }
-    const docBody = { titleKm: 'ការដាំស្រូវ', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' };
+    const docBody = { publishedOn: '2026-01-15', titleKm: 'ការដាំស្រូវ', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' };
 
     it('sends an edited library document back for a second approval, and deletes it', async () => {
       const [a1, a2] = await admins();
@@ -522,8 +522,8 @@ export function scenarios(env: Env) {
 
     it('links a library document to its PDF', async () => {
       await farmer('a1'); await farmer('a2'); await setRole('a1', 'admin'); await setRole('a2', 'admin');
-      const d = (await as(person('a1')).post('/admin/library', { titleKm: 'ការដាំស្រូវ', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF', pdfUrl: 'https://drive.google.com/file/d/abc/view' })).body.document;
-      expect((await as(person('a1')).post('/admin/library', { titleKm: 'x x x', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។', publisher: 'MAFF', pdfUrl: 'javascript:alert(1)' })).body.error).toBe('validation_error');
+      const d = (await as(person('a1')).post('/admin/library', { publishedOn: '2026-01-15', titleKm: 'ការដាំស្រូវ', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF', pdfUrl: 'https://drive.google.com/file/d/abc/view' })).body.document;
+      expect((await as(person('a1')).post('/admin/library', { publishedOn: '2026-01-15', titleKm: 'x x x', category: 'crops', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។', publisher: 'MAFF', pdfUrl: 'javascript:alert(1)' })).body.error).toBe('validation_error');
       await as(person('a1')).post(`/admin/library/${d.id}/submit`);
       await as(person('a2')).post(`/admin/library/${d.id}/approve`);
       expect((await (await farmer('f1')).get(`/library/${d.id}`)).body.document.pdfUrl).toBe('https://drive.google.com/file/d/abc/view');
@@ -605,13 +605,46 @@ export function scenarios(env: Env) {
       const f = await farmer('f1');
       expect((await f.get('/coops?q=ធូរេន')).body.coops.map((x: { id: string }) => x.id)).toEqual([k.id]);
       expect((await a.post('/admin/coops', { name: 'Mango Group', provinceCode: 'KPT', type: 'mango', memberCount: 5 })).status).toBe(201);
-      const doc = await a.post('/admin/library', { titleKm: 'Annual report 2025', bodyKm: 'Summary of the year for the province farmers.', category: 'report', publisher: 'PDA', thumbnail: 'data:image/webp;base64,AAAA' });
+      const doc = await a.post('/admin/library', { publishedOn: '2026-01-15', titleKm: 'Annual report 2025', bodyKm: 'Summary of the year for the province farmers.', category: 'report', publisher: 'PDA', thumbnail: 'data:image/webp;base64,AAAA' });
       expect(doc.status).toBe(201);
       // Saving a cover made from the PDF needs no new review and only admins can do it.
       const id = doc.body.document.id;
       expect((await f.put(`/admin/library/${id}/thumbnail`, { thumbnail: 'data:image/jpeg;base64,BBBB' })).status).toBe(403);
       expect((await a.put(`/admin/library/${id}/thumbnail`, { thumbnail: 'data:image/jpeg;base64,BBBB' })).status).toBe(200);
-      expect((await a.post('/admin/library', { titleKm: 'Odd one', bodyKm: 'Text that is long enough for a document.', category: 'other', categoryOther: 'ធូរេន', publisher: 'PDA' })).status).toBe(201);
+      expect((await a.post('/admin/library', { publishedOn: '2026-01-15', titleKm: 'Odd one', bodyKm: 'Text that is long enough for a document.', category: 'other', categoryOther: 'ធូរេន', publisher: 'PDA' })).status).toBe(201);
+    });
+
+    it('needs only a Khmer title, a category and a date for a library document', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      expect((await a.post('/admin/library', { titleKm: 'ឯកសារ', category: 'crops' })).body.error).toBe('validation_error');
+      const d = await a.post('/admin/library', { titleKm: 'ឯកសារ', category: 'crops', publishedOn: '2026-12-01' });
+      expect(d.status).toBe(201);
+      expect(d.body.document).toMatchObject({ publisher: null, bodyKm: '', publishedOn: '2026-12-01' });
+    });
+
+    it('keeps several articles, PDFs, audio and pictures per knowledge topic', async () => {
+      const f = await farmer('f1');
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const base = { sector: 'cultivation', item: 'rice', topic: 'planting', publishedOn: '2026-12-01' };
+      expect((await f.post('/admin/knowledge/entries', { ...base, kind: 'article', title: 'x x', body: 'ប្រយោគវែងល្មម' })).status).toBe(403);
+      // Each kind needs its content.
+      expect((await a.post('/admin/knowledge/entries', { ...base, kind: 'audio', title: 'សម្លេង' })).status).toBe(400);
+      expect((await a.post('/admin/knowledge/entries', { ...base, kind: 'audio', title: 'វិធីដាំស្រូវ', audioUrl: 'javascript:alert(1)' })).status).toBe(400);
+      const au = (await a.post('/admin/knowledge/entries', { ...base, kind: 'audio', title: 'វិធីដាំស្រូវ', audioUrl: 'https://drive.google.com/file/d/abc123456789/view', durationSec: 480 })).body.entry;
+      await a.post('/admin/knowledge/entries', { ...base, kind: 'image', title: 'រូបភាព', images: ['data:image/jpeg;base64,AAAA', 'data:image/jpeg;base64,BBBB'], publishedOn: '2026-12-05' });
+      await a.post('/admin/knowledge/entries', { ...base, kind: 'pdf', title: 'សៀវភៅ', pdfUrl: 'https://drive.google.com/file/d/def123456789/view', topic: 'variety' });
+      const list = (await f.get('/knowledge/entries?sector=cultivation&item=rice')).body.entries;
+      expect(list.map((e: { kind: string }) => e.kind)).toEqual(['image', 'audio', 'pdf'].sort((x, y) => (x === 'image' ? -1 : y === 'image' ? 1 : 0)));
+      // Lists carry only a count of pictures, not the pictures.
+      expect(list[0]).toMatchObject({ kind: 'image', imageCount: 2 });
+      expect(list[0]).not.toHaveProperty('images');
+      expect((await f.get(`/knowledge/entries/${list[0].id}`)).body.entry.images).toHaveLength(2);
+      expect((await a.patch(`/admin/knowledge/entries/${au.id}`, { ...base, kind: 'audio', title: 'វិធីដាំស្រូវ (ថ្មី)', audioUrl: au.audioUrl })).body.entry.title).toBe('វិធីដាំស្រូវ (ថ្មី)');
+      expect((await f.del(`/admin/knowledge/entries/${au.id}`)).status).toBe(403);
+      expect((await a.del(`/admin/knowledge/entries/${au.id}`)).status).toBe(200);
+      expect((await f.get('/knowledge/entries?sector=cultivation&item=rice')).body.entries).toHaveLength(2);
     });
 
     it('shows everyone the agricultural statistics and lets only admins change them', async () => {
@@ -672,7 +705,7 @@ export function scenarios(env: Env) {
 
     it('files library documents under a sub-category', async () => {
       await farmer('a1'); await farmer('a2'); await setRole('a1', 'admin'); await setRole('a2', 'admin');
-      const d = (await as(person('a1')).post('/admin/library', { titleKm: 'ការដាំម្រេច', category: 'crops', subcategory: 'pepper', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' })).body.document;
+      const d = (await as(person('a1')).post('/admin/library', { publishedOn: '2026-01-15', titleKm: 'ការដាំម្រេច', category: 'crops', subcategory: 'pepper', bodyKm: 'អត្ថបទវែងគ្រប់គ្រាន់សម្រាប់ការធ្វើតេស្ត។ '.repeat(2), publisher: 'MAFF' })).body.document;
       await as(person('a1')).post(`/admin/library/${d.id}/submit`);
       await as(person('a2')).post(`/admin/library/${d.id}/approve`);
       const f = await farmer('f1');
