@@ -114,3 +114,34 @@ export async function photoForAi(file: Blob, max = 1024): Promise<AiImage> {
   const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
   return { mimeType: 'image/jpeg', base64: dataUrl.slice(dataUrl.indexOf(',') + 1) };
 }
+
+/**
+ * Copies out the text of a document (a PDF, or photos of its pages) with the AI — used by admins so
+ * the assistant can answer from Khmer and scanned PDFs, whose text PDF.js cannot read well.
+ */
+export async function readDocumentText(models: string[], parts: AiImage[]): Promise<string> {
+  const [{ getAI, getGenerativeModel, GoogleAIBackend }, app] = await Promise.all([import('firebase/ai'), firebaseApp()]);
+  const ai = getAI(app, { backend: new GoogleAIBackend() });
+  const prompt = 'Copy out all the text of this document exactly as written, in its own language (Khmer or English). '
+    + 'Keep headings, numbered steps and lists; write each table row on one line with " | " between cells. '
+    + 'Write plain text only: no commentary, no translation, no summary.';
+  let last: AiError['code'] = 'ai_failed';
+  let detail: string | undefined;
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const m = getGenerativeModel(ai, { model, generationConfig: { temperature: 0, maxOutputTokens: 32_768 } });
+        const r = await m.generateContent({ contents: [{ role: 'user', parts: [...parts.map((p) => ({ inlineData: { mimeType: p.mimeType, data: p.base64 } })), { text: prompt }] }] });
+        const text = r.response.text().trim();
+        if (!text) throw new Error('empty response');
+        return text;
+      } catch (err) {
+        last = classifyAiError(err); detail = aiErrorDetail(err);
+        if (last !== 'ai_busy' && last !== 'ai_failed') throw new AiError(last, detail);
+        if (last !== 'ai_busy') break;
+        await new Promise((res) => setTimeout(res, 1500 * (attempt + 1)));
+      }
+    }
+  }
+  throw new AiError(last, detail);
+}

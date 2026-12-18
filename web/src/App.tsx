@@ -16,6 +16,7 @@ import { AdminOpportunitiesPage, OpportunitiesPage, OpportunityPage } from './fe
 import { AboutPage } from './features/about/AboutPage';
 import { AdminStatsPage, StatsPage } from './features/stats/StatsPage';
 import { PdfReaderPage } from './features/library/PdfReaderPage';
+import { AiFilesPage } from './features/admin/AiFilesPage';
 import { PublicServicesPage } from './features/services/PublicServicesPage';
 import { AdminDisastersPage, DisasterDetailPage, DisasterReportPage, DisastersPage, NewDisasterPage } from './features/disasters/DisasterPages';
 import { AdminAlertsPage, AdminCoopsPage } from './features/admin/AdminContentPages';
@@ -124,6 +125,7 @@ export function AppRoutes() {
         <Route path="admin/market" element={<AdminMarketPage />} />
         <Route path="admin/prices" element={<AdminPricesPage />} />
         <Route path="admin/ai" element={<AdminAiPage />} />
+        <Route path="admin/ai-files" element={<AiFilesPage />} />
         <Route path="admin/community" element={<AdminCommunityPage />} />
         <Route path="admin/audit" element={<AdminAuditPage />} />
         <Route path="community" element={<CommunityPage />} />

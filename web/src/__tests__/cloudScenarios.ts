@@ -700,6 +700,39 @@ export function scenarios(env: Env) {
       expect((await f.get('/opportunities')).body.opportunities).toEqual([]);
     });
 
+    it('lets admins save the text of every PDF for the AI, which then answers from deep inside it', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const f = await farmer('f1');
+      const doc = (await a.post('/admin/library', { titleKm: 'សៀវភៅណែនាំ', category: 'crops', publishedOn: '2026-12-01', pdfUrl: 'https://drive.google.com/file/d/abc/view' })).body.document;
+      const src = (await a.get('/admin/ai/sources')).body.sources;
+      expect(src).toEqual([expect.objectContaining({ col: 'library', id: doc.id, chars: 0, by: null })]);
+      expect((await f.get('/admin/ai/sources')).status).toBe(403);
+      const filler = 'ព័ត៌មានទូទៅអំពីការដាំដុះ។ '.repeat(400);
+      const text = `${filler}\nការដាំម្រេចត្រូវការបង្គោលរឹងមាំ និងដីមានជីជាតិល្អ។\n${filler}`;
+      expect((await f.put(`/admin/ai/sources/library/${doc.id}`, { text, by: 'ai' })).status).toBe(403);
+      expect((await a.put(`/admin/ai/sources/library/${doc.id}`, { text, by: 'ai' })).status).toBe(200);
+      expect((await a.get('/admin/ai/sources')).body.sources[0]).toMatchObject({ by: 'ai', chars: text.trim().length });
+      // A later cover from PDF.js does not replace what the AI read.
+      await a.put(`/admin/library/${doc.id}/thumbnail`, { thumbnail: 'data:image/jpeg;base64,BBBB', pdfText: 'short text from pdf.js that is long enough' });
+      expect((await a.get('/admin/ai/sources')).body.sources[0].by).toBe('ai');
+      const refs = (await f.post('/ai/start', { question: 'ដាំម្រេចត្រូវការបង្គោល' })).body.references;
+      expect(refs.some((r: { kind: string; text: string }) => r.kind === 'library' && r.text.includes('បង្គោលរឹងមាំ'))).toBe(true);
+    });
+
+    it('keeps photos for the knowledge cards that admins choose', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const f = await farmer('f1');
+      const img = 'data:image/jpeg;base64,AAAA';
+      expect((await f.put('/admin/knowledge/photos/cultivation/carrot', { image: img })).status).toBe(403);
+      expect((await a.put('/admin/knowledge/photos/cultivation/carrot', { image: img })).status).toBe(200);
+      expect((await a.put('/admin/knowledge/photos/nowhere/carrot', { image: img })).status).toBe(400);
+      expect((await f.get('/knowledge/photos?sector=cultivation')).body.photos).toEqual({ carrot: img });
+      await a.del('/admin/knowledge/photos/cultivation/carrot');
+      expect((await f.get('/knowledge/photos?sector=cultivation')).body.photos).toEqual({});
+    });
+
     it('lists public services that only admins can add, change and remove', async () => {
       await farmer('a1'); await setRole('a1', 'admin');
       const a = as(person('a1'));

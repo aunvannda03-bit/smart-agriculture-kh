@@ -187,3 +187,24 @@ export async function pdfCoverAndText(source: Blob | Uint8Array, width = 360): P
   const text = await pdfTextContent(bytes).catch(() => null);
   return { thumbnail, text };
 }
+
+/** Photos (JPEG, base64) of the first pages, for the AI to read when the PDF is too big to send whole. */
+export async function pdfPageImages(bytes: Uint8Array, maxPages = 30, width = 1100): Promise<{ mimeType: 'image/jpeg'; base64: string }[]> {
+  const doc = await openPdf(bytes, false);
+  try {
+    const out: { mimeType: 'image/jpeg'; base64: string }[] = [];
+    for (let i = 1; i <= Math.min(doc.numPages, maxPages); i++) {
+      const page = await doc.getPage(i);
+      const v = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: width / v.width });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, canvas, viewport: vp }).promise;
+      out.push({ mimeType: 'image/jpeg', base64: canvas.toDataURL('image/jpeg', 0.72).split(',')[1] });
+      canvas.width = 0; canvas.height = 0;
+    }
+    return out;
+  } finally { void doc.destroy(); }
+}

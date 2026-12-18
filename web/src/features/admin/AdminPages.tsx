@@ -50,6 +50,7 @@ export function AdminHubPage() {
     ...(cloudMode ? [{ to: '/admin/stats', key: 'stats.title', icon: <BarChart3 size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/alerts', key: 'adm.alerts', icon: <BellRing size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/opportunities', key: 'opp.title', icon: <Handshake size={22} />, perm: 'knowledge:manage' }] : []),
+    ...(cloudMode ? [{ to: '/admin/ai-files', key: 'aif.title', icon: <Sparkles size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/knowledge', key: 'know.title', icon: <BookOpenText size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/coops', key: 'adm.coops', icon: <Building2 size={22} />, perm: 'knowledge:manage' }] : []),
     ...(cloudMode ? [{ to: '/admin/community', key: 'adm.community', icon: <MessagesSquare size={22} />, perm: 'content:moderate' }] : []),

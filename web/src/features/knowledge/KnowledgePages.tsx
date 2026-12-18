@@ -1,12 +1,12 @@
 // Agricultural knowledge: sectors → items → topics, written by admins (text, photos, PDF).
 // Every topic can be taken to the AI assistant, which also reads these articles as references.
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { readerLink } from '../library/PdfReaderPage';
-import { BookOpenText, ChevronDown, ChevronRight, FileText, Fish, Library, LogIn, Pencil, Sparkles, Sprout, Trash2, Trees } from 'lucide-react';
+import { BookOpenText, Camera, ChevronDown, Loader2, ChevronRight, FileText, Fish, Library, LogIn, Pencil, Sparkles, Sprout, Trash2, Trees } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
-import { Badge, Button, Card, IconTile, Skeleton, type Tone } from '../../components/ui/primitives';
+import { Badge, Button, Card, Skeleton, type Tone } from '../../components/ui/primitives';
 import { ConfirmDialog, EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { Sheet, TextInput, inputCls } from '../../components/ui/form';
 import { PhotoPicker } from '../../components/ui/PhotoPicker';
@@ -17,6 +17,8 @@ import { api, apiEnabled, type KnowledgeArticle } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { formatLongDate } from '../../lib/format';
+import { SECTOR_PHOTO, itemPhoto } from '../../data/knowledgePhotos';
+import { imageToDataUrl } from '../../lib/image';
 import { SECTORS, allItems, findItem, label, sectorById, topicsFor, type KItem, type SectorId } from '../../data/knowledge';
 
 const SECTOR_LOOK: Record<SectorId, { icon: JSX.Element; tone: Tone }> = {
@@ -45,26 +47,92 @@ function askLink(question: string, sector: string, item: string, topic?: string)
   return `/assistant?${p.toString()}`;
 }
 
+/* ---------------- Photo cards (one per row on a phone) ---------------- */
+const photoCache = new Map<string, Record<string, string>>();
+function useKnowledgePhotos(sector: string, live: boolean) {
+  const [photos, setPhotos] = useState<Record<string, string>>(() => photoCache.get(sector) ?? {});
+  const load = useCallback(() => {
+    if (!live) return;
+    api.knowledgePhotos(sector).then((r) => { photoCache.set(sector, r.photos); setPhotos(r.photos); }).catch(() => undefined);
+  }, [sector, live]);
+  useEffect(load, [load]);
+  return { photos, reload: load };
+}
+
+function PhotoCard({ to, title, sub, photo, look, badge, admin, onPhoto, onRemovePhoto }: {
+  to: string; title: string; sub?: string; photo: string | null; look: { icon: JSX.Element; tone: Tone }; badge?: string;
+  admin: boolean; onPhoto: (file: File) => Promise<void>; onRemovePhoto?: () => void;
+}) {
+  const { t } = useI18n();
+  const [broken, setBroken] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const show = photo && !broken;
+  return (
+    <div className="relative">
+      <Link to={to} className="group block overflow-hidden rounded-3xl bg-white shadow-card transition-shadow hover:shadow-lift">
+        <div className={clsx('relative aspect-[16/9] w-full overflow-hidden', !show && TONE_BG[look.tone])}>
+          {show
+            ? <img src={photo!} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
+            : <span className="flex h-full w-full items-center justify-center text-white/90 [&>svg]:h-16 [&>svg]:w-16" aria-hidden>{look.icon}</span>}
+          <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 to-transparent" aria-hidden />
+          <span className="absolute bottom-3 left-3 right-3 flex">
+            <span className="inline-flex max-w-full items-center gap-2 rounded-full bg-leaf-900/80 py-1.5 pl-1.5 pr-4 text-white backdrop-blur-sm">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 [&>svg]:h-5 [&>svg]:w-5" aria-hidden>{look.icon}</span>
+              <span className="min-w-0">
+                <span className="block truncate text-base font-bold leading-tight">{title}</span>
+                {sub && <span className="block truncate text-xs text-white/80">{sub}</span>}
+              </span>
+            </span>
+          </span>
+          {badge && <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-xs font-bold text-leaf-800">{badge}</span>}
+        </div>
+      </Link>
+      {admin && (
+        <div className="absolute right-3 top-3 flex gap-1.5">
+          {onRemovePhoto && <button type="button" aria-label={t('kp.removePhoto')} onClick={onRemovePhoto} className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-alert-700 shadow-card"><Trash2 size={18} aria-hidden /></button>}
+          <button type="button" aria-label={t('kp.changePhoto')} disabled={busy} onClick={() => input.current?.click()} className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-leaf-800 shadow-card">
+            {busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <Camera size={18} aria-hidden />}
+          </button>
+          <input ref={input} type="file" accept="image/*" className="hidden" onChange={(e) => {
+            const f = e.target.files?.[0]; e.target.value = '';
+            if (f) { setBusy(true); setBroken(false); void onPhoto(f).finally(() => setBusy(false)); }
+          }} />
+        </div>
+      )}
+    </div>
+  );
+}
+const TONE_BG: Record<string, string> = { green: 'bg-gradient-to-br from-leaf-500 to-leaf-800', brown: 'bg-gradient-to-br from-soil-500 to-soil-700', blue: 'bg-gradient-to-br from-sky-500 to-sky-800', amber: 'bg-gradient-to-br from-harvest-500 to-harvest-700' };
+
+/** An admin's photo for a card: 960 px wide JPEG, small enough to keep in the record. */
+async function cardPhoto(file: File): Promise<string> {
+  let url = await imageToDataUrl(file, 960, 0.72);
+  if (url.length > 155_000) url = await imageToDataUrl(file, 800, 0.6);
+  return url;
+}
+
 export function KnowledgeHome() {
   const { t, lang } = useI18n();
-  const live = useAuth().status === 'signedIn';
+  const auth = useAuth();
+  const live = auth.status === 'signedIn';
+  const admin = live && auth.can('knowledge:manage');
+  const { photos, reload } = useKnowledgePhotos('_', live);
+  const [msg, setMsg] = useState<string | null>(null);
   if (!live) return <SignInFirst />;
   return (
     <>
       <PageHeader back title={t('know.title')} subtitle={t('know.subtitle')} />
-      <Page className="grid gap-3 pt-5 sm:grid-cols-2">
-        {SECTORS.map((s) => (
-          <Link key={s.id} to={`/knowledge/${s.id}`}>
-            <Card className="flex items-center gap-4 p-5 transition-shadow hover:shadow-lift">
-              <IconTile tone={SECTOR_LOOK[s.id].tone} size="lg">{SECTOR_LOOK[s.id].icon}</IconTile>
-              <div className="min-w-0 flex-1">
-                <p className="text-lg font-bold">{label(s, lang)}</p>
-                <p className="text-sm text-ink-muted">{t('know.items', { n: allItems(s).length })}</p>
-              </div>
-              <ChevronRight className="text-ink-faint" aria-hidden />
-            </Card>
-          </Link>
-        ))}
+      <Page className="space-y-4 pb-10 pt-5">
+        {msg && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{msg}</p>}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {SECTORS.map((s) => (
+            <PhotoCard key={s.id} to={`/knowledge/${s.id}`} title={label(s, lang)} sub={t('know.items', { n: allItems(s).length })}
+              photo={photos[s.id] ?? SECTOR_PHOTO[s.id] ?? null} look={SECTOR_LOOK[s.id]} admin={admin}
+              onPhoto={async (f) => { setMsg(null); try { await api.setKnowledgePhoto('_', s.id, await cardPhoto(f)); reload(); } catch (e) { setMsg(errorMessage(lang, e)); } }}
+              onRemovePhoto={photos[s.id] ? () => { void api.removeKnowledgePhoto('_', s.id).then(reload); } : undefined} />
+          ))}
+        </div>
       </Page>
     </>
   );
@@ -72,32 +140,33 @@ export function KnowledgeHome() {
 
 export function KnowledgeSector() {
   const { sector = '' } = useParams();
-  const { t, n, lang } = useI18n();
-  const live = useAuth().status === 'signedIn';
+  const { t, lang } = useI18n();
+  const auth = useAuth();
+  const live = auth.status === 'signedIn';
+  const admin = live && auth.can('knowledge:manage');
   const s = sectorById(sector);
-  const counts = useApi(() => api.knowledge.list(sector).then((r) => {
-    const m: Record<string, number> = {};
-    for (const a of r.articles) m[a.item] = (m[a.item] ?? 0) + 1;
-    return m;
-  }), [sector], live && !!s);
+  const { photos, reload } = useKnowledgePhotos(sector, live && !!s);
+  const [msg, setMsg] = useState<string | null>(null);
   if (!live) return <SignInFirst />;
   if (!s) return <Page className="pt-5"><Card><EmptyState title={t('know.title')} /></Card></Page>;
   return (
     <>
       <PageHeader back title={label(s, lang)} subtitle={t('know.pick')} />
-      <Page className="space-y-5 pt-5">
+      <Page className="space-y-6 pb-10 pt-5">
+        {msg && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{msg}</p>}
         {s.groups.map((g) => (
           <section key={g.id} aria-label={label(g, lang)}>
-            {s.groups.length > 1 && <h2 className="mb-2 text-lg font-bold">{label(g, lang)}</h2>}
-            <Card className="divide-y divide-line overflow-hidden">
-              {g.items.map((it) => (
-                <Link key={it.id} to={`/knowledge/${s.id}/${it.id}`} className="flex min-h-[56px] items-center gap-3 px-4 py-3 hover:bg-cream">
-                  <span className="min-w-0 flex-1 font-semibold">{label(it, lang)}</span>
-                  {(counts.data?.[it.id] ?? 0) > 0 && <Badge tone="green">{s.flat ? '✓' : t('know.written', { n: n(counts.data![it.id]) })}</Badge>}
-                  <ChevronRight size={18} className="text-ink-faint" aria-hidden />
-                </Link>
-              ))}
-            </Card>
+            {s.groups.length > 1 && <h2 className="mb-3 text-lg font-bold">{label(g, lang)}</h2>}
+            <div className="grid gap-4 sm:grid-cols-2">
+              {g.items.map((it) => {
+                return (
+                  <PhotoCard key={it.id} to={`/knowledge/${s.id}/${it.id}`} title={label(it, lang)}
+                    photo={photos[it.id] ?? itemPhoto(s.id, it.id)} look={SECTOR_LOOK[s.id]} admin={admin}
+                    onPhoto={async (f) => { setMsg(null); try { await api.setKnowledgePhoto(s.id, it.id, await cardPhoto(f)); reload(); } catch (e) { setMsg(errorMessage(lang, e)); } }}
+                    onRemovePhoto={photos[it.id] ? () => { void api.removeKnowledgePhoto(s.id, it.id).then(reload); } : undefined} />
+                );
+              })}
+            </div>
           </section>
         ))}
       </Page>

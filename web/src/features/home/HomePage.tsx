@@ -139,7 +139,7 @@ function AskHero() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder={voice.listening ? `${t('ai.listening')} · ${t('ai.tapToStop')}` : voice.working ? t('ai.transcribing') : t('home.askPlaceholder')}
-            className="h-12 min-w-0 flex-1 bg-transparent px-3 text-base text-ink placeholder:text-ink-faint focus:outline-none"
+            className="h-12 min-w-0 flex-1 appearance-none border-0 bg-transparent px-3 text-base text-ink shadow-none outline-none ring-0 placeholder:text-ink-faint focus:outline-none focus:ring-0 focus-visible:ring-0 focus-visible:ring-offset-0"
           />
           {voice.supported && (
             <button type="button" disabled={voice.working} onClick={voice.listening ? voice.stop : voice.start} aria-label={t('ai.voice')} aria-pressed={voice.listening} className={`flex h-12 w-12 items-center justify-center rounded-xl ${voice.listening ? 'animate-pulse bg-alert-500 text-white' : 'text-leaf-700 hover:bg-leaf-50'}`}>

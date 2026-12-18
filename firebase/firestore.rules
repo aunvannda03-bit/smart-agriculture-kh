@@ -115,10 +115,10 @@ service cloud.firestore {
         || (resource.data.status == 'in_review' && data().status == 'draft' && changedOnly(['status', 'updatedAt']))
         || (resource.data.status != 'archived' && data().status == 'archived' && changedOnly(['status', 'updatedAt']))
         // The cover image made from page 1 of the PDF: no text changes, so no new review.
-        || changedOnly(['thumbnail', 'pdfText'])
+        || changedOnly(['thumbnail', 'pdfText', 'pdfTextBy'])
         // Editing: stays published (or archived), recorded with the editor as reviewer.
         || (data().status == (resource.data.status == 'archived' ? 'archived' : 'approved') && data().reviewedBy == uid()
-            && changedOnly(['titleKm', 'titleEn', 'summaryKm', 'summaryEn', 'bodyKm', 'bodyEn', 'category', 'publisher', 'sourceUrl', 'publishedOn', 'pdfUrl', 'pdfText', 'subcategory', 'thumbnail', 'categoryOther', 'status', 'reviewedBy', 'reviewedAt', 'updatedAt'])));
+            && changedOnly(['titleKm', 'titleEn', 'summaryKm', 'summaryEn', 'bodyKm', 'bodyEn', 'category', 'publisher', 'sourceUrl', 'publishedOn', 'pdfUrl', 'pdfText', 'pdfTextBy', 'subcategory', 'thumbnail', 'categoryOther', 'status', 'reviewedBy', 'reviewedAt', 'updatedAt'])));
       allow delete: if isAdmin();
     }
 
@@ -284,6 +284,10 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
     match /knowledgeEntries/{entryId} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
+    match /knowledgePhotos/{photoId} {
       allow read: if active();
       allow write: if isAdmin();
     }
