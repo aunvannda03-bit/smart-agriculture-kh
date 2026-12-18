@@ -1496,6 +1496,7 @@ export const km = {
   'aif.none': "មិនទាន់មាន PDF ក្នុង App ទេ",
   'kp.changePhoto': "ប្ដូររូបភាព",
   'kp.removePhoto': "លុបរូបភាពដែលបានដាក់",
+  'kp.credits': "ប្រភពរូបភាពមួយចំនួន (Wikimedia Commons)",
 } as const;
 
 export type MessageKey = keyof typeof km;

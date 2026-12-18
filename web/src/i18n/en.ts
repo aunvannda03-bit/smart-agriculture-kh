@@ -1497,4 +1497,5 @@ export const en: Record<MessageKey, string> = {
   'aif.none': "There are no PDFs in the app yet",
   'kp.changePhoto': "Change photo",
   'kp.removePhoto': "Remove the chosen photo",
+  'kp.credits': "Some photo credits (Wikimedia Commons)",
 };
