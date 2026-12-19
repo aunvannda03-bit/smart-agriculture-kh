@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { readerLink } from '../library/PdfReaderPage';
-import { BookOpenText, Camera, ChevronDown, Loader2, ChevronRight, FileText, Fish, Library, LogIn, Pencil, Sparkles, Sprout, Trash2, Trees } from 'lucide-react';
+import { BookOpenText, Camera, ChevronDown, Loader2, ChevronRight, FileText, Fish, Library, LogIn, Pencil, Search, Sparkles, Sprout, Trash2, Trees } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, Skeleton, type Tone } from '../../components/ui/primitives';
@@ -17,6 +17,7 @@ import { api, apiEnabled, type KnowledgeArticle } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { formatLongDate } from '../../lib/format';
+import { normalize, searchScore } from '../../shared/search';
 import { SECTOR_PHOTO, itemPhoto } from '../../data/knowledgePhotos';
 import { imageToDataUrl } from '../../lib/image';
 import { SECTORS, allItems, findItem, label, sectorById, topicsFor, type KItem, type SectorId } from '../../data/knowledge';
@@ -147,14 +148,25 @@ export function KnowledgeSector() {
   const s = sectorById(sector);
   const { photos, reload } = useKnowledgePhotos(sector, live && !!s);
   const [msg, setMsg] = useState<string | null>(null);
+  // Search by name (Khmer or English): many items, so the farmer types instead of scrolling.
+  const [q, setQ] = useState('');
   if (!live) return <SignInFirst />;
   if (!s) return <Page className="pt-5"><Card><EmptyState title={t('know.title')} /></Card></Page>;
+  const nq = normalize(q.trim());
+  const groups = s.groups.map((g) => ({ ...g, items: nq ? g.items.filter((it) => normalize(`${it.km} ${it.en}`).includes(nq) || searchScore(q.trim(), `${it.km} ${it.en}`) >= 0.5) : g.items }))
+    .filter((g) => g.items.length > 0);
   return (
     <>
       <PageHeader back title={label(s, lang)} subtitle={t('know.pick')} />
       <Page className="space-y-6 pb-10 pt-5">
+        <label className="relative block">
+          <span className="sr-only">{t('know.searchItems')}</span>
+          <Search size={20} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-faint" aria-hidden />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('know.searchItems')} className={clsx(inputCls, 'pl-11')} />
+        </label>
         {msg && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{msg}</p>}
-        {s.groups.map((g) => (
+        {groups.length === 0 && <Card><EmptyState icon={<Search size={28} />} title={t('com.searchNone')} /></Card>}
+        {groups.map((g) => (
           <section key={g.id} aria-label={label(g, lang)}>
             {s.groups.length > 1 && <h2 className="mb-3 text-lg font-bold">{label(g, lang)}</h2>}
             <div className="grid gap-4 sm:grid-cols-2">

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Info, List, Loader2, Maximize, Minimize, Minus, Plus, Share2 } from 'lucide-react';
+import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Download, FileText, Info, List, Loader2, Maximize, Minimize, Minus, Plus, Share2 } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Button, Card, Skeleton } from '../../components/ui/primitives';
@@ -113,10 +113,9 @@ export function PdfReaderPage() {
   const [size, setSize] = useState(0);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<{ code: string; detail?: string } | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
-  // After 25 s without the document, offer to open it in Drive or the browser.
-  const [slow, setSlow] = useState(false);
-  useEffect(() => { setSlow(false); if (doc || error) return; const id = window.setTimeout(() => setSlow(true), 25_000); return () => window.clearTimeout(id); }, [doc, error, url]);
+  // Download progress on the phone (bytes so far, and the size when the server gives it).
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+
   const [zoom, setZoom] = useState(1);
   const [full, setFull] = useState(false);
   const [page, setPage] = useState(1);
@@ -142,7 +141,7 @@ export function PdfReaderPage() {
   const load = useCallback(() => {
     setError(null); setDoc(null); setBytes(null); setProgress(null);
     let alive = true;
-    fetchPdfBytes(url, (done, total) => alive && setProgress(total > 0 ? Math.min(99, Math.round((done / total) * 100)) : null))
+    fetchPdfBytes(url, (done, total) => alive && setProgress({ done, total }))
       .then(async (b) => {
         const keep = b.length <= KEEP_COPY_BYTES;
         setSize(b.length);
@@ -260,8 +259,12 @@ export function PdfReaderPage() {
         <div ref={scroller} className="touch-pan-x touch-pan-y overflow-x-auto rounded-2xl bg-cream-100 p-2">
           {!doc && !error && (
             <div className="space-y-3 p-2" aria-busy="true">
-              <p className="flex items-center justify-center gap-2 py-2 text-sm text-ink-muted"><Loader2 size={16} className="animate-spin" aria-hidden />{t('pdf.loading')}{progress != null && ` ${progress}%`}</p>
-              {slow && <p className="text-center text-sm text-ink-muted">{t('pdf.slow')} <a href={url} target="_blank" rel="noreferrer noopener" className="font-semibold text-leaf-700 underline">{t('pdf.openOutside')}</a></p>}
+              <p className="flex items-center justify-center gap-2 py-2 text-sm text-ink-muted"><Loader2 size={16} className="animate-spin" aria-hidden />{t('pdf.loading')}{progress && (progress.total > 0 ? ` ${Math.min(99, Math.round((progress.done / progress.total) * 100))}%` : ` ${(progress.done / 1048576).toFixed(1)} MB`)}</p>
+              {progress && progress.total > 0 && (
+                <div className="mx-auto h-2 w-full max-w-xs overflow-hidden rounded-full bg-cream-200" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((progress.done / progress.total) * 100)}>
+                  <div className="h-full rounded-full bg-leaf-600 transition-all" style={{ width: `${Math.min(100, (progress.done / progress.total) * 100)}%` }} />
+                </div>
+              )}
               <Skeleton className="mx-auto h-[420px] w-full max-w-md" />
             </div>
           )}
@@ -271,7 +274,6 @@ export function PdfReaderPage() {
               {error.detail && <p className="break-words text-xs text-ink-muted">{error.detail.slice(0, 200)}</p>}
               <div className="flex flex-wrap justify-center gap-2">
                 <Button onClick={load}>{t('common.retry')}</Button>
-                <a href={url} target="_blank" rel="noreferrer noopener" className="inline-flex h-12 items-center gap-2 rounded-2xl border border-line bg-white px-4 font-semibold"><ExternalLink size={18} aria-hidden />{t('pdf.openOutside')}</a>
               </div>
             </div>
           )}

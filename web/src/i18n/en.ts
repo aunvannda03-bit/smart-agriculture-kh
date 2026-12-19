@@ -1278,7 +1278,6 @@ export const en: Record<MessageKey, string> = {
   'pdf.exitFull': "Exit full screen",
   'pdf.download': "Download",
   'pdf.loading': "Opening the document...",
-  'pdf.openOutside': "Open in Drive",
   'pdf.prev': "Previous page",
   'pdf.next': "Next page",
   'pdf.save': "Bookmark",
@@ -1597,7 +1596,6 @@ export const en: Record<MessageKey, string> = {
   'field.bodyKm': "text",
   'field.memberCount': "members",
   'field.type': "type",
-  'pdf.slow': "The file is big or the internet is slow.",
   'dc.policy': "Policy",
   'dc.officers': "Agricultural officers",
   'mk.opps': "Market opportunities",
@@ -1622,4 +1620,5 @@ export const en: Record<MessageKey, string> = {
   'mk.k.collector': "Collector",
   'mk.k.other': "Other",
   'mk.call': "Call",
+  'know.searchItems': "Search crops or animals by name...",
 };

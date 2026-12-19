@@ -60,7 +60,7 @@ async function nativeDownload(u: string, name: string, onProgress?: (done: numbe
       if (looksLikePdf(b)) return b;
     }
   } catch { /* not downloaded yet */ }
-  const h = onProgress ? await Filesystem.addListener('progress', (p) => { if (p.url === u) onProgress(p.bytes, p.contentLength); }) : null;
+  const h = onProgress ? await Filesystem.addListener('progress', (p) => onProgress(p.bytes, p.contentLength > 0 ? p.contentLength : 0)) : null;
   try {
     const r = await Filesystem.downloadFile({ url: u, path, directory: Directory.Cache, progress: !!onProgress, recursive: true, connectTimeout: 20_000, readTimeout: 60_000 });
     const uri = r.path ? (r.path.startsWith('file:') ? r.path : `file://${r.path}`) : (await Filesystem.getUri({ path, directory: Directory.Cache })).uri;

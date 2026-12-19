@@ -1277,7 +1277,6 @@ export const km = {
   'pdf.exitFull': "ចេញពីពេញអេក្រង់",
   'pdf.download': "ទាញយក",
   'pdf.loading': "កំពុងបើកឯកសារ...",
-  'pdf.openOutside': "បើកក្នុង Drive",
   'pdf.prev': "ទំព័រមុន",
   'pdf.next': "ទំព័របន្ទាប់",
   'pdf.save': "រក្សាទុក",
@@ -1596,7 +1595,6 @@ export const km = {
   'field.bodyKm': "អត្ថបទ",
   'field.memberCount': "ចំនួនសមាជិក",
   'field.type': "ប្រភេទ",
-  'pdf.slow': "ឯកសារធំ ឬអ៊ីនធឺណិតយឺត។",
   'dc.policy': "គោលនយោបាយ",
   'dc.officers': "មន្ត្រីកសិកម្ម",
   'mk.opps': "ឱកាសទីផ្សារ",
@@ -1621,6 +1619,7 @@ export const km = {
   'mk.k.collector': "ឈ្មួញប្រមូលទិញ",
   'mk.k.other': "ផ្សេងៗ",
   'mk.call': "ហៅទូរស័ព្ទ",
+  'know.searchItems': "ស្វែងរកឈ្មោះដំណាំ ឬសត្វ...",
 } as const;
 
 export type MessageKey = keyof typeof km;
