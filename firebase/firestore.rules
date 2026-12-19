@@ -296,6 +296,15 @@ service cloud.firestore {
       allow read: if active();
       allow write: if isAdmin();
     }
+    // Plants and animals (names, local names, photos, text): written by admins.
+    match /species/{speciesId} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
+    match /speciesMedia/{speciesId} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
     match /knowledgePhotos/{photoId} {
       allow read: if active();
       allow write: if isAdmin();

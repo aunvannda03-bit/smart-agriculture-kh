@@ -46,7 +46,15 @@ export function AssistantPage() {
   const galleryRef = useRef<HTMLInputElement>(null);
   const voice = useMic(lang, (text) => setInput((v) => (v ? `${v} ${text}` : text)));
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [messages]);
+  // Coming back to the page opens at the bottom (the answer, or the question still being answered);
+  // new messages then scroll smoothly.
+  const firstScroll = useRef(true);
+  useEffect(() => {
+    if (!historyReady) return;
+    const instant = firstScroll.current;
+    firstScroll.current = false;
+    requestAnimationFrame(() => endRef.current?.scrollIntoView({ behavior: instant ? 'auto' : 'smooth', block: 'end' }));
+  }, [messages, thinking, historyReady]);
 
   const ask = useCallback((question: string, image: Blob | null, earlier: ChatMessage[]) => askAi({
     question, image, earlier, lang, topic: topicRef.current,

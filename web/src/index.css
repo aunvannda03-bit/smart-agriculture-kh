@@ -63,3 +63,11 @@
 @keyframes intro-float { 0% { transform: translateY(0) rotate(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-110vh) rotate(160deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .intro *, .intro { animation: none !important; transition: opacity .3s !important; } }
 .intro-logo-still { width: 132px; height: 132px; border-radius: 34px; box-shadow: 0 24px 50px -16px rgba(0,0,0,.55); }
+
+/* Formatted text written by admins (plants and animals, …). */
+.rich-text h3 { font-size: 1.15rem; font-weight: 700; margin: 0.75rem 0 0.25rem; }
+.rich-text h4 { font-size: 1.05rem; font-weight: 700; margin: 0.6rem 0 0.2rem; }
+.rich-text ul { list-style: disc; padding-left: 1.4rem; margin: 0.3rem 0; }
+.rich-text ol { list-style: decimal; padding-left: 1.4rem; margin: 0.3rem 0; }
+.rich-text p, .rich-text div { margin: 0.25rem 0; }
+.rich-text b { font-weight: 700; }

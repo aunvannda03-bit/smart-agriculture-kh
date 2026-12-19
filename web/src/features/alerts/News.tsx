@@ -30,8 +30,12 @@ const newest = (a: FarmAlert, b: FarmAlert) => b.createdAt.localeCompare(a.creat
 
 /** Cover of a notice: its picture, or a coloured panel with an icon. */
 function Cover({ a, className }: { a: FarmAlert; className?: string }) {
+  // The whole picture is shown (posters carry text), on a blurred copy of itself.
   return a.cover
-    ? <img src={a.cover} alt="" loading="lazy" className={clsx('h-full w-full object-cover', className)} />
+    ? <span className={clsx('relative block h-full w-full overflow-hidden bg-cream-100', className)}>
+      <img src={a.cover} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-xl" />
+      <img src={a.cover} alt="" loading="lazy" className="relative h-full w-full object-contain" />
+    </span>
     : <span className={clsx('flex h-full w-full items-center justify-center bg-gradient-to-br text-white/90', a.severity === 'danger' ? 'from-alert-500 to-alert-700' : a.severity === 'warning' ? 'from-harvest-500 to-harvest-700' : 'from-leaf-600 to-leaf-800', className)}>
       {a.severity === 'info' ? <Megaphone size={40} aria-hidden /> : <AlertTriangle size={40} aria-hidden />}</span>;
 }
@@ -79,7 +83,7 @@ function Slideshow({ items }: { items: FarmAlert[] }) {
         className="flex snap-x snap-mandatory overflow-x-auto scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-roledescription="carousel" aria-label={t('alert.kind.announcement')}>
         {items.map((a, i) => (
           <Link key={a.id} to={`/alerts/${a.id}`} aria-roledescription="slide" aria-label={`${i + 1} / ${items.length}: ${a.title}`} className="w-full shrink-0 snap-start">
-            <div className="relative aspect-[16/10] w-full overflow-hidden bg-cream-100"><Cover a={a} /></div>
+            <div className="relative aspect-[4/3] w-full overflow-hidden bg-cream-100"><Cover a={a} /></div>
             <div className="space-y-1 px-4 pb-2 pt-3">
               <div className="flex items-center gap-2 text-xs text-ink-muted">
                 <Badge tone="green"><Megaphone size={13} aria-hidden />{t('alert.kind.announcement')}</Badge>

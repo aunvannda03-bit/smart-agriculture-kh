@@ -1167,7 +1167,7 @@ route('POST', '/ai/start', 'self:write', async (c) => {
   return { models: [...new Set([cfg.model, ...AI_FALLBACK_MODELS])], context, references, remaining: cfg.dailyLimit - used - 1 };
 });
 
-export interface AiReference { kind: 'knowledge' | 'library' | 'community' | 'opportunity' | 'alert' | 'coop' | 'market' | 'stats' | 'disaster' | 'service' | 'officer'; title: string; text: string }
+export interface AiReference { kind: 'knowledge' | 'library' | 'community' | 'opportunity' | 'alert' | 'coop' | 'market' | 'stats' | 'disaster' | 'service' | 'officer' | 'species'; title: string; text: string }
 /**
  * What the app itself holds about the question, looked up before the AI answers: knowledge articles
  * and files (with the text inside their PDFs), approved library documents (with PDF text), support
@@ -1210,14 +1210,41 @@ async function appReferences(store: Store, ask: { question?: string; sector?: st
   const here = (d: Data) => (ask.sector && d.sector === ask.sector && d.item === ask.item ? (d.topic === ask.topic ? 0.6 : 0.35) : 0)
     + (named.some((n) => n.key === `${d.sector}__${d.item}`) ? 0.6 : 0);
 
-  // All reads start together (one round trip instead of one per collection).
-  const preload = [safe('knowledge'), safe('knowledgeEntries'), safe('library', [['status', '==', 'approved']]), safe('opportunities', [['status', '==', 'active']]),
-    safe('alerts', [['status', '==', 'active']]), safe('coops', [['status', '==', 'active']]), safe('prices'), safe('disasters', [['published', '==', true]]),
-    safe('posts', [['status', '==', 'active']]), safe('publicServices'), safe('officers', [['status', '==', 'verified']]), cachedRead(store, 'catalog', () => aiCatalog(store))];
-  await Promise.all(preload.map((p) => (p as Promise<unknown>).catch(() => null)));
-  for (const a of await safe('knowledge')) add('knowledge', `${itemName.get(`${a.sector}__${a.item}`) ?? a.item} – ${a.topic}`, String(a.bodyKm ?? ''), here(a));
-  for (const e of await safe('knowledgeEntries')) add('knowledge', `${itemName.get(`${e.sector}__${e.item}`) ?? e.item} – ${e.title}`, String(e.body ?? ''), here(e));
-  for (const d of await safe('library', [['status', '==', 'approved']])) add('library', `${d.titleKm}${d.publisher ? ` (${d.publisher})` : ''}`, [d.summaryKm, d.bodyKm].filter(Boolean).join('\n'));
+  // Only the parts of the app the question is about are read (faster, fewer free reads):
+  // a crop/animal named (or the page the farmer came from) → that item's knowledge; words about
+  // officers, prices, support, services, cooperatives, disasters, notices → that section.
+  const on = (re: RegExp) => re.test(question);
+  const want = {
+    officers: on(/មន្ត្រី|officer|extension|អ្នកបច្ចេកទេស/i),
+    market: on(/តម្លៃ|ទីផ្សារ|លក់|ទិញ|price|market|sell|buy/i),
+    opps: on(/ឥណទាន|កម្ចី|ជំនួយ|អាហារូបករណ៍|វគ្គ|បណ្តុះបណ្តាល|បណ្ដុះបណ្ដាល|គម្រោង|ឱកាស|credit|loan|grant|aid|scholarship|training|project|opportunit/i),
+    services: on(/សេវា|លិខិត|ប័ណ្ណ|អាជ្ញាប័ណ្ណ|ចុះបញ្ជី|ថ្លៃ|service|licen[cs]e|permit|certificate|regist|fee/i),
+    coops: on(/សហគមន៍|សហករណ៍|coop/i),
+    disasters: on(/គ្រោះ|ទឹកជំនន់|រាំងស្ងួត|ព្យុះ|បាក់ដី|disaster|flood|drought|storm|landslide/i),
+    alerts: on(/ព្រមាន|ជូនដំណឹង|ព័ត៌មាន|អាកាសធាតុ|ភ្លៀង|warning|alert|notice|announcement|news|weather|rain/i),
+    community: on(/កសិករផ្សេង|បទពិសោធន៍|សហគមន៍អ្នកប្រើ|other farmers|experience|community/i),
+    species: on(/រុក្ខជាតិ|សត្វ|ឈ្មោះ|ហៅថា|plant|animal|species|called/i) || named.length > 0,
+  };
+  const items = [...new Set([...named.map((x) => x.key.split('__')[1]), ...(ask.item ? [ask.item] : [])])].slice(0, 10);
+  const specific = items.length > 0 || Object.values(want).some(Boolean);
+  const reads: Promise<unknown>[] = [cachedRead(store, 'catalog', () => aiCatalog(store))];
+  const kq = (col: string) => (items.length ? safe(col, [['item', 'in', items]]) : specific ? Promise.resolve([] as Data[]) : safe(col));
+  reads.push(kq('knowledge'), kq('knowledgeEntries'));
+  if (!specific) reads.push(safe('library', [['status', '==', 'approved']]));
+  if (want.officers) reads.push(safe('officers', [['status', '==', 'verified']]));
+  if (want.market) reads.push(safe('prices'));
+  if (want.opps) reads.push(safe('opportunities', [['status', '==', 'active']]));
+  if (want.services) reads.push(safe('publicServices'));
+  if (want.coops) reads.push(safe('coops', [['status', '==', 'active']]));
+  if (want.disasters) reads.push(safe('disasters', [['published', '==', true]]));
+  if (want.alerts || !specific) reads.push(safe('alerts', [['status', '==', 'active']]));
+  if (want.community) reads.push(safe('posts', [['status', '==', 'active']]));
+  if (want.species) reads.push(safe('species'));
+  await Promise.all(reads.map((p) => p.catch(() => null)));
+
+  for (const a of await kq('knowledge')) add('knowledge', `${itemName.get(`${a.sector}__${a.item}`) ?? a.item} – ${a.topic}`, String(a.bodyKm ?? ''), here(a));
+  for (const e of await kq('knowledgeEntries')) add('knowledge', `${itemName.get(`${e.sector}__${e.item}`) ?? e.item} – ${e.title}`, String(e.body ?? ''), here(e));
+  if (!specific) for (const d of await safe('library', [['status', '==', 'approved']])) add('library', `${d.titleKm}${d.publisher ? ` (${d.publisher})` : ''}`, [d.summaryKm, d.bodyKm].filter(Boolean).join('\n'));
 
   // PDFs, like a notebook: the catalog (one read) says which files fit; only those files are read.
   const catalog = Object.values(await cachedRead(store, 'catalog', () => aiCatalog(store)));
@@ -1231,25 +1258,29 @@ async function appReferences(store: Store, ask: { question?: string; sector?: st
     if (picked.length >= 3) break;
     if (!e.keywords.length && e.sector === ask.sector && e.item === ask.item && !picked.some((p) => p.e === e)) picked.push({ e, score: 0.35 });
   }
+  await Promise.all(picked.map(({ e }) => cachedRead(store, `text:${e.col}:${e.id}`, () => store.get(`aiText/${aiKey(e.col, e.id)}`).catch(() => null))));
   for (const { e } of picked) {
     const t = await cachedRead(store, `text:${e.col}:${e.id}`, () => store.get(`aiText/${aiKey(e.col, e.id)}`).catch(() => null));
     const title = e.col === 'library' ? e.title : `${itemName.get(`${e.sector}__${e.item}`) ?? e.item ?? ''} – ${e.title}`;
     if (t && typeof t.text === 'string') add(e.col === 'library' ? 'library' : 'knowledge', `${title} (PDF)`, t.text, 0.25);
   }
-  for (const o of await safe('opportunities', [['status', '==', 'active']])) if (!o.deadline || String(o.deadline) >= today) add('opportunity', `${o.title} (${o.organization ?? ''}${o.deadline ? `, deadline ${o.deadline}` : ''})`, String(o.description ?? ''));
-  for (const a of await safe('alerts', [['status', '==', 'active']])) if (String(a.validUntil) >= today) add('alert', `${a.title} (until ${a.validUntil})`, String(a.body ?? ''), 0.1);
-  for (const k of await safe('coops', [['status', '==', 'active']])) add('coop', `${k.name} (${k.provinceCode})`, [k.description, (k.products as string[] | undefined)?.join(', '), k.type].filter(Boolean).join(' · '));
-  const prices = await safe('prices');
-  for (const p of prices.sort((a, b) => String(b.observedOn).localeCompare(String(a.observedOn))).slice(0, 60)) add('market', `${p.productKm ?? p.product} – ${p.market ?? ''}`, `${p.price} ${p.currency}/${p.unit} on ${p.observedOn}${p.source ? ` (source: ${p.source})` : ''}`);
-  const st = (await store.get('stats/agri').catch(() => null)) ?? DEFAULT_AGRI_STATS;
+
+  if (want.opps) for (const o of await safe('opportunities', [['status', '==', 'active']])) if (!o.deadline || String(o.deadline) >= today) add('opportunity', `${o.title} (${o.organization ?? ''}${o.deadline ? `, deadline ${o.deadline}` : ''})`, String(o.description ?? ''), 0.1);
+  if (want.alerts || !specific) for (const a of await safe('alerts', [['status', '==', 'active']])) if (!a.validUntil || String(a.validUntil) >= today) add('alert', `${a.title}${a.validUntil ? ` (until ${a.validUntil})` : ''}`, String(a.body || a.title), 0.1);
+  if (want.coops) for (const k of await safe('coops', [['status', '==', 'active']])) add('coop', `${k.name} (${k.provinceCode})`, [k.description, (k.products as string[] | undefined)?.join(', '), k.type].filter(Boolean).join(' · '), 0.1);
+  if (want.market) {
+    const prices = await safe('prices');
+    for (const p of [...prices].sort((a, b) => String(b.observedOn).localeCompare(String(a.observedOn))).slice(0, 60)) add('market', `${p.productKm ?? p.product} – ${p.market ?? ''}`, `${p.price} ${p.currency}/${p.unit} on ${p.observedOn}${p.source ? ` (source: ${p.source})` : ''}`);
+  }
   // The statistics only when the question is about figures for the sector.
-  if (/ស្ថិតិ|សេដ្ឋកិច្ច|GDP|ផលិតផលក្នុងស្រុក|តម្លៃបន្ថែម|កំណើន|ភាគរយ|អនុវិស័យ|statistic|economy|growth|value added|share|sub-?sector/i.test(question))
+  if (/ស្ថិតិ|សេដ្ឋកិច្ច|GDP|ផលិតផលក្នុងស្រុក|តម្លៃបន្ថែម|កំណើន|ភាគរយ|អនុវិស័យ|statistic|economy|growth|value added|share|sub-?sector/i.test(question)) {
+    const st = (await store.get('stats/agri').catch(() => null)) ?? DEFAULT_AGRI_STATS;
     add('stats', 'ស្ថិតិកសិកម្ម Agricultural statistics', `GDP share %: ${JSON.stringify(st.share)}\nValue added (billion riel): ${JSON.stringify(st.valueAdded)}\nGrowth % (constant prices): ${JSON.stringify(st.growth)}\nSub-sectors %: ${JSON.stringify(st.subsectors)}`, 0.5);
-  for (const d of await safe('disasters', [['published', '==', true]])) add('disaster', `${d.type} – ${d.provinceCode} (${String(d.createdAt).slice(0, 10)}, ${d.status})`, String(d.description ?? ''), 0.05);
-  for (const p of (await safe('posts', [['status', '==', 'active']])).slice(0, 300)) add('community', 'Farmer post', String(p.text ?? ''));
+  }
+  if (want.disasters) for (const d of await safe('disasters', [['published', '==', true]])) add('disaster', `${d.type} – ${d.provinceCode} (${String(d.createdAt).slice(0, 10)}, ${d.status})`, String(d.description ?? ''), 0.05);
+  if (want.community) for (const p of (await safe('posts', [['status', '==', 'active']])).slice(0, 300)) add('community', 'Farmer post', String(p.text ?? ''));
   // Agricultural officers: counts per province, and the officers of a province the question names.
-  if (/មន្ត្រី|officer|extension|អ្នកបច្ចេកទេស/i.test(question)) {
-    const { PROVINCES } = await import('../../data/provinces');
+  if (want.officers) {
     const offs = await safe('officers', [['status', '==', 'verified']]);
     const per = new Map<string, number>();
     for (const o of offs) per.set(String(o.provinceCode), (per.get(String(o.provinceCode)) ?? 0) + 1);
@@ -1257,12 +1288,16 @@ async function appReferences(store: Store, ask: { question?: string; sector?: st
     add('officer', 'Verified agricultural officers in the app, by province', `${offs.length} in total. ${[...per].map(([k, n]) => `${pname(k)}: ${n}`).join('; ')}`, 0.6);
     for (const p of PROVINCES) {
       if (!question.includes(p.km) && !ql.includes(p.en.toLowerCase())) continue;
-      const here = offs.filter((o) => o.provinceCode === p.code);
-      add('officer', `Agricultural officers in ${p.km} (${p.en}): ${here.length}`, here.slice(0, 40).map((o) => [o.name, o.title, o.organization, o.district, (o.expertise as string[] | undefined)?.join(', ')].filter(Boolean).join(' · ')).join('\n') || 'None listed in the app yet.', 0.7);
+      const inP = offs.filter((o) => o.provinceCode === p.code);
+      add('officer', `Agricultural officers in ${p.km} (${p.en}): ${inP.length}`, inP.slice(0, 40).map((o) => [o.name, o.title, o.organization, o.district, (o.expertise as string[] | undefined)?.join(', '), o.phone].filter(Boolean).join(' · ')).join('\n') || 'None listed in the app yet.', 0.7);
     }
   }
-  for (const s of await safe('publicServices')) add('service', `${s.name} (${s.category})`, [s.feeRiel != null ? `Fee: ${s.feeRiel} riel` : s.feeText ? `Fee: ${s.feeText}` : '', s.duration ? `Processing time: ${s.duration}` : '', s.validity ? `Validity: ${s.validity}` : '', s.office ? `Where: ${s.office}` : '', s.note ?? ''].filter(Boolean).join('\n'));
-
+  if (want.services) for (const s of await safe('publicServices')) add('service', `${s.name} (${s.category})`, [s.feeRiel != null ? `Fee: ${s.feeRiel} riel` : s.feeText ? `Fee: ${s.feeText}` : '', s.duration ? `Processing time: ${s.duration}` : '', s.validity ? `Validity: ${s.validity}` : '', s.office ? `Where: ${s.office}` : '', s.note ?? ''].filter(Boolean).join('\n'), 0.1);
+  // Plants and animals in the app, with the names farmers use locally.
+  if (want.species) for (const sp of await safe('species')) {
+    const names = [sp.nameKm, ...((sp.aliases as string[] | undefined) ?? []), sp.nameEn, sp.scientific].filter(Boolean).join(' / ');
+    add('species', `${names} (${sp.kind === 'animal' ? 'animal' : 'plant'})`, String(sp.text ?? ''), mentions(names) || ql.includes(String(sp.nameKm ?? '§')) ? 0.6 : 0);
+  }
   // Score: same or similar words in the question; the place the farmer came from counts extra.
   const scored = cands.map((c) => ({ ...c, score: Math.max(question ? searchScore(question, c.text) : 0, c.boost > 0 ? 0 : mentions(c.text) ? 0.55 : 0) + c.boost }))
     .filter((c) => c.score >= 0.5)
@@ -1712,7 +1747,7 @@ const alertBody = z.object({
   severity: z.enum(['info', 'warning', 'danger']).default('info'), provinces: z.array(z.enum(PROVINCE_CODES)).max(25).default([]),
   validUntil: isoDate.nullish(), source: optText(200), sourceUrl: z.string().url().max(500).nullish(),
   // A notice can carry photos (kept in alertMedia), a small cover for lists, a PDF and a sound file (Drive links).
-  cover: alertImage(45_000).nullish(), images: z.array(alertImage(170_000)).max(6).refine((a) => a.join('').length <= 980_000, 'photos too large').optional(),
+  cover: alertImage(125_000).nullish(), images: z.array(alertImage(170_000)).max(6).refine((a) => a.join('').length <= 980_000, 'photos too large').optional(),
   pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(), audioUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
   durationSec: z.number().int().min(0).max(36_000).nullish(),
 });
@@ -1759,6 +1794,56 @@ route('DELETE', '/admin/alerts/:id', 'knowledge:manage', async (c) => {
   const a = await c.ctx.store.get(`alerts/${id}`);
   if (!a) throw notFound();
   await c.ctx.store.commit([{ type: 'delete', path: `alerts/${id}` }, ...(a.imageCount ? [{ type: 'delete' as const, path: `alertMedia/${id}` }] : []), await audit(c, 'alert.deleted', 'alert', id)]);
+  return { ok: true };
+});
+
+/* ---------------- Plants and animals: names (also local ones), photos, formatted text ---------------- */
+// Written by admins; the AI uses the local names when it answers and when it looks at a photo.
+const SPECIES_HTML = /^[\s\S]*$/;
+const speciesImage = (max: number) => z.string().max(max).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/);
+const speciesBody = z.object({
+  kind: z.enum(['plant', 'animal']), nameKm: z.string().trim().min(1).max(120), aliases: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
+  nameEn: optText(120), scientific: optText(160), category: optText(80), html: z.string().max(60_000).regex(SPECIES_HTML).default(''),
+  cover: speciesImage(125_000).nullish(), images: z.array(speciesImage(170_000)).max(6).refine((a) => a.join('').length <= 980_000, 'photos too large').optional(),
+});
+/** Plain text of the formatted description (for search and the AI). */
+const htmlText = (html: string) => html.replace(/<(br|\/p|\/div|\/li|\/h\d)[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\n{3,}/g, '\n\n').trim().slice(0, 20_000);
+route('GET', '/species', 'self:read', async (c) => ({
+  species: (await c.ctx.store.query('species')).map(withId).map(({ html: _h, ...r }) => ({ ...r, text: String(r.text ?? '').slice(0, 300) }) as Data)
+    .sort((a, b) => String(a.nameKm).localeCompare(String(b.nameKm), 'km')),
+}));
+route('GET', '/species/:id', 'self:read', async (c) => {
+  const id = c.params[0];
+  const s = await c.ctx.store.get(`species/${id}`);
+  if (!s) throw notFound();
+  const m = s.imageCount ? await c.ctx.store.get(`speciesMedia/${id}`).catch(() => null) : null;
+  return { species: { id, ...s }, images: (m?.images as string[] | undefined) ?? [] };
+});
+route('POST', '/admin/species', 'knowledge:manage', async (c) => {
+  const { images = [], ...b } = speciesBody.parse(c.body);
+  const id = c.ctx.store.newId('species');
+  const at = c.now.toISOString();
+  const doc = { ...nulls(b), aliases: b.aliases, html: b.html, text: htmlText(b.html), imageCount: images.length, createdBy: c.uid, createdAt: at, updatedBy: c.uid, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `species/${id}`, data: doc }, ...(images.length ? [{ type: 'set' as const, path: `speciesMedia/${id}`, data: { images } }] : []), await audit(c, 'species.created', 'species', id)]);
+  c.setStatus(201);
+  return { species: { id, ...doc } };
+});
+route('PATCH', '/admin/species/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const prev = await c.ctx.store.get(`species/${id}`);
+  if (!prev) throw notFound();
+  const { images, ...b } = speciesBody.parse(c.body);
+  const doc = { ...nulls(b), aliases: b.aliases, html: b.html, text: htmlText(b.html), imageCount: images ? images.length : prev.imageCount ?? 0,
+    createdBy: prev.createdBy, createdAt: prev.createdAt, updatedBy: c.uid, updatedAt: c.now.toISOString() };
+  const media: Write[] = !images ? [] : images.length ? [{ type: 'set', path: `speciesMedia/${id}`, data: { images } }] : prev.imageCount ? [{ type: 'delete', path: `speciesMedia/${id}` }] : [];
+  await c.ctx.store.commit([{ type: 'set', path: `species/${id}`, data: doc }, ...media, await audit(c, 'species.edited', 'species', id)]);
+  return { species: { id, ...doc } };
+});
+route('DELETE', '/admin/species/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const s = await c.ctx.store.get(`species/${id}`);
+  if (!s) throw notFound();
+  await c.ctx.store.commit([{ type: 'delete', path: `species/${id}` }, ...(s.imageCount ? [{ type: 'delete' as const, path: `speciesMedia/${id}` }] : []), await audit(c, 'species.deleted', 'species', id)]);
   return { ok: true };
 });
 

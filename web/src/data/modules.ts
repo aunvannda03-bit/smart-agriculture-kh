@@ -1,7 +1,7 @@
 // Registry of every module in the product. `status` is honest: only `available` modules have working screens.
 // Planned modules open an explanatory screen (never a dead button).
 import type { LucideIcon } from 'lucide-react';
-import { BarChart3, Building2, BellRing, BookOpenText, Handshake, Info, BookOpen, Calculator, CalendarDays, CloudSun, Droplets, Landmark, Bell, Settings, ShieldCheck, UserCog, MessagesSquare, Inbox, Siren, Store, UsersRound, Wallet, Layers } from 'lucide-react';
+import { BarChart3, Building2, BellRing, BookOpenText, Handshake, Info, BookOpen, Calculator, CalendarDays, CloudSun, Droplets, Landmark, Bell, Settings, ShieldCheck, UserCog, MessagesSquare, Inbox, Siren, Store, UsersRound, Wallet, Layers, Sprout } from 'lucide-react';
 import type { MessageKey } from '../i18n/km';
 import type { Tone } from '../components/ui/primitives';
 import { cloudMode } from '../lib/api';
@@ -23,6 +23,7 @@ export const MODULES: AppModule[] = [
   { id: 'calc', titleKey: 'mod.calc', descKey: 'mod.calc.desc', icon: Calculator, tone: 'amber', route: '/calculators', status: 'available', group: 'farming' },
   { id: 'herd', titleKey: 'mod.herd', descKey: 'mod.herd.desc', icon: UsersRound, tone: 'green', route: '/farm?tab=livestock', status: 'available', group: 'farming' },
   { id: 'finance', titleKey: 'mod.finance', descKey: 'mod.finance.desc', icon: Wallet, tone: 'amber', route: '/finance', status: 'available', group: 'farming' },
+  ...(cloudMode ? [{ id: 'species', titleKey: 'sp.title', descKey: 'mod.species.desc', icon: Sprout, tone: 'green', route: '/species', status: 'available', group: 'knowledge' }] as AppModule[] : []),
   { id: 'market', titleKey: 'mod.market', descKey: 'mod.market.desc', icon: Store, tone: 'amber', route: '/market', status: 'available', group: 'knowledge' },
   { id: 'officers', titleKey: 'mod.officers', descKey: 'mod.officers.desc', icon: Landmark, tone: 'green', route: '/officers', status: 'available', group: 'knowledge' },
   { id: 'report', titleKey: 'mod.report', descKey: 'mod.report.desc', icon: Siren, tone: 'red', route: '/report', status: 'available', group: 'knowledge' },

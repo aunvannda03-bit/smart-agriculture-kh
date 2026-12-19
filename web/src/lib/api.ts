@@ -102,6 +102,7 @@ export interface FarmAlert { id: string; title: string; body: string; kind: Aler
   cover?: string | null; imageCount?: number; pdfUrl?: string | null; audioUrl?: string | null; durationSec?: number | null }
 export interface KnowledgeArticle { id: string; sector: string; item: string; topic: string; bodyKm: string; bodyEn: string | null; images: string[]; pdfUrl: string | null; source: string | null; updatedAt: string }
 export interface AiSource { col: 'library' | 'knowledgeEntries' | 'knowledge'; id: string; title: string; pdfUrl: string; chars: number; by: 'ai' | 'pdf' | null; indexed: boolean }
+export interface SpeciesInfo { id: string; kind: 'plant' | 'animal'; nameKm: string; aliases: string[]; nameEn: string | null; scientific: string | null; category: string | null; html?: string; text: string; cover: string | null; imageCount: number; updatedAt: string }
 export interface PublicService { id: string; name: string; category: string; feeRiel: number | null; feeText: string | null; duration: string | null; validity: string | null; office: string | null; note: string | null; updatedAt: string }
 export type KnowledgeEntryKind = 'article' | 'pdf' | 'audio' | 'image';
 export interface KnowledgeEntry {
@@ -376,6 +377,13 @@ export const api = {
   knowledgePhotos: (sector: string) => request<{ photos: Record<string, string> }>(`/knowledge/photos?sector=${encodeURIComponent(sector)}`),
   setKnowledgePhoto: (sector: string, item: string, image: string) => request<{ ok: true }>(`/admin/knowledge/photos/${sector}/${item}`, json('PUT', { image })),
   removeKnowledgePhoto: (sector: string, item: string) => request<{ ok: true }>(`/admin/knowledge/photos/${sector}/${item}`, { method: 'DELETE' }),
+  species: {
+    list: () => request<{ species: SpeciesInfo[] }>('/species'),
+    get: (id: string) => request<{ species: SpeciesInfo; images: string[] }>(`/species/${id}`),
+    create: (d: Record<string, unknown>) => request<{ species: SpeciesInfo }>('/admin/species', json('POST', d)),
+    update: (id: string, d: Record<string, unknown>) => request<{ species: SpeciesInfo }>(`/admin/species/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/species/${id}`, { method: 'DELETE' }),
+  },
   aiSources: () => request<{ sources: AiSource[] }>('/admin/ai/sources'),
   setAiSourceText: (col: string, id: string, text: string, by: 'ai' | 'pdf', index?: { summary: string; keywords: string[] } | null) =>
     request<{ ok: true; chars: number }>(`/admin/ai/sources/${col}/${encodeURIComponent(id)}`, json('PUT', { text, by, ...(index ?? {}) })),

@@ -16,8 +16,8 @@ function StatusBadge({ m }: { m: AppModule }) {
 }
 
 const GROUPS: { id: AppModule['group']; key: MessageKey }[] = [
-  { id: 'farming', key: 'more.groupFarming' },
   { id: 'knowledge', key: 'more.groupKnowledge' },
+  { id: 'farming', key: 'more.groupFarming' },
   { id: 'account', key: 'more.groupAccount' },
 ];
 

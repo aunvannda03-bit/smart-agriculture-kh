@@ -186,7 +186,8 @@ export function AdminAlertsPage() {
   const save = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null); setBusy(true);
     // The first photo becomes the small cover shown in lists and on Home.
-    const cover = f.images[0] ? await smallThumb(f.images[0], 480).then((c) => (c.length <= 45_000 ? c : smallThumb(f.images[0], 320))).catch(() => null) : null;
+    // Sharp enough to read text on a poster (720 px), small enough for the lists.
+    const cover = f.images[0] ? await smallThumb(f.images[0], 720, 0.8).then((c) => (c.length <= 120_000 ? c : smallThumb(f.images[0], 720, 0.6))).then((c) => (c.length <= 120_000 ? c : smallThumb(f.images[0], 560, 0.6))).catch(() => null) : null;
     // Photos are kept together in one record (Firestore allows 1 MB): shrink any big one.
     const images = await Promise.all(f.images.map((img) => (img.length <= 160_000 ? img : smallThumb(img, 800).then((x) => (x.length <= 160_000 ? x : smallThumb(img, 640))))));
     const body = { ...f, images, cover, pdfUrl: f.pdfUrl.trim() || null, audioUrl: f.audioUrl.trim() || null, validUntil: f.validUntil || null, source: f.source || null, sourceUrl: f.sourceUrl || null };

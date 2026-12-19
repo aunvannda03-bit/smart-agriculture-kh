@@ -666,8 +666,11 @@ export function scenarios(env: Env) {
       const f = await farmer('f1');
       await f.post('/community/posts', { topic: 'crops', text: 'ស្រូវខ្ញុំស្លឹកលឿង ក្រោយទឹកជំនន់' });
       const r = (await f.post('/ai/start', { question: 'តើគួរដាក់ទឹកស្រូវប៉ុន្មាន?' })).body;
-      expect(r.references.map((x: { kind: string }) => x.kind)).toEqual(['knowledge', 'community']);
+      // Only the part the question is about: rice knowledge (posts only when asked about others' experience).
+      expect(r.references.map((x: { kind: string }) => x.kind)).toEqual(['knowledge']);
       expect(r.references[0].text).toContain('៥ ស.ម');
+      const exp = (await f.post('/ai/start', { question: 'បទពិសោធន៍កសិករផ្សេង ស្រូវស្លឹកលឿង' })).body;
+      expect(exp.references.map((x: { kind: string }) => x.kind)).toContain('community');
       const byTopic = (await f.post('/ai/start', { question: 'please explain', sector: 'cultivation', item: 'rice', topic: 'water' })).body;
       expect(byTopic.references[0].kind).toBe('knowledge');
       expect((await f.post('/ai/start', { question: 'hello' })).body.references).toEqual([]);
@@ -741,6 +744,26 @@ export function scenarios(env: Env) {
       await a.patch(`/admin/alerts/${r.body.alert.id}`, { images: [] });
       expect((await f.get(`/alerts/${r.body.alert.id}`)).body.images).toEqual([]);
       expect((await a.del(`/admin/alerts/${r.body.alert.id}`)).status).toBe(200);
+    });
+
+    it('keeps plants and animals with local names, photos and text; the AI uses the local names', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const f = await farmer('f1');
+      const img = 'data:image/jpeg;base64,AAAA';
+      expect((await f.post('/admin/species', { kind: 'plant', nameKm: 'ត្រកួន' })).status).toBe(403);
+      const r = await a.post('/admin/species', { kind: 'plant', nameKm: 'ត្រកួន', aliases: ['ត្រកួនទឹក'], nameEn: 'Water spinach', scientific: 'Ipomoea aquatica', category: 'បន្លែ',
+        html: '<h3>ការដាំ</h3><p><b>ដាំ</b>ក្នុងទឹករាក់</p>', images: [img, img], cover: img });
+      expect(r.status).toBe(201);
+      const list = (await f.get('/species')).body.species;
+      expect(list[0]).toMatchObject({ nameKm: 'ត្រកួន', aliases: ['ត្រកួនទឹក'], imageCount: 2 });
+      expect(list[0].html).toBeUndefined();
+      const page = (await f.get(`/species/${r.body.species.id}`)).body;
+      expect(page.images).toHaveLength(2);
+      expect(page.species.text).toContain('ដាំក្នុងទឹករាក់');
+      const refs = (await f.post('/ai/start', { question: 'ត្រកួនទឹក ដាំយ៉ាងម៉េច?' })).body.references;
+      expect(refs.some((x: { kind: string; title: string }) => x.kind === 'species' && x.title.includes('ត្រកួនទឹក'))).toBe(true);
+      expect((await a.del(`/admin/species/${r.body.species.id}`)).status).toBe(200);
     });
 
     it('answers a greeting without looking anything up', async () => {

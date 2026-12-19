@@ -42,7 +42,7 @@ export function audioDuration(src: Blob | string): Promise<number | null> {
 export const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
 /** A small cover (about 240 px wide, JPEG) from a picture data URL or file. */
-export async function smallThumb(src: string | Blob, width = 240): Promise<string> {
+export async function smallThumb(src: string | Blob, width = 240, quality = 0.7): Promise<string> {
   const url = typeof src === 'string' ? src : URL.createObjectURL(src);
   const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
   const scale = Math.min(1, width / img.naturalWidth);
@@ -50,5 +50,5 @@ export async function smallThumb(src: string | Blob, width = 240): Promise<strin
   c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
   c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
   if (typeof src !== 'string') URL.revokeObjectURL(url);
-  return c.toDataURL('image/jpeg', 0.7);
+  return c.toDataURL('image/jpeg', quality);
 }

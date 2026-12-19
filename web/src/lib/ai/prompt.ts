@@ -48,9 +48,9 @@ export function referencesText(refs: AiReference[] | undefined): string {
   const label: Record<AiReference['kind'], string> = {
     knowledge: 'App knowledge article or file (written by the app team)', library: 'Approved library document', community: 'Farmer community post (experience, NOT verified)',
     opportunity: 'Support opportunity listed in the app', alert: 'Current warning or notice in the app', coop: 'Cooperative listed in the app',
-    market: 'Market price recorded in the app', stats: 'Agricultural statistics in the app', disaster: 'Verified disaster report in the app', service: 'Public service (fee, time, validity) recorded in the app', officer: 'Agricultural officer directory in the app (verified officers)',
+    market: 'Market price recorded in the app', stats: 'Agricultural statistics in the app', disaster: 'Verified disaster report in the app', service: 'Public service (fee, time, validity) recorded in the app', officer: 'Agricultural officer directory in the app (verified officers)', species: 'Plant or animal page in the app (with local Khmer names)',
   };
-  return `\n\nReference material from this app (looked up first). Prefer it over general knowledge when it answers the question, say which part you used (e.g. "according to the app's knowledge page on rice"), and don't present community posts as verified advice. Never copy pesticide or drug doses from it; refer to the label and an officer instead:\n`
+  return `\n\nReference material from this app (looked up first). Prefer it over general knowledge when it answers the question, say which part you used (e.g. "according to the app's knowledge page on rice"), use the local names given there for plants and animals, and don't present community posts as verified advice. Never copy pesticide or drug doses from it; refer to the label and an officer instead. If it does not answer the question, answer from your own general knowledge and say that it is general advice:\n`
     + refs.map((r, i) => `[${i + 1}] ${label[r.kind]} — ${r.title}\n${r.text}`).join('\n\n');
 }
 
