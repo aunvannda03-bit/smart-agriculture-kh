@@ -711,13 +711,18 @@ export function scenarios(env: Env) {
       const filler = 'ព័ត៌មានទូទៅអំពីការដាំដុះ។ '.repeat(400);
       const text = `${filler}\nការដាំម្រេចត្រូវការបង្គោលរឹងមាំ និងដីមានជីជាតិល្អ។\n${filler}`;
       expect((await f.put(`/admin/ai/sources/library/${doc.id}`, { text, by: 'ai' })).status).toBe(403);
-      expect((await a.put(`/admin/ai/sources/library/${doc.id}`, { text, by: 'ai' })).status).toBe(200);
-      expect((await a.get('/admin/ai/sources')).body.sources[0]).toMatchObject({ by: 'ai', chars: text.trim().length });
+      expect((await a.put(`/admin/ai/sources/library/${doc.id}`, { text, by: 'ai', summary: 'សៀវភៅណែនាំអំពីការដាំម្រេច និងការថែទាំ។', keywords: ['ម្រេច', 'pepper', 'បង្គោល'] })).status).toBe(200);
+      expect((await a.get('/admin/ai/sources')).body.sources[0]).toMatchObject({ by: 'ai', indexed: true });
+      // The lists stay light: the text is kept apart from the document.
+      expect((await f.get(`/library/${doc.id}`)).body.document.pdfText).toBeUndefined();
       // A later cover from PDF.js does not replace what the AI read.
       await a.put(`/admin/library/${doc.id}/thumbnail`, { thumbnail: 'data:image/jpeg;base64,BBBB', pdfText: 'short text from pdf.js that is long enough' });
       expect((await a.get('/admin/ai/sources')).body.sources[0].by).toBe('ai');
       const refs = (await f.post('/ai/start', { question: 'ដាំម្រេចត្រូវការបង្គោល' })).body.references;
       expect(refs.some((r: { kind: string; text: string }) => r.kind === 'library' && r.text.includes('បង្គោលរឹងមាំ'))).toBe(true);
+      // Text kept inside a document by older versions moves out.
+      await env.update(`library/${doc.id}`, { pdfText: 'old text kept inside the document itself', pdfTextBy: 'pdf' });
+      expect((await a.post('/admin/ai/migrate', {})).body.moved).toBe(1);
     });
 
     it('keeps photos for the knowledge cards that admins choose', async () => {

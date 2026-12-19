@@ -36,7 +36,8 @@ async function readPdf(src: AiSource, models: string[]): Promise<{ text: string;
 
 export function AiFilesPage() {
   const { t, n } = useI18n();
-  const list = useApi(() => api.aiSources().then((r) => r.sources), []);
+  // Older versions kept each file's text inside the document; move it out first (once).
+  const list = useApi(() => api.migrateAiText().catch(() => null).then(() => api.aiSources()).then((r) => r.sources), []);
   const [status, setStatus] = useState<Record<string, Status>>({});
   const [running, setRunning] = useState(false);
   const stop = useRef(false);
@@ -50,7 +51,9 @@ export function AiFilesPage() {
       setStatus((m) => ({ ...m, [key(s)]: 'working' }));
       try {
         const { text, by } = await readPdf(s, models);
-        await api.setAiSourceText(s.col, s.id, text, by);
+        // A summary and keywords go into the catalog the assistant searches first.
+        const index = models.length ? await import('../../lib/ai/gemini').then((g) => g.summarizeForIndex(models, s.title, text)).catch(() => null) : null;
+        await api.setAiSourceText(s.col, s.id, text, by, index);
         setStatus((m) => ({ ...m, [key(s)]: 'done' }));
       } catch { setStatus((m) => ({ ...m, [key(s)]: 'failed' })); }
     }
@@ -59,8 +62,8 @@ export function AiFilesPage() {
   };
 
   const rows = list.data ?? [];
-  const ready = rows.filter((s) => s.chars > 0).length;
-  const todo = rows.filter((s) => s.by !== 'ai');
+  const ready = rows.filter((s) => s.by === 'ai' && s.indexed).length;
+  const todo = rows.filter((s) => s.by !== 'ai' || !s.indexed);
   return (
     <Guard perm="knowledge:manage">
       <PageHeader back title={t('aif.title')} subtitle={t('aif.subtitle')} />
@@ -89,7 +92,7 @@ export function AiFilesPage() {
                 </div>
                 {st === 'working' ? <Loader2 size={20} className="animate-spin text-leaf-700" aria-label={t('aif.working')} />
                   : st === 'failed' ? <XCircle size={20} className="text-alert-700" aria-label={t('aif.failed')} />
-                  : st === 'done' || s.by === 'ai' ? <CheckCircle2 size={20} className="text-leaf-700" aria-hidden />
+                  : st === 'done' || (s.by === 'ai' && s.indexed) ? <CheckCircle2 size={20} className="text-leaf-700" aria-hidden />
                   : <CircleDashed size={20} className="text-ink-faint" aria-hidden />}
                 <button type="button" disabled={running} aria-label={t('aif.readOne')} onClick={() => void run([s])} className="flex h-10 w-10 items-center justify-center rounded-xl text-ink-soft hover:bg-cream-100 disabled:opacity-40"><RefreshCw size={18} aria-hidden /></button>
               </div>

@@ -145,3 +145,22 @@ export async function readDocumentText(models: string[], parts: AiImage[]): Prom
   }
   throw new AiError(last, detail);
 }
+
+/** A short summary and keywords of a document, for the catalog the assistant searches first. */
+export async function summarizeForIndex(models: string[], title: string, text: string): Promise<{ summary: string; keywords: string[] } | null> {
+  const [{ getAI, getGenerativeModel, GoogleAIBackend }, app] = await Promise.all([import('firebase/ai'), firebaseApp()]);
+  const ai = getAI(app, { backend: new GoogleAIBackend() });
+  const prompt = `Document title: ${title}\n\nDocument text:\n${text.slice(0, 30_000)}\n\n`
+    + 'Return JSON {"summary": string, "keywords": string[]}. summary: 4-6 sentences in Khmer saying what the document covers '
+    + '(crops/animals, practices, diseases, numbers it gives). keywords: 20-35 search words, Khmer and English, including names of crops, '
+    + 'animals, pests, diseases, inputs and methods in the text.';
+  for (const model of models) {
+    try {
+      const m = getGenerativeModel(ai, { model, generationConfig: { temperature: 0.2, maxOutputTokens: 2048, responseMimeType: 'application/json' } });
+      const r = await m.generateContent(prompt);
+      const j = JSON.parse(r.response.text()) as { summary?: unknown; keywords?: unknown };
+      if (typeof j.summary === 'string' && Array.isArray(j.keywords)) return { summary: j.summary, keywords: j.keywords.filter((k): k is string => typeof k === 'string') };
+    } catch { /* try the next model */ }
+  }
+  return null;
+}

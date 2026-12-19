@@ -287,6 +287,15 @@ service cloud.firestore {
       allow read: if active();
       allow write: if isAdmin();
     }
+    // Text of every PDF for the assistant, and the one catalog of files it searches first.
+    match /aiText/{textId} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
+    match /aiCatalog/{docId} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
     match /knowledgePhotos/{photoId} {
       allow read: if active();
       allow write: if isAdmin();

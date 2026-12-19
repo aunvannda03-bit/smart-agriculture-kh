@@ -100,7 +100,7 @@ export interface CoopApplication { id: string; coopId: string; coopName: string;
 export type AlertKind = 'announcement' | 'weather' | 'heavy_rain' | 'flood' | 'landslide' | 'storm' | 'drought' | 'pest' | 'disease' | 'livestock' | 'market' | 'tip' | 'other';
 export interface FarmAlert { id: string; title: string; body: string; kind: AlertKind; severity: 'info' | 'warning' | 'danger'; provinces: string[]; validUntil: string | null; source: string | null; sourceUrl: string | null; status: 'active' | 'archived'; createdAt: string }
 export interface KnowledgeArticle { id: string; sector: string; item: string; topic: string; bodyKm: string; bodyEn: string | null; images: string[]; pdfUrl: string | null; source: string | null; updatedAt: string }
-export interface AiSource { col: 'library' | 'knowledgeEntries' | 'knowledge'; id: string; title: string; pdfUrl: string; chars: number; by: 'ai' | 'pdf' | null }
+export interface AiSource { col: 'library' | 'knowledgeEntries' | 'knowledge'; id: string; title: string; pdfUrl: string; chars: number; by: 'ai' | 'pdf' | null; indexed: boolean }
 export interface PublicService { id: string; name: string; category: string; feeRiel: number | null; feeText: string | null; duration: string | null; validity: string | null; office: string | null; note: string | null; updatedAt: string }
 export type KnowledgeEntryKind = 'article' | 'pdf' | 'audio' | 'image';
 export interface KnowledgeEntry {
@@ -375,7 +375,9 @@ export const api = {
   setKnowledgePhoto: (sector: string, item: string, image: string) => request<{ ok: true }>(`/admin/knowledge/photos/${sector}/${item}`, json('PUT', { image })),
   removeKnowledgePhoto: (sector: string, item: string) => request<{ ok: true }>(`/admin/knowledge/photos/${sector}/${item}`, { method: 'DELETE' }),
   aiSources: () => request<{ sources: AiSource[] }>('/admin/ai/sources'),
-  setAiSourceText: (col: string, id: string, text: string, by: 'ai' | 'pdf') => request<{ ok: true; chars: number }>(`/admin/ai/sources/${col}/${encodeURIComponent(id)}`, json('PUT', { text, by })),
+  setAiSourceText: (col: string, id: string, text: string, by: 'ai' | 'pdf', index?: { summary: string; keywords: string[] } | null) =>
+    request<{ ok: true; chars: number }>(`/admin/ai/sources/${col}/${encodeURIComponent(id)}`, json('PUT', { text, by, ...(index ?? {}) })),
+  migrateAiText: () => request<{ moved: number }>('/admin/ai/migrate', { method: 'POST' }),
   aiStatus: () => request<{ dailyLimit: number; used: number; remaining: number; models?: string[] }>('/ai/status'),
   aiStart: (ask: { question?: string; sector?: string; item?: string; topic?: string } = {}) => request<{ models: string[]; context: import('./cloud/backend').FarmContext | null; references?: AiReference[]; remaining: number }>('/ai/start', json('POST', ask)),
   adminAiConfig: () => request<{ config: { model: string; dailyLimit: number } }>('/admin/ai-config'),
