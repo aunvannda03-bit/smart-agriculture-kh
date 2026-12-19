@@ -24,8 +24,9 @@ export function classifyAiError(err: unknown): AiError['code'] {
   if (/api_key_service_blocked|api key not valid|api_key_invalid|requests from this android client|requests to this api .* are blocked|referer|api_key_android_app_blocked/.test(text)) return 'ai_key_blocked';
   if (/api-not-enabled|has not been used|service_disabled|is disabled|firebasevertexai\.googleapis\.com.*(enable|disabled)/.test(text)) return 'ai_not_enabled';
   if (/app check token|firebase app check|appcheck token|x-firebase-appcheck.*(invalid|missing)/.test(text)) return 'app_check';
-  if (/api-not-enabled|not been used|is disabled|permission_denied|403|firebasevertexai\.googleapis|firebaseml/.test(text)) return 'ai_not_enabled';
-  if (/429|resource_exhausted|quota|overloaded|503|unavailable|500|internal/.test(text)) return 'ai_busy';
+  // Busy or slow (503, deadline): try again — not "AI is not enabled".
+  if (/429|resource_exhausted|quota|overloaded|503|unavailable|deadline|timed? ?out|500|internal/.test(text)) return 'ai_busy';
+  if (/api-not-enabled|not been used|is disabled|permission_denied|403/.test(text)) return 'ai_not_enabled';
   if (/safety|blocked|prohibited/.test(text)) return 'ai_blocked';
   if (/network|fetch|failed to fetch|offline|timeout/.test(text)) return 'network_error';
   if (/not found|404|unsupported model/.test(text)) return 'ai_failed';

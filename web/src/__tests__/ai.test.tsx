@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetChatForTests } from '../features/assistant/chatStore';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { classifyAiError } from '../lib/ai/gemini';
@@ -34,7 +35,7 @@ const askQ = (q: string) => {
 };
 
 beforeEach(() => {
-  localStorage.clear();
+  localStorage.clear(); resetChatForTests();
   g.ask.mockReset(); g.start.mockReset(); g.status.mockReset(); g.hget.mockReset(); g.hadd.mockReset(); g.hclear.mockReset();
   g.hget.mockResolvedValue({ messages: [] }); g.hadd.mockResolvedValue({ ok: true }); g.hclear.mockResolvedValue({ ok: true });
   g.status.mockResolvedValue({ dailyLimit: 20, used: 0, remaining: 20 });

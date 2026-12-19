@@ -12,7 +12,7 @@ import { useMic, useTextToSpeech } from '../../lib/speech';
 import { demoAnimals, demoCrops, demoTips } from '../../data/demo';
 import { useAuth } from '../../lib/auth';
 import { apiEnabled, cloudMode } from '../../lib/api';
-import { AlertCard, useAlerts } from '../alerts/AlertsPage';
+import { HomeNews } from '../alerts/News';
 import { useFarmer } from '../../lib/useFarmer';
 import { AnimalCard, CropCard, TasksCard, WeatherCard } from '../farm/widgets';
 import { LiveWeatherCard } from '../weather/weather';
@@ -241,19 +241,8 @@ function Tips() {
   const { t, lang } = useI18n();
   const tts = useTextToSpeech(lang);
   const { status } = useAuth();
-  const alerts = useAlerts();
   // Real news and warnings from staff for the farmer's province; sample tips only in demo mode.
-  if (cloudMode && status === 'signedIn') {
-    return (
-      <section aria-labelledby="tips-title">
-        <SectionHeader id="tips-title" title={t('home.tips')} action={t('common.seeAll')} to="/alerts" />
-        {alerts.data?.length === 0 && <Card className="p-4 text-sm text-ink-muted">{t('alert.noneSub')}</Card>}
-        <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
-          {alerts.data?.slice(0, 3).map((a) => <AlertCard key={a.id} a={a} clamp />)}
-        </div>
-      </section>
-    );
-  }
+  if (cloudMode && status === 'signedIn') return <HomeNews />;
   return (
     <section aria-labelledby="tips-title">
       <SectionHeader id="tips-title" title={t('home.tips')} extra={<DemoBadge />} />

@@ -1,13 +1,15 @@
 // Admin: cooperatives (with news and membership requests) and alerts (news, tips and warnings).
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Megaphone, Plus, XCircle } from 'lucide-react';
+import { CheckCircle2, Headphones, Loader2, Megaphone, Mic, Plus, XCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, Chip, Segmented, Skeleton } from '../../components/ui/primitives';
 import { ConfirmDialog, EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { NumberInput, SelectInput, Sheet, TextInput, inputCls, num, todayIso } from '../../components/ui/form';
 import { PhotoPicker } from '../../components/ui/PhotoPicker';
+import { PdfField } from '../../components/ui/PdfField';
+import { audioDuration, smallThumb } from '../../lib/audio';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { api, type AlertKind, type Coop, type CoopApplication, type CoopType, type FarmAlert } from '../../lib/api';
@@ -157,23 +159,41 @@ export function AdminCoopsPage() {
 
 /* ---------------- Alerts: news, tips and warnings ---------------- */
 export const ALERT_KINDS: AlertKind[] = ['announcement', 'weather', 'heavy_rain', 'flood', 'landslide', 'storm', 'drought', 'pest', 'disease', 'livestock', 'market', 'tip', 'other'];
-const emptyAlert = { title: '', body: '', kind: 'weather' as AlertKind, severity: 'warning' as FarmAlert['severity'], provinces: [] as string[], validUntil: '', source: '', sourceUrl: '' };
+const emptyAlert = { title: '', body: '', kind: 'announcement' as AlertKind, severity: 'info' as FarmAlert['severity'], provinces: [] as string[], validUntil: '', source: '', sourceUrl: '',
+  images: [] as string[], pdfUrl: '', audioUrl: '', durationSec: null as number | null };
 
 export function AdminAlertsPage() {
-  const { t, lang } = useI18n();
+  const { t, n, lang } = useI18n();
   const list = useApi(() => api.alerts.adminList().then((r) => r.alerts), []);
   const [f, setF] = useState(emptyAlert);
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState<FarmAlert | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [audioBusy, setAudioBusy] = useState<number | null>(null);
+  const audioInput = useRef<HTMLInputElement>(null);
+  const uploadAudio = async (file: File | undefined) => {
+    if (!file) return;
+    setMsg(null); setAudioBusy(0);
+    try {
+      const dur = await audioDuration(file);
+      const { uploadAudioToDrive } = await import('../../lib/drive');
+      const link = await uploadAudioToDrive(file, (s, tot) => setAudioBusy(tot ? Math.round((s / tot) * 100) : 0));
+      setF((x) => ({ ...x, audioUrl: link, durationSec: dur ?? null }));
+    } catch (er) { if ((er as { code?: string }).code !== 'firebase_cancelled') setMsg(errorMessage(lang, er)); } finally { setAudioBusy(null); }
+  };
   const save = async (e: FormEvent) => {
-    e.preventDefault(); setMsg(null);
-    const body = { ...f, validUntil: f.validUntil || null, source: f.source || null, sourceUrl: f.sourceUrl || null };
+    e.preventDefault(); setMsg(null); setBusy(true);
+    // The first photo becomes the small cover shown in lists and on Home.
+    const cover = f.images[0] ? await smallThumb(f.images[0], 480).then((c) => (c.length <= 45_000 ? c : smallThumb(f.images[0], 320))).catch(() => null) : null;
+    // Photos are kept together in one record (Firestore allows 1 MB): shrink any big one.
+    const images = await Promise.all(f.images.map((img) => (img.length <= 160_000 ? img : smallThumb(img, 800).then((x) => (x.length <= 160_000 ? x : smallThumb(img, 640))))));
+    const body = { ...f, images, cover, pdfUrl: f.pdfUrl.trim() || null, audioUrl: f.audioUrl.trim() || null, validUntil: f.validUntil || null, source: f.source || null, sourceUrl: f.sourceUrl || null };
     try {
       if (editing) await api.alerts.edit(editing, body); else await api.alerts.create(body);
       setOpen(false); setEditing(null); setF(emptyAlert); list.reload();
-    } catch (er) { setMsg(errorMessage(lang, er)); }
+    } catch (er) { setMsg(errorMessage(lang, er)); } finally { setBusy(false); }
   };
   const toggleProvince = (code: string) => setF({ ...f, provinces: f.provinces.includes(code) ? f.provinces.filter((x) => x !== code) : [...f.provinces, code] });
   return (
@@ -195,7 +215,11 @@ export function AdminAlertsPage() {
             <p className="line-clamp-3 whitespace-pre-line text-sm text-ink-soft">{a.body}</p>
             <div className="flex flex-wrap gap-2">
               <Button variant="ghost" className="h-11 text-sm" onClick={async () => { await api.alerts.edit(a.id, { status: a.status === 'active' ? 'archived' : 'active' }); list.reload(); }}>{a.status === 'active' ? t('adm.archive') : t('adm.restore')}</Button>
-              <EditDelete onEdit={() => { setF({ title: a.title, body: a.body, kind: a.kind, severity: a.severity, provinces: a.provinces, validUntil: a.validUntil ?? '', source: a.source ?? '', sourceUrl: a.sourceUrl ?? '' }); setEditing(a.id); setOpen(true); }} onDelete={() => setDeleting(a)} />
+              <EditDelete onEdit={() => {
+                setF({ title: a.title, body: a.body, kind: a.kind, severity: a.severity, provinces: a.provinces, validUntil: a.validUntil ?? '', source: a.source ?? '', sourceUrl: a.sourceUrl ?? '', images: [], pdfUrl: a.pdfUrl ?? '', audioUrl: a.audioUrl ?? '', durationSec: a.durationSec ?? null });
+                setEditing(a.id); setOpen(true);
+                if (a.imageCount) void api.alerts.get(a.id).then((r) => setF((x) => ({ ...x, images: r.images }))).catch(() => undefined);
+              }} onDelete={() => setDeleting(a)} />
             </div>
           </Card>
         ))}
@@ -208,6 +232,23 @@ export function AdminAlertsPage() {
           </div>
           <TextInput label={t('adm.alertTitle')} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
           {area(t('adm.alertBody'), 'alert-body', f.body, (v) => setF({ ...f, body: v }), 5)}
+          <fieldset className="space-y-2 rounded-2xl border border-line bg-white p-3">
+            <legend className="px-1 text-sm font-semibold text-ink-soft">{t('adm.alertPhotos')}</legend>
+            {Array.from({ length: 6 }, (_, i) => i).map((i) => (i <= f.images.length) && (
+              <PhotoPicker key={`${i}-${f.images.length}`} label={`${t('coop.photo')} ${n(i + 1)}`} value={f.images[i] ?? null} max={960}
+                onChange={(v) => setF((x) => { const next = [...x.images]; if (v) next[i] = v; else next.splice(i, 1); return { ...x, images: next.filter(Boolean).slice(0, 6) }; })} />
+            ))}
+          </fieldset>
+          <PdfField value={f.pdfUrl} onChange={(v) => setF((x) => ({ ...x, pdfUrl: v }))} />
+          <div className="space-y-2 rounded-2xl border border-line bg-white p-3">
+            <p className="flex items-center gap-2 text-sm font-semibold text-ink-soft"><Mic size={16} aria-hidden />{t('adm.alertAudio')} <span className="font-normal text-ink-faint">({t('onb.optional')})</span></p>
+            <input ref={audioInput} type="file" accept="audio/*" className="hidden" onChange={(e) => { void uploadAudio(e.target.files?.[0]); e.target.value = ''; }} />
+            <button type="button" disabled={audioBusy !== null} onClick={() => audioInput.current?.click()} className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-leaf-700 px-4 font-semibold text-white disabled:opacity-60">
+              {audioBusy !== null ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <Headphones size={18} aria-hidden />}
+              {audioBusy !== null ? `${t('pdf.uploading')} ${n(audioBusy)}%` : t('kl.uploadAudio')}
+            </button>
+            <TextInput label={t('pdf.orLink')} type="url" inputMode="url" placeholder="https://drive.google.com/…" value={f.audioUrl} onChange={(e) => setF({ ...f, audioUrl: e.target.value, durationSec: null })} />
+          </div>
           <fieldset>
             <legend className="mb-2 text-sm font-semibold text-ink-soft">{t('alert.provinces')}</legend>
             <div className="flex flex-wrap gap-2">
@@ -219,7 +260,7 @@ export function AdminAlertsPage() {
           <TextInput label={t('adm.source')} optional value={f.source} placeholder="MOWRAM, PDAFF, NCDM…" onChange={(e) => setF({ ...f, source: e.target.value })} />
           <TextInput label={t('adm.sourceUrl')} optional type="url" value={f.sourceUrl} onChange={(e) => setF({ ...f, sourceUrl: e.target.value })} />
           {err(msg)}
-          <Button type="submit" size="lg" block disabled={f.title.trim().length < 3 || f.body.trim().length < 5}>{t('adm.publish')}</Button>
+          <Button type="submit" size="lg" block disabled={busy || audioBusy !== null || f.title.trim().length < 3}>{busy && <Loader2 size={18} className="animate-spin" aria-hidden />}{t('adm.publish')}</Button>
         </form>
       </Sheet>
       <ConfirmDialog open={!!deleting} danger title={t('adm.deleteTitle')} body={deleting ? `${deleting.title}. ${t('adm.deleteBody')}` : ''} confirmLabel={t('form.delete')}

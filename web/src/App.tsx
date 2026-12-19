@@ -9,7 +9,7 @@ import { HomePage } from './features/home/HomePage';
 import { AssistantPage } from './features/assistant/AssistantPage';
 import { CommunityPage, PostPage } from './features/community/CommunityPages';
 import { CoopPage, CoopsPage } from './features/coops/CoopPages';
-import { AlertsPage } from './features/alerts/AlertsPage';
+import { NewsDetailPage, NewsListPage } from './features/alerts/News';
 import { KnowledgeHome, KnowledgeItem, KnowledgeSector } from './features/knowledge/KnowledgePages';
 import { KnowledgeEntryPage, KnowledgeLibraryPage } from './features/knowledge/KnowledgeLibrary';
 import { AdminOpportunitiesPage, OpportunitiesPage, OpportunityPage } from './features/opportunities/OpportunityPages';
@@ -131,7 +131,8 @@ export function AppRoutes() {
         <Route path="community" element={<CommunityPage />} />
         <Route path="coops" element={<CoopsPage />} />
         <Route path="coops/:id" element={<CoopPage />} />
-        <Route path="alerts" element={<AlertsPage />} />
+        <Route path="alerts" element={<NewsListPage />} />
+        <Route path="alerts/:id" element={<NewsDetailPage />} />
         <Route path="knowledge" element={<KnowledgeHome />} />
         <Route path="knowledge/:sector" element={<KnowledgeSector />} />
         {/* A crop or animal opens straight on its files (articles, PDFs, audio, pictures); topics page for admins' main articles */}

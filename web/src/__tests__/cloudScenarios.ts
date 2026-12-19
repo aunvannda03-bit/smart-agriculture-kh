@@ -725,6 +725,29 @@ export function scenarios(env: Env) {
       expect((await a.post('/admin/ai/migrate', {})).body.moved).toBe(1);
     });
 
+    it('publishes a notice with photos, a PDF and sound; lists stay light, the page has the photos', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const f = await farmer('f1');
+      const img = 'data:image/jpeg;base64,AAAA';
+      const r = await a.post('/admin/alerts', { title: 'Rice seed fair', kind: 'announcement', images: [img, img], cover: img, pdfUrl: 'https://drive.google.com/file/d/x/view', audioUrl: 'https://drive.google.com/file/d/y/view' });
+      expect(r.status).toBe(201);
+      const listed = (await f.get('/alerts')).body.alerts.find((x: { id: string }) => x.id === r.body.alert.id);
+      expect(listed).toMatchObject({ imageCount: 2, cover: img, body: '' });
+      expect(listed.images).toBeUndefined();
+      const page = (await f.get(`/alerts/${r.body.alert.id}`)).body;
+      expect(page.images).toEqual([img, img]);
+      expect(page.alert.pdfUrl).toContain('drive.google.com');
+      await a.patch(`/admin/alerts/${r.body.alert.id}`, { images: [] });
+      expect((await f.get(`/alerts/${r.body.alert.id}`)).body.images).toEqual([]);
+      expect((await a.del(`/admin/alerts/${r.body.alert.id}`)).status).toBe(200);
+    });
+
+    it('answers a greeting without looking anything up', async () => {
+      const f = await farmer('f1');
+      expect((await f.post('/ai/start', { question: 'Hi' })).body.references).toEqual([]);
+    });
+
     it('keeps photos for the knowledge cards that admins choose', async () => {
       await farmer('a1'); await setRole('a1', 'admin');
       const a = as(person('a1'));

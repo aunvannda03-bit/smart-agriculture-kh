@@ -340,6 +340,11 @@ service cloud.firestore {
       allow read: if (active() && resource.data.status == 'active') || isAdmin();
       allow write: if isAdmin();
     }
+    // Photos of a notice (kept apart so the lists stay light).
+    match /alertMedia/{alertId} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
 
     /* ---------------- App settings (AI model and daily limit): super admin only ---------------- */
     match /app_config/{key} {

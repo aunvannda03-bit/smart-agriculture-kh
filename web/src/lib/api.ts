@@ -98,7 +98,8 @@ export interface Coop { id: string; name: string; provinceCode: string; district
 export interface CoopNews { id: string; title: string; body: string; createdAt: string }
 export interface CoopApplication { id: string; coopId: string; coopName: string; userId: string; name: string; phone: string; village: string | null; message: string | null; status: 'pending' | 'approved' | 'rejected' | 'withdrawn'; note: string | null; createdAt: string; decidedAt: string | null }
 export type AlertKind = 'announcement' | 'weather' | 'heavy_rain' | 'flood' | 'landslide' | 'storm' | 'drought' | 'pest' | 'disease' | 'livestock' | 'market' | 'tip' | 'other';
-export interface FarmAlert { id: string; title: string; body: string; kind: AlertKind; severity: 'info' | 'warning' | 'danger'; provinces: string[]; validUntil: string | null; source: string | null; sourceUrl: string | null; status: 'active' | 'archived'; createdAt: string }
+export interface FarmAlert { id: string; title: string; body: string; kind: AlertKind; severity: 'info' | 'warning' | 'danger'; provinces: string[]; validUntil: string | null; source: string | null; sourceUrl: string | null; status: 'active' | 'archived'; createdAt: string;
+  cover?: string | null; imageCount?: number; pdfUrl?: string | null; audioUrl?: string | null; durationSec?: number | null }
 export interface KnowledgeArticle { id: string; sector: string; item: string; topic: string; bodyKm: string; bodyEn: string | null; images: string[]; pdfUrl: string | null; source: string | null; updatedAt: string }
 export interface AiSource { col: 'library' | 'knowledgeEntries' | 'knowledge'; id: string; title: string; pdfUrl: string; chars: number; by: 'ai' | 'pdf' | null; indexed: boolean }
 export interface PublicService { id: string; name: string; category: string; feeRiel: number | null; feeText: string | null; duration: string | null; validity: string | null; office: string | null; note: string | null; updatedAt: string }
@@ -363,6 +364,7 @@ export const api = {
   },
   alerts: {
     list: () => request<{ alerts: FarmAlert[] }>('/alerts'),
+    get: (id: string) => request<{ alert: FarmAlert; images: string[] }>(`/alerts/${id}`),
     adminList: () => request<{ alerts: FarmAlert[] }>('/admin/alerts'),
     create: (d: Record<string, unknown>) => request<{ alert: FarmAlert }>('/admin/alerts', json('POST', d)),
     edit: (id: string, d: Record<string, unknown>) => request<{ alert: FarmAlert }>(`/admin/alerts/${id}`, json('PATCH', d)),

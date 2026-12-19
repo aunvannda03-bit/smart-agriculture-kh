@@ -10,7 +10,7 @@ import type { MessageKey } from '../../i18n/km';
 import type { Weather } from '../../lib/api';
 import { readStore, writeStore } from '../../lib/storage';
 import { formatTime } from '../../lib/format';
-import { rainOutlook, type RainOutlook } from '../../shared/weather';
+import { farmAdvice, rainOutlook, type RainOutlook } from '../../shared/weather';
 import { useLiveWeather, weekday } from './weather';
 
 type T = (k: MessageKey, v?: Record<string, string | number>) => string;
@@ -52,7 +52,7 @@ export function RainAlertCard() {
 }
 
 /* ---------------- Phone notifications (Android app only) ---------------- */
-const ID_SOON = 7100, ID_TOMORROW = 7101, ID_DAY = 7110; // + 0..2
+const ID_SOON = 7100, ID_TOMORROW = 7101, ID_DAY = 7110, ID_ADVICE = 7120; // ID_DAY + 0..2
 const atLocal = (date: string, h: number) => new Date(`${date}T${String(h).padStart(2, '0')}:00:00`);
 
 async function scheduleRainNotices(w: Weather, t: T, n: (x: number) => string, lang: 'km' | 'en') {
@@ -68,7 +68,7 @@ async function scheduleRainNotices(w: Weather, t: T, n: (x: number) => string, l
   const o = rainOutlook(w);
   const now = Date.now();
   // Replace what was scheduled from the previous forecast.
-  await LocalNotifications.cancel({ notifications: [ID_TOMORROW, ID_DAY, ID_DAY + 1, ID_DAY + 2].map((id) => ({ id }) ) }).catch(() => undefined);
+  await LocalNotifications.cancel({ notifications: [ID_TOMORROW, ID_DAY, ID_DAY + 1, ID_DAY + 2, ID_ADVICE].map((id) => ({ id }) ) }).catch(() => undefined);
   const list: { id: number; title: string; body: string; schedule?: { at: Date; allowWhileIdle: boolean } }[] = [];
   const sent = readStore<Record<string, number>>('rainSent', {});
   const once = (key: string) => { if (sent[key]) return false; sent[key] = now; return true; };
@@ -91,6 +91,12 @@ async function scheduleRainNotices(w: Weather, t: T, n: (x: number) => string, l
     const at = atLocal(d.date, 6);
     if (at.getTime() > now) list.push({ id: ID_DAY + i, title: t('rain.title'), body: t('rain.morning', { d: weekday(d.date, lang) }) + pct(d.prob, n), schedule: { at, allowWhileIdle: true } });
   });
+  // Tomorrow without rain: the app's advice for the day, at 6:00 that morning.
+  const adv = farmAdvice(w).tomorrow;
+  if (adv && adv.kind !== 'rain') {
+    const at = atLocal(adv.date, 6);
+    if (at.getTime() > now) list.push({ id: ID_ADVICE, title: t('adv.title'), body: `${t('adv.today')}៖ ${t(`adv.${adv.kind}` as MessageKey)}`, schedule: { at, allowWhileIdle: true } });
+  }
   // Forget old keys (older than 4 days).
   for (const k of Object.keys(sent)) if (now - sent[k] > 4 * 86400_000) delete sent[k];
   writeStore('rainSent', sent);

@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { useChat } from '../../features/assistant/chatStore';
 import clsx from 'clsx';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useRef, type ReactNode } from 'react';
@@ -66,6 +67,8 @@ function isActive(pathname: string, to: string) {
 function BottomNav() {
   const { t } = useI18n();
   const { pathname } = useLocation();
+  // An AI answer (or a question still being answered) waits on the AI tab.
+  const chat = useChat();
   return (
     <nav aria-label={t('nav.main')} className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 pb-safe shadow-nav backdrop-blur md:hidden">
       <ul className="mx-auto grid max-w-lg grid-cols-5">
@@ -88,8 +91,13 @@ function BottomNav() {
           return (
             <li key={item.to}>
               <NavLink to={item.to} className="flex min-h-[64px] flex-col items-center justify-center gap-1 px-1">
-                <span className={clsx('flex h-8 w-14 items-center justify-center rounded-full transition-colors', active && 'bg-leaf-100')}>
+                <span className={clsx('relative flex h-8 w-14 items-center justify-center rounded-full transition-colors', active && 'bg-leaf-100')}>
                   <Icon size={22} strokeWidth={active ? 2.4 : 2} className={active ? 'text-leaf-800' : 'text-ink-muted'} aria-hidden />
+                  {item.to === '/assistant' && (chat.unread || chat.thinking) && (
+                    <span className={clsx('absolute right-3 top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white', chat.unread ? 'bg-alert-500' : 'animate-pulse bg-leaf-500')}>
+                      <span className="sr-only">{t(chat.unread ? 'ai.newAnswer' : 'ai.thinking')}</span>
+                    </span>
+                  )}
                 </span>
                 <span className={clsx('max-w-full truncate text-xs', active ? 'font-bold text-leaf-800' : 'font-medium text-ink-muted')}>{label}</span>
               </NavLink>

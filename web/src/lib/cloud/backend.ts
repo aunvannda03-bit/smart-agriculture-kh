@@ -11,6 +11,7 @@ import { interpretSoil } from '../../shared/soil';
 import { fieldAdvice, openMeteoUrl, parseOpenMeteo, PROVINCE_CENTROIDS } from '../../shared/weather';
 import { normalizeCambodianPhone } from '../phone';
 import { PROVINCES } from '../../data/provinces';
+import { SECTORS } from '../../data/knowledge';
 import { DEFAULT_AGRI_STATS } from '../../data/agriStats';
 import { matchKind, searchItems, searchScore } from '../../shared/search';
 
@@ -1144,9 +1145,14 @@ route('POST', '/ai/start', 'self:write', async (c) => {
   const path = `${sub(c.uid, 'aiUsage')}/${khDay(c.now)}`;
   const used = ((await store.get(path))?.count as number) ?? 0;
   if (used >= cfg.dailyLimit) throw new HttpError(429, 'ai_daily_limit', `${cfg.dailyLimit} questions a day`);
+  const ask = z.object({ question: z.string().max(4000).optional(), sector: z.string().max(40).optional(), item: z.string().max(40).optional(), topic: z.string().max(40).optional() }).parse(c.body ?? {});
+  // Greetings and thanks need no look-up; anything else: the app's references, at most ~6 s.
+  const smallTalk = /^\s*(hi+|hello|hey|yo|ok(ay)?|thanks?( you)?|thank you|good (morning|afternoon|evening)|សួស្តី|ជំរាបសួរ|អរគុណ(ច្រើន)?|បាទ|ចាស|ok)\s*[!.?។]*\s*$/i.test(ask.question ?? '');
+  const refsP = smallTalk ? Promise.resolve([] as AiReference[])
+    : Promise.race([appReferences(store, ask).catch(() => [] as AiReference[]), new Promise<AiReference[]>((r) => setTimeout(() => r([]), 6000))]);
   await store.commit([{ type: 'set', path, data: { count: used + 1, updatedAt: c.now.toISOString() } }]);
   let context: FarmContext | null = null;
-  if ((await currentConsents(store, c.uid)).ai_personalization?.granted) {
+  if (!smallTalk && (await currentConsents(store, c.uid)).ai_personalization?.granted) {
     const p = await store.get(`profiles/${c.uid}`);
     const cycles = (await list(c, 'cycles')).filter((x) => x.status === 'growing' || x.status === 'planned').slice(0, 10);
     const groups = (await list(c, 'groups')).filter((x) => x.active !== false).slice(0, 10);
@@ -1157,12 +1163,11 @@ route('POST', '/ai/start', 'self:write', async (c) => {
       animals: groups.map((x) => ({ species: x.species as string, name: x.name as string, headCount: x.headCount as number })),
     };
   }
-  const ask = z.object({ question: z.string().max(4000).optional(), sector: z.string().max(40).optional(), item: z.string().max(40).optional(), topic: z.string().max(40).optional() }).parse(c.body ?? {});
-  const references = await appReferences(store, ask).catch(() => []);
+  const references = await refsP;
   return { models: [...new Set([cfg.model, ...AI_FALLBACK_MODELS])], context, references, remaining: cfg.dailyLimit - used - 1 };
 });
 
-export interface AiReference { kind: 'knowledge' | 'library' | 'community' | 'opportunity' | 'alert' | 'coop' | 'market' | 'stats' | 'disaster' | 'service'; title: string; text: string }
+export interface AiReference { kind: 'knowledge' | 'library' | 'community' | 'opportunity' | 'alert' | 'coop' | 'market' | 'stats' | 'disaster' | 'service' | 'officer'; title: string; text: string }
 /**
  * What the app itself holds about the question, looked up before the AI answers: knowledge articles
  * and files (with the text inside their PDFs), approved library documents (with PDF text), support
@@ -1205,6 +1210,11 @@ async function appReferences(store: Store, ask: { question?: string; sector?: st
   const here = (d: Data) => (ask.sector && d.sector === ask.sector && d.item === ask.item ? (d.topic === ask.topic ? 0.6 : 0.35) : 0)
     + (named.some((n) => n.key === `${d.sector}__${d.item}`) ? 0.6 : 0);
 
+  // All reads start together (one round trip instead of one per collection).
+  const preload = [safe('knowledge'), safe('knowledgeEntries'), safe('library', [['status', '==', 'approved']]), safe('opportunities', [['status', '==', 'active']]),
+    safe('alerts', [['status', '==', 'active']]), safe('coops', [['status', '==', 'active']]), safe('prices'), safe('disasters', [['published', '==', true]]),
+    safe('posts', [['status', '==', 'active']]), safe('publicServices'), safe('officers', [['status', '==', 'verified']]), cachedRead(store, 'catalog', () => aiCatalog(store))];
+  await Promise.all(preload.map((p) => (p as Promise<unknown>).catch(() => null)));
   for (const a of await safe('knowledge')) add('knowledge', `${itemName.get(`${a.sector}__${a.item}`) ?? a.item} – ${a.topic}`, String(a.bodyKm ?? ''), here(a));
   for (const e of await safe('knowledgeEntries')) add('knowledge', `${itemName.get(`${e.sector}__${e.item}`) ?? e.item} – ${e.title}`, String(e.body ?? ''), here(e));
   for (const d of await safe('library', [['status', '==', 'approved']])) add('library', `${d.titleKm}${d.publisher ? ` (${d.publisher})` : ''}`, [d.summaryKm, d.bodyKm].filter(Boolean).join('\n'));
@@ -1237,6 +1247,20 @@ async function appReferences(store: Store, ask: { question?: string; sector?: st
     add('stats', 'ស្ថិតិកសិកម្ម Agricultural statistics', `GDP share %: ${JSON.stringify(st.share)}\nValue added (billion riel): ${JSON.stringify(st.valueAdded)}\nGrowth % (constant prices): ${JSON.stringify(st.growth)}\nSub-sectors %: ${JSON.stringify(st.subsectors)}`, 0.5);
   for (const d of await safe('disasters', [['published', '==', true]])) add('disaster', `${d.type} – ${d.provinceCode} (${String(d.createdAt).slice(0, 10)}, ${d.status})`, String(d.description ?? ''), 0.05);
   for (const p of (await safe('posts', [['status', '==', 'active']])).slice(0, 300)) add('community', 'Farmer post', String(p.text ?? ''));
+  // Agricultural officers: counts per province, and the officers of a province the question names.
+  if (/មន្ត្រី|officer|extension|អ្នកបច្ចេកទេស/i.test(question)) {
+    const { PROVINCES } = await import('../../data/provinces');
+    const offs = await safe('officers', [['status', '==', 'verified']]);
+    const per = new Map<string, number>();
+    for (const o of offs) per.set(String(o.provinceCode), (per.get(String(o.provinceCode)) ?? 0) + 1);
+    const pname = (code: string) => { const p = PROVINCES.find((x) => x.code === code); return p ? `${p.km} (${p.en})` : code; };
+    add('officer', 'Verified agricultural officers in the app, by province', `${offs.length} in total. ${[...per].map(([k, n]) => `${pname(k)}: ${n}`).join('; ')}`, 0.6);
+    for (const p of PROVINCES) {
+      if (!question.includes(p.km) && !ql.includes(p.en.toLowerCase())) continue;
+      const here = offs.filter((o) => o.provinceCode === p.code);
+      add('officer', `Agricultural officers in ${p.km} (${p.en}): ${here.length}`, here.slice(0, 40).map((o) => [o.name, o.title, o.organization, o.district, (o.expertise as string[] | undefined)?.join(', ')].filter(Boolean).join(' · ')).join('\n') || 'None listed in the app yet.', 0.7);
+    }
+  }
   for (const s of await safe('publicServices')) add('service', `${s.name} (${s.category})`, [s.feeRiel != null ? `Fee: ${s.feeRiel} riel` : s.feeText ? `Fee: ${s.feeText}` : '', s.duration ? `Processing time: ${s.duration}` : '', s.validity ? `Validity: ${s.validity}` : '', s.office ? `Where: ${s.office}` : '', s.note ?? ''].filter(Boolean).join('\n'));
 
   // Score: same or similar words in the question; the place the farmer came from counts extra.
@@ -1316,7 +1340,14 @@ async function aiTextWrites(c: Call, col: AiCol, id: string, info: { title: stri
 }
 const aiInfo = (col: AiCol, r: Data) => col === 'library' ? { title: String(r.titleKm ?? '') }
   : col === 'knowledgeEntries' ? { title: String(r.title ?? ''), sector: r.sector as string, item: r.item as string }
-  : { title: `${r.item} – ${r.topic}`, sector: r.sector as string, item: r.item as string };
+  : { title: knowledgeTitle(String(r.sector), String(r.item), String(r.topic)), sector: r.sector as string, item: r.item as string };
+/** "ស្រូវ – ការដាំដុះ" from cultivation / rice / planting. */
+function knowledgeTitle(sector: string, item: string, topic: string): string {
+  const s = SECTORS.find((x) => x.id === sector);
+  const it = s?.groups.flatMap((g) => g.items).find((x) => x.id === item);
+  const tp = s?.topics.find((x) => x.id === topic);
+  return [it?.km ?? item, tp?.km].filter(Boolean).join(' – ');
+}
 
 route('GET', '/admin/ai/sources', 'knowledge:manage', async (c) => {
   const cat = await aiCatalog(c.ctx.store);
@@ -1675,10 +1706,15 @@ route('POST', '/admin/coop-applications/:id/decide', 'knowledge:manage', async (
 
 /* ---------------- Alerts: news, tips and warnings from staff (weather, floods, pests, market…) ---------------- */
 const ALERT_KINDS = ['announcement', 'weather', 'heavy_rain', 'flood', 'landslide', 'storm', 'drought', 'pest', 'disease', 'livestock', 'market', 'tip', 'other'] as const;
+const alertImage = (max: number) => z.string().max(max).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/);
 const alertBody = z.object({
-  title: z.string().trim().min(3).max(160), body: z.string().trim().min(5).max(4000), kind: z.enum(ALERT_KINDS),
+  title: z.string().trim().min(3).max(160), body: z.string().trim().max(4000).default(''), kind: z.enum(ALERT_KINDS),
   severity: z.enum(['info', 'warning', 'danger']).default('info'), provinces: z.array(z.enum(PROVINCE_CODES)).max(25).default([]),
   validUntil: isoDate.nullish(), source: optText(200), sourceUrl: z.string().url().max(500).nullish(),
+  // A notice can carry photos (kept in alertMedia), a small cover for lists, a PDF and a sound file (Drive links).
+  cover: alertImage(45_000).nullish(), images: z.array(alertImage(170_000)).max(6).refine((a) => a.join('').length <= 980_000, 'photos too large').optional(),
+  pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(), audioUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
+  durationSec: z.number().int().min(0).max(36_000).nullish(),
 });
 const SEVERITY_ORDER: Record<string, number> = { danger: 0, warning: 1, info: 2 };
 route('GET', '/alerts', 'self:read', async (c) => {
@@ -1686,33 +1722,43 @@ route('GET', '/alerts', 'self:read', async (c) => {
   const today = new Date(c.now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
   const rows = (await c.ctx.store.query('alerts', [['status', '==', 'active']])).map(withId)
     .filter((a) => (!a.validUntil || (a.validUntil as string) >= today) && (!(a.provinces as string[])?.length || (province != null && (a.provinces as string[]).includes(province))));
-  return { alerts: rows.sort((a, b) => (SEVERITY_ORDER[a.severity as string] ?? 3) - (SEVERITY_ORDER[b.severity as string] ?? 3) || byDesc((x: Data) => x.createdAt as string)(a, b)).slice(0, 30) };
+  return { alerts: rows.sort((a, b) => (SEVERITY_ORDER[a.severity as string] ?? 3) - (SEVERITY_ORDER[b.severity as string] ?? 3) || byDesc((x: Data) => x.createdAt as string)(a, b)).slice(0, 150) };
+});
+route('GET', '/alerts/:id', 'self:read', async (c) => {
+  const id = c.params[0];
+  const a = await c.ctx.store.get(`alerts/${id}`);
+  if (!a || (a.status !== 'active' && !can(c.role, 'knowledge:manage'))) throw notFound();
+  const m = a.imageCount ? await c.ctx.store.get(`alertMedia/${id}`).catch(() => null) : null;
+  return { alert: { id, ...a }, images: (m?.images as string[] | undefined) ?? [] };
 });
 route('GET', '/admin/alerts', 'knowledge:manage', async (c) => ({
   alerts: (await c.ctx.store.query('alerts')).map(withId).sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 200),
 }));
 route('POST', '/admin/alerts', 'knowledge:manage', async (c) => {
-  const b = alertBody.parse(c.body);
+  const { images = [], ...b } = alertBody.parse(c.body);
   const id = c.ctx.store.newId('alerts');
   const at = c.now.toISOString();
-  const a = { ...nulls(b), provinces: b.provinces, status: 'active', createdBy: c.uid, createdAt: at, updatedAt: at };
-  await c.ctx.store.commit([{ type: 'set', path: `alerts/${id}`, data: a }, await audit(c, 'alert.published', 'alert', id, { kind: b.kind, severity: b.severity })]);
+  const a = { ...nulls(b), provinces: b.provinces, imageCount: images.length, status: 'active', createdBy: c.uid, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `alerts/${id}`, data: a }, ...(images.length ? [{ type: 'set' as const, path: `alertMedia/${id}`, data: { images } }] : []),
+    await audit(c, 'alert.published', 'alert', id, { kind: b.kind, severity: b.severity })]);
   c.setStatus(201);
   return { alert: { id, ...a } };
 });
 route('PATCH', '/admin/alerts/:id', 'knowledge:manage', async (c) => {
   const id = c.params[0];
-  const b = alertBody.partial().extend({ status: z.enum(['active', 'archived']).optional() }).parse(c.body);
+  const { images, ...b } = alertBody.partial().extend({ status: z.enum(['active', 'archived']).optional() }).parse(c.body);
   const a = await c.ctx.store.get(`alerts/${id}`);
   if (!a) throw notFound();
-  const patch = { ...nulls(b), updatedAt: c.now.toISOString() };
-  await c.ctx.store.commit([{ type: 'update', path: `alerts/${id}`, data: patch }, await audit(c, 'alert.edited', 'alert', id)]);
+  const patch = { ...nulls(b), ...(images ? { imageCount: images.length } : {}), updatedAt: c.now.toISOString() };
+  const media: Write[] = !images ? [] : images.length ? [{ type: 'set', path: `alertMedia/${id}`, data: { images } }] : a.imageCount ? [{ type: 'delete', path: `alertMedia/${id}` }] : [];
+  await c.ctx.store.commit([{ type: 'update', path: `alerts/${id}`, data: patch }, ...media, await audit(c, 'alert.edited', 'alert', id)]);
   return { alert: { id, ...a, ...patch } };
 });
 route('DELETE', '/admin/alerts/:id', 'knowledge:manage', async (c) => {
   const id = c.params[0];
-  if (!(await c.ctx.store.get(`alerts/${id}`))) throw notFound();
-  await c.ctx.store.commit([{ type: 'delete', path: `alerts/${id}` }, await audit(c, 'alert.deleted', 'alert', id)]);
+  const a = await c.ctx.store.get(`alerts/${id}`);
+  if (!a) throw notFound();
+  await c.ctx.store.commit([{ type: 'delete', path: `alerts/${id}` }, ...(a.imageCount ? [{ type: 'delete' as const, path: `alertMedia/${id}` }] : []), await audit(c, 'alert.deleted', 'alert', id)]);
   return { ok: true };
 });
 

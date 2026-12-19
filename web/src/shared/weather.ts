@@ -111,3 +111,15 @@ export function rainOutlook(w: Pick<WeatherData, 'hourly' | 'daily'>): RainOutlo
     next3: w.daily.slice(1, 4).filter(rainyDay).map((d) => ({ date: d.date, prob: d.rainProb, mm: d.rainMm })),
   };
 }
+
+/** What the forecast means for farm work today, tomorrow and over the next days (rules, no guessing). */
+export type AdviceKind = 'rain' | 'wind' | 'hot' | 'good';
+export interface DayAdvice { date: string; kind: AdviceKind; maxC: number | null; rainProb: number | null }
+export function dayAdvice(d: WeatherData['daily'][number]): DayAdvice {
+  const kind: AdviceKind = (d.rainProb ?? 0) >= 60 || (d.rainMm ?? 0) >= 3 ? 'rain' : (d.windMaxKmh ?? 0) >= 25 ? 'wind' : (d.maxC ?? 0) >= 36 ? 'hot' : 'good';
+  return { date: d.date, kind, maxC: d.maxC, rainProb: d.rainProb };
+}
+export function farmAdvice(w: Pick<WeatherData, 'daily'>): { today: DayAdvice | null; tomorrow: DayAdvice | null; week: DayAdvice[] } {
+  const days = w.daily.map(dayAdvice);
+  return { today: days[0] ?? null, tomorrow: days[1] ?? null, week: days.slice(2, 7) };
+}
