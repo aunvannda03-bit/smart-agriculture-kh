@@ -1,7 +1,7 @@
 // PDF helpers: load a PDF (from a Google Drive link or any https link), render pages with PDF.js,
 // make a cover thumbnail from page 1, and save or share the file on the phone.
 // PDF.js is loaded only when needed, so it does not slow down the rest of the app.
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { webConfig } from './firebase';
 
@@ -87,7 +87,8 @@ async function readLocal(path: string, uri: string, size: number, onProgress?: (
  */
 async function nativeDownload(u: string, name: string, onProgress?: (p: PdfProgress) => void): Promise<Uint8Array> {
   const { Filesystem, Directory } = await import('@capacitor/filesystem');
-  const path = `pdf/${name.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80)}.pdf`;
+  // Saved at the top of the cache folder (the download did not create a sub-folder: "ENOENT").
+  const path = `pdf_${name.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80)}.pdf`;
   try {
     const st = await Filesystem.stat({ path, directory: Directory.Cache });
     if (st.size > 1000) {
@@ -123,7 +124,16 @@ export async function fetchPdfBytes(url: string, onProgress?: (p: PdfProgress) =
     try {
       let bytes: Uint8Array;
       if (Capacitor.isNativePlatform()) {
-        bytes = await nativeDownload(u, id ?? u, onProgress);
+        try {
+          bytes = await nativeDownload(u, id ?? u, onProgress);
+        } catch (e) {
+          // The older way (worked for smaller files), now with a time limit instead of loading for ever.
+          if (String((e as Error)?.message ?? '').includes('stalled')) throw e;
+          onProgress?.({ stage: 'download', done: 0, total: 0 });
+          const r = await within(CapacitorHttp.get({ url: u, responseType: 'blob', connectTimeout: 20_000, readTimeout: 120_000 }), 180_000, 'download');
+          if (r.status >= 400) { lastDetail = `HTTP ${r.status}`; continue; }
+          bytes = typeof r.data === 'string' ? base64ToBytes(r.data) : new Uint8Array(r.data as ArrayBuffer);
+        }
       } else {
         const r = await fetch(u);
         if (!r.ok) { lastDetail = `HTTP ${r.status}`; continue; }
