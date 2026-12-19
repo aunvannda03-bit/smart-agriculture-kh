@@ -206,7 +206,7 @@ export function AdminOpportunitiesPage() {
           <PhotoPicker label={t('coop.photo')} value={f.photo} onChange={(v) => setF({ ...f, photo: v })} max={900} />
           <PdfField value={f.pdfUrl} onChange={(v) => setF({ ...f, pdfUrl: v })} />
           {err(msg)}
-          <Button type="submit" size="lg" block disabled={busy || f.title.trim().length < 3 || f.description.trim().length < 10 || f.organization.trim().length < 2}>{t('adm.publish')}</Button>
+          <Button type="submit" size="lg" block disabled={busy || f.title.trim().length < 2}>{t('adm.publish')}</Button>
         </form>
       </Sheet>
       <ConfirmDialog open={!!deleting} danger title={t('adm.deleteTitle')} body={deleting ? `${deleting.title}. ${t('adm.deleteBody')}` : ''} confirmLabel={t('form.delete')}

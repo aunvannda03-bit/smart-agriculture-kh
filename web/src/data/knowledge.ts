@@ -110,7 +110,7 @@ export const allItems = (s: KSector) => s.groups.flatMap((g) => g.items);
 export const label = (l: Label, lang: string) => (lang === 'km' ? l.km : l.en);
 
 /** Library categories, with the knowledge items as sub-categories for the four sectors. */
-export const DOC_CATS = ['crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other'] as const;
+export const DOC_CATS = ['policy', 'officers', 'crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other'] as const;
 const CAT_SECTOR: Record<string, SectorId> = { crops: 'cultivation', livestock: 'livestock', aquaculture: 'aquaculture', rubber: 'rubber' };
 /** Sub-categories for a library category, grouped as in the knowledge structure (empty if none). */
 export function subcategoriesFor(cat: string): { group: Label; items: KItem[] }[] {

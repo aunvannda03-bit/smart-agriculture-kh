@@ -39,6 +39,12 @@ const forbidden = (code = 'forbidden') => new HttpError(403, code);
 /* ---------------- Validation (same rules as the server) ---------------- */
 const text = (max: number) => z.string().trim().min(1).max(max);
 const optText = (max: number) => z.string().trim().max(max).nullish().transform((v) => (v ? v : null));
+/** An optional web link: empty means none; "example.com/x" gets https:// in front. */
+const optUrl = (max = 500) => z.preprocess((v) => {
+  if (typeof v !== 'string') return v;
+  const s = v.trim();
+  return !s ? null : /^https?:\/\//i.test(s) ? s.replace(/^http:/i, 'https:') : `https://${s}`;
+}, z.string().url().max(max).nullish());
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const docId = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
 const FARMING_TYPES = ['rice', 'vegetables', 'fruit', 'cash_crops', 'cattle', 'pigs', 'poultry', 'fish', 'shrimp', 'other'] as const;
@@ -90,14 +96,14 @@ const soilBody = z.object({
   ecMethod: z.enum(['saturated_paste', '1:5', '1:2.5', 'other']).nullish(), nitrogen: optText(60), phosphorus: optText(60), potassium: optText(60),
   organicMatterPct: z.number().min(0).max(100).nullish(), texture: optText(60), notes: optText(2000),
 });
-const DOC_CATEGORIES = ['crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other'] as const;
+const DOC_CATEGORIES = ['policy', 'officers', 'crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other'] as const;
 const docBody = z.object({
   // Required: Khmer title, category and date. Everything else is optional.
   titleKm: z.string().trim().min(2).max(200), titleEn: optText(200), summaryKm: optText(600), summaryEn: optText(600),
   bodyKm: z.string().trim().max(50_000).default(''), bodyEn: optText(50_000), category: z.enum(DOC_CATEGORIES),
-  publisher: optText(120), sourceUrl: z.string().url().max(500).nullish(), publishedOn: isoDate,
+  publisher: optText(120), sourceUrl: optUrl(), publishedOn: isoDate,
   /** Link to the PDF (e.g. a Google Drive "anyone with the link" file, or the publisher's site). */
-  pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
+  pdfUrl: optUrl(),
   /** Item within the category, from the knowledge structure (e.g. crops → rice). */
   subcategory: z.string().regex(/^[a-z_]{2,40}$/).nullish(),
   /** Cover image: page 1 of the PDF (made in the app with PDF.js) or a photo; small, stored with the record. */
@@ -108,12 +114,12 @@ const docBody = z.object({
   pdfText: z.string().max(60_000).nullish(),
 });
 const officerBody = z.object({
-  name: z.string().trim().min(2).max(120), title: z.string().trim().min(2).max(120), organization: z.string().trim().min(2).max(160),
+  name: z.string().trim().min(2).max(120), title: z.string().trim().max(120).default(''), organization: z.string().trim().max(160).default(''),
   provinceCode: z.enum(PROVINCE_CODES), district: optText(80), commune: optText(80),
   // Listed fields by key, plus any the admin typed under "Other".
   expertise: z.array(z.string().trim().min(2).max(60)).max(12).default([]),
   phone: optText(30), email: z.string().email().max(160).nullish(), officeAddress: optText(300),
-  verificationSource: z.string().trim().min(5).max(300),
+  verificationSource: z.string().trim().max(300).default(''),
   photo: z.string().max(400_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).nullish(),
   communes: z.array(z.string().trim().min(1).max(80)).max(40).default([]),
   workingHours: optText(160),
@@ -129,10 +135,11 @@ const listingBody = z.object({
   currency: z.enum(['KHR', 'USD']).default('KHR'), provinceCode: z.enum(PROVINCE_CODES).optional(), district: z.string().trim().max(80).nullish(), showPhone: z.boolean().default(false),
 });
 const priceBody = z.object({
-  product: z.string().trim().min(2).max(80), productKm: z.string().trim().min(1).max(120), productEn: z.string().trim().max(120).nullish(),
-  market: z.string().trim().min(2).max(120), provinceCode: z.enum(PROVINCE_CODES).nullish(), unit: z.enum(['kg', 'tonne', 'head']),
+  product: z.string().trim().max(80).default(''), productKm: z.string().trim().min(1).max(120), productEn: z.string().trim().max(120).nullish(),
+  market: z.string().trim().max(120).default(''), provinceCode: z.enum(PROVINCE_CODES).nullish(), unit: z.enum(['kg', 'tonne', 'head']),
   price: z.number().positive().max(10_000_000_000), currency: z.enum(['KHR', 'USD']).default('KHR'), observedOn: isoDate,
-  source: z.string().trim().min(3).max(200), sourceKind: z.enum(['official', 'market_survey', 'other']), sourceUrl: z.string().url().max(500).nullish(),
+  source: z.string().trim().max(200).default(''), sourceKind: z.enum(['official', 'market_survey', 'other']).default('other'), sourceUrl: optUrl(),
+  category: z.enum(DOC_CATEGORIES).nullish(),
 });
 const prefsBody = z.object({
   tasks: z.boolean(), weather: z.boolean(), cases: z.boolean(), market: z.boolean(),
@@ -951,13 +958,47 @@ route('GET', '/officer/cases', 'cases:respond', async (c) => {
 });
 
 /* ---------------- Market: prices (staff, always with source and date) and listings ---------------- */
+/* Market opportunities: wholesalers, buyers, exporters, processors by province (entered by admins). */
+const MARKET_CONTACT_KINDS = ['wholesaler', 'buyer', 'exporter', 'processor', 'collector', 'other'] as const;
+const marketContactBody = z.object({
+  name: z.string().trim().min(2).max(160), kind: z.enum(MARKET_CONTACT_KINDS).default('wholesaler'), category: z.enum(DOC_CATEGORIES).nullish(),
+  products: optText(300), provinceCode: z.enum(PROVINCE_CODES).nullish(), address: optText(300), contactName: optText(120), phone: optText(60),
+  link: optUrl(), note: optText(3000), photo: z.string().max(160_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).nullish(),
+});
+route('GET', '/market/contacts', 'self:read', async (c) => ({
+  contacts: (await c.ctx.store.query('marketContacts')).map(withId).sort((a, b) => String(a.name).localeCompare(String(b.name), 'km')),
+}));
+route('POST', '/admin/market/contacts', 'knowledge:manage', async (c) => {
+  const b = marketContactBody.parse(c.body);
+  const id = c.ctx.store.newId('marketContacts');
+  const at = c.now.toISOString();
+  const doc = { ...nulls(b), createdBy: c.uid, createdAt: at, updatedAt: at };
+  await c.ctx.store.commit([{ type: 'set', path: `marketContacts/${id}`, data: doc }, await audit(c, 'market_contact.created', 'marketContact', id)]);
+  c.setStatus(201);
+  return { contact: { id, ...doc } };
+});
+route('PATCH', '/admin/market/contacts/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  const prev = await c.ctx.store.get(`marketContacts/${id}`);
+  if (!prev) throw notFound();
+  const b = marketContactBody.parse(c.body);
+  const doc = { ...nulls(b), createdBy: prev.createdBy, createdAt: prev.createdAt, updatedAt: c.now.toISOString() };
+  await c.ctx.store.commit([{ type: 'set', path: `marketContacts/${id}`, data: doc }, await audit(c, 'market_contact.edited', 'marketContact', id)]);
+  return { contact: { id, ...doc } };
+});
+route('DELETE', '/admin/market/contacts/:id', 'knowledge:manage', async (c) => {
+  const id = c.params[0];
+  await c.ctx.store.commit([{ type: 'delete', path: `marketContacts/${id}` }, await audit(c, 'market_contact.deleted', 'marketContact', id)]);
+  return { ok: true };
+});
+
 route('GET', '/market/prices', 'self:read', async (c) => {
   const province = c.q.get('province');
   const rows = (await c.ctx.store.query('prices')).map(withId).filter((p) => !province || p.provinceCode === province || p.provinceCode == null);
   // Latest record per product + market.
   const latest = new Map<string, Data & { id: string }>();
   for (const p of rows.sort((a, b) => byDesc((x: Data) => x.observedOn as string)(a, b) || byDesc((x: Data) => x.createdAt as string)(a, b))) {
-    const key = `${p.product}|${p.market}`;
+    const key = `${p.product || p.productKm}|${p.market}`;
     if (!latest.has(key)) latest.set(key, p);
   }
   return {
@@ -1433,7 +1474,7 @@ route('PUT', '/admin/ai-config', 'users:manage', async (c) => {
 /* ---------------- Community (Phase 5): farmers ask and share; moderators keep it safe ---------------- */
 // Posts are farmers' own experience, not verified advice (the app says so). Three reports from different
 // people hide a post or comment until a moderator restores or removes it.
-const POST_TOPICS = ['crops', 'livestock', 'fish', 'water_soil', 'market', 'other'] as const;
+const POST_TOPICS = [...DOC_CATEGORIES, 'market', 'fish', 'water_soil'] as const;
 export const POSTS_PER_DAY = 10;
 export const COMMENTS_PER_DAY = 50;
 const postBody = z.object({ topic: z.enum(POST_TOPICS), text: z.string().trim().min(5).max(2000), provinceCode: z.enum(PROVINCE_CODES).optional() });
@@ -1611,12 +1652,12 @@ const COOP_TYPES = ['vegetables', 'rice', 'mango', 'banana', 'pepper', 'pineappl
 /** Photos are kept small and stored with the record (Firestore, free plan): a JPEG data URL. */
 const photo = z.string().max(400_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).nullish();
 const coopBody = z.object({
-  name: z.string().trim().min(3).max(160), provinceCode: z.enum(PROVINCE_CODES), district: optText(80), commune: optText(80), village: optText(80),
-  type: z.enum(COOP_TYPES), typeOther: optText(80), memberCount: z.number().int().min(0).max(1_000_000), products: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  name: z.string().trim().min(2).max(160), provinceCode: z.enum(PROVINCE_CODES), district: optText(80), commune: optText(80), village: optText(80),
+  type: z.enum(COOP_TYPES), typeOther: optText(80), memberCount: z.number().int().min(0).max(1_000_000).default(0), products: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
   contactName: optText(120), contactPhone: optText(30), description: optText(4000), joinInfo: optText(2000), photo,
   establishedYear: z.number().int().min(1950).max(2100).nullish(),
 });
-const coopNewsBody = z.object({ title: z.string().trim().min(3).max(160), body: z.string().trim().min(5).max(4000) });
+const coopNewsBody = z.object({ title: z.string().trim().min(2).max(160), body: z.string().trim().max(4000).default('') });
 const applyBody = z.object({ name: z.string().trim().min(2).max(120), phone: z.string().trim().min(6).max(30), village: optText(160), message: optText(1000) });
 
 const presentCoop = (r: Data & { id: string }, withPhoto = true) => {
@@ -1741,14 +1782,21 @@ route('POST', '/admin/coop-applications/:id/decide', 'knowledge:manage', async (
 
 /* ---------------- Alerts: news, tips and warnings from staff (weather, floods, pests, market…) ---------------- */
 const ALERT_KINDS = ['announcement', 'weather', 'heavy_rain', 'flood', 'landslide', 'storm', 'drought', 'pest', 'disease', 'livestock', 'market', 'tip', 'other'] as const;
+/** Saves a notice's photos one per record (up to ~900 KB each), removing ones no longer there. */
+function alertPhotoWrites(id: string, images: string[], before: number): Write[] {
+  const w: Write[] = images.map((image, i) => ({ type: 'set', path: `alertMedia/${id}__${i}`, data: { alertId: id, n: i, image } }));
+  for (let i = images.length; i < Math.max(before, 8); i++) if (i < before) w.push({ type: 'delete', path: `alertMedia/${id}__${i}` });
+  if (before) w.push({ type: 'delete', path: `alertMedia/${id}` });
+  return w;
+}
 const alertImage = (max: number) => z.string().max(max).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/);
 const alertBody = z.object({
   title: z.string().trim().min(3).max(160), body: z.string().trim().max(4000).default(''), kind: z.enum(ALERT_KINDS),
   severity: z.enum(['info', 'warning', 'danger']).default('info'), provinces: z.array(z.enum(PROVINCE_CODES)).max(25).default([]),
-  validUntil: isoDate.nullish(), source: optText(200), sourceUrl: z.string().url().max(500).nullish(),
+  validUntil: isoDate.nullish(), source: optText(200), sourceUrl: optUrl(),
   // A notice can carry photos (kept in alertMedia), a small cover for lists, a PDF and a sound file (Drive links).
-  cover: alertImage(125_000).nullish(), images: z.array(alertImage(170_000)).max(6).refine((a) => a.join('').length <= 980_000, 'photos too large').optional(),
-  pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(), audioUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
+  cover: alertImage(170_000).nullish(), images: z.array(alertImage(900_000)).max(8).optional(),
+  pdfUrl: optUrl(), audioUrl: optUrl(),
   durationSec: z.number().int().min(0).max(36_000).nullish(),
 });
 const SEVERITY_ORDER: Record<string, number> = { danger: 0, warning: 1, info: 2 };
@@ -1763,8 +1811,15 @@ route('GET', '/alerts/:id', 'self:read', async (c) => {
   const id = c.params[0];
   const a = await c.ctx.store.get(`alerts/${id}`);
   if (!a || (a.status !== 'active' && !can(c.role, 'knowledge:manage'))) throw notFound();
-  const m = a.imageCount ? await c.ctx.store.get(`alertMedia/${id}`).catch(() => null) : null;
-  return { alert: { id, ...a }, images: (m?.images as string[] | undefined) ?? [] };
+  // Each photo is its own record (alertMedia/{id}__{n}); older notices kept them together.
+  const n = Number(a.imageCount ?? 0);
+  let images: string[] = [];
+  if (n) {
+    const each = await Promise.all(Array.from({ length: n }, (_, i) => c.ctx.store.get(`alertMedia/${id}__${i}`).catch(() => null)));
+    images = each.map((d) => d?.image as string | undefined).filter((x): x is string => !!x);
+    if (!images.length) images = ((await c.ctx.store.get(`alertMedia/${id}`).catch(() => null))?.images as string[] | undefined) ?? [];
+  }
+  return { alert: { id, ...a }, images };
 });
 route('GET', '/admin/alerts', 'knowledge:manage', async (c) => ({
   alerts: (await c.ctx.store.query('alerts')).map(withId).sort(byDesc((x: Data) => x.createdAt as string)).slice(0, 200),
@@ -1774,7 +1829,7 @@ route('POST', '/admin/alerts', 'knowledge:manage', async (c) => {
   const id = c.ctx.store.newId('alerts');
   const at = c.now.toISOString();
   const a = { ...nulls(b), provinces: b.provinces, imageCount: images.length, status: 'active', createdBy: c.uid, createdAt: at, updatedAt: at };
-  await c.ctx.store.commit([{ type: 'set', path: `alerts/${id}`, data: a }, ...(images.length ? [{ type: 'set' as const, path: `alertMedia/${id}`, data: { images } }] : []),
+  await c.ctx.store.commit([{ type: 'set', path: `alerts/${id}`, data: a }, ...alertPhotoWrites(id, images, 0),
     await audit(c, 'alert.published', 'alert', id, { kind: b.kind, severity: b.severity })]);
   c.setStatus(201);
   return { alert: { id, ...a } };
@@ -1785,7 +1840,7 @@ route('PATCH', '/admin/alerts/:id', 'knowledge:manage', async (c) => {
   const a = await c.ctx.store.get(`alerts/${id}`);
   if (!a) throw notFound();
   const patch = { ...nulls(b), ...(images ? { imageCount: images.length } : {}), updatedAt: c.now.toISOString() };
-  const media: Write[] = !images ? [] : images.length ? [{ type: 'set', path: `alertMedia/${id}`, data: { images } }] : a.imageCount ? [{ type: 'delete', path: `alertMedia/${id}` }] : [];
+  const media: Write[] = images ? alertPhotoWrites(id, images, Number(a.imageCount ?? 0)) : [];
   await c.ctx.store.commit([{ type: 'update', path: `alerts/${id}`, data: patch }, ...media, await audit(c, 'alert.edited', 'alert', id)]);
   return { alert: { id, ...a, ...patch } };
 });
@@ -1793,7 +1848,7 @@ route('DELETE', '/admin/alerts/:id', 'knowledge:manage', async (c) => {
   const id = c.params[0];
   const a = await c.ctx.store.get(`alerts/${id}`);
   if (!a) throw notFound();
-  await c.ctx.store.commit([{ type: 'delete', path: `alerts/${id}` }, ...(a.imageCount ? [{ type: 'delete' as const, path: `alertMedia/${id}` }] : []), await audit(c, 'alert.deleted', 'alert', id)]);
+  await c.ctx.store.commit([{ type: 'delete', path: `alerts/${id}` }, ...alertPhotoWrites(id, [], Number(a.imageCount ?? 0)), await audit(c, 'alert.deleted', 'alert', id)]);
   return { ok: true };
 });
 
@@ -1853,9 +1908,9 @@ route('DELETE', '/admin/species/:id', 'knowledge:manage', async (c) => {
 const knowledgeBody = z.object({
   sector: z.enum(['cultivation', 'livestock', 'aquaculture', 'rubber']),
   item: z.string().regex(/^[a-z_]{2,40}$/), topic: z.string().regex(/^[a-z_]{2,40}$/),
-  bodyKm: z.string().trim().min(5).max(30_000), bodyEn: optText(30_000),
+  bodyKm: z.string().trim().max(30_000).default(''), bodyEn: optText(30_000),
   images: z.array(z.string().max(300_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/)).max(3).default([]),
-  pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(), source: optText(300),
+  pdfUrl: optUrl(), source: optText(300),
 });
 const knowledgeId = (b: { sector: string; item: string; topic: string }) => `${b.sector}__${b.item}__${b.topic}`;
 
@@ -1889,13 +1944,12 @@ route('DELETE', '/admin/knowledge/:id', 'knowledge:manage', async (c) => {
 // cover (thumb); the full pictures come with one entry.
 const KENTRY_KINDS = ['article', 'pdf', 'audio', 'image'] as const;
 const dataImage = (max: number) => z.string().max(max).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/);
-const httpsUrl = z.string().url().max(500).regex(/^https:\/\//);
 const kEntryBody = z.object({
   sector: z.enum(['cultivation', 'livestock', 'aquaculture', 'rubber']),
   item: z.string().regex(/^[a-z_]{2,40}$/), topic: z.string().regex(/^[a-z_]{2,40}$/),
   kind: z.enum(KENTRY_KINDS), title: z.string().trim().min(2).max(200), publishedOn: isoDate,
   body: optText(30_000), images: z.array(dataImage(220_000)).max(4).default([]), thumb: dataImage(45_000).nullish(),
-  pdfUrl: httpsUrl.nullish(), pdfText: z.string().max(60_000).nullish(), audioUrl: httpsUrl.nullish(), durationSec: z.number().int().min(0).max(36_000).nullish(), source: optText(300),
+  pdfUrl: optUrl(), pdfText: z.string().max(60_000).nullish(), audioUrl: optUrl(), durationSec: z.number().int().min(0).max(36_000).nullish(), source: optText(300),
 }).superRefine((b, ctx) => {
   const need = b.kind === 'pdf' ? b.pdfUrl : b.kind === 'audio' ? b.audioUrl : b.kind === 'image' ? b.images.length > 0 : (b.body ?? '').length >= 5;
   if (!need) ctx.addIssue({ code: 'custom', message: `${b.kind} needs its content`, path: [b.kind] });
@@ -1977,10 +2031,11 @@ route('DELETE', '/admin/knowledge/entries/:id', 'knowledge:manage', async (c) =>
 /* ---------------- Opportunities and support (credit, aid, scholarships, training, buyers, projects) ---------------- */
 const OPP_TYPES = ['credit', 'aid', 'scholarship', 'training', 'market', 'project'] as const;
 const oppBody = z.object({
-  type: z.enum(OPP_TYPES), title: z.string().trim().min(3).max(200), organization: z.string().trim().min(2).max(200),
-  description: z.string().trim().min(10).max(8000), provinces: z.array(z.enum(PROVINCE_CODES)).max(25).default([]),
-  deadline: isoDate.nullish(), contactName: optText(120), contactPhone: optText(30), link: z.string().url().max(500).regex(/^https:\/\//).nullish(),
-  photo, pdfUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
+  // Only the type and a title are needed; everything else is optional.
+  type: z.enum(OPP_TYPES), title: z.string().trim().min(2).max(200), organization: z.string().trim().max(200).default(''),
+  description: z.string().trim().max(8000).default(''), provinces: z.array(z.enum(PROVINCE_CODES)).max(25).default([]),
+  deadline: isoDate.nullish(), contactName: optText(120), contactPhone: optText(30), link: optUrl(),
+  photo, pdfUrl: optUrl(),
 });
 /* ---------------- Disaster reports: farmers report, admins check, verified ones go on the map ---------------- */
 // A farmer reports heavy rain, flood, landslide, storm or drought where they are. Admins mark it as being
@@ -1997,7 +2052,7 @@ const disasterBody = z.object({
   description: z.string().trim().min(10).max(2000),
   photos: z.array(smallImage(250_000)).max(3).default([]),
   thumb: smallImage(40_000).nullish(),
-  videoUrl: z.string().url().max(500).regex(/^https:\/\//).nullish(),
+  videoUrl: optUrl(),
 });
 const presentDisaster = (r: Data & { id: string }, full: boolean, mine: boolean) => {
   const { reporterId: _r, photos, reviewedBy: _rv, ...rest } = r;

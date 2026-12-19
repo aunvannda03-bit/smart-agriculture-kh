@@ -68,7 +68,7 @@ export interface FinanceSummary {
   byCategory: { currency: Currency; kind: 'income' | 'expense'; category: TxCategory; total: number; count: number }[];
 }
 
-export type DocCategory = 'crops' | 'livestock' | 'aquaculture' | 'rubber' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'post_harvest' | 'water' | 'report' | 'other';
+export type DocCategory = 'policy' | 'officers' | 'crops' | 'livestock' | 'aquaculture' | 'rubber' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'post_harvest' | 'water' | 'report' | 'other';
 export type ReviewStatus = 'draft' | 'in_review' | 'approved' | 'archived';
 export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string | null; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null; pdfUrl?: string | null; subcategory?: string | null; thumbnail?: string | null; categoryOther?: string | null }
 export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null }
@@ -77,10 +77,10 @@ export type CaseType = 'crop_problem' | 'animal_health' | 'outbreak' | 'poisonin
 export type CaseStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 export interface FarmCase { id: string; farmerId: string; provinceCode: string; type: CaseType; title: string; description: string; urgent: boolean; status: CaseStatus; createdAt: string; updatedAt: string }
 export interface CaseMessage { id: string; authorRole: 'farmer' | 'officer'; body: string; createdAt: string }
-export interface MarketPrice { id: string; product: string; productKm: string; productEn: string | null; market: string; provinceCode: string | null; unit: string; price: number; currency: Currency; observedOn: string; source: string; sourceKind: 'official' | 'market_survey' | 'other'; sourceUrl: string | null; isDemo: boolean }
+export interface MarketPrice { id: string; category?: DocCategory | null; product: string; productKm: string; productEn: string | null; market: string; provinceCode: string | null; unit: string; price: number; currency: Currency; observedOn: string; source: string; sourceKind: 'official' | 'market_survey' | 'other'; sourceUrl: string | null; isDemo: boolean }
 export type ListingStatus = 'pending' | 'active' | 'rejected' | 'sold' | 'removed';
 export interface Listing { id: string; title: string; description: string | null; quantity: number; unit: string; price: number | null; currency: Currency; provinceCode: string; district: string | null; status: ListingStatus; moderationNote: string | null; reportCount: number; createdAt: string; sellerName?: string | null; sellerPhone?: string | null; mine?: boolean; reports?: { reason: string; details: string | null }[] }
-export type PostTopic = 'crops' | 'livestock' | 'fish' | 'water_soil' | 'market' | 'other';
+export type PostTopic = DocCategory | 'market' | 'fish' | 'water_soil';
 export interface CommunityPost { id: string; topic: PostTopic; text: string; provinceCode: string | null; authorName: string | null; authorRole: 'farmer' | 'officer' | 'staff'; status: 'active' | 'hidden' | 'removed'; commentCount: number; reportCount: number; createdAt: string; mine: boolean; reports?: { reason: string; details: string | null }[]; match?: 'exact' | 'similar' }
 export interface CommunityComment { id: string; text: string; authorName: string | null; authorRole: 'farmer' | 'officer' | 'staff'; status: string; createdAt: string; mine: boolean }
 export interface AdminStats { users: { total: number; newThisWeek: number; guests: number; byRole: Record<string, number> }; cases: { open: number; urgent: number; thisWeek: number }; queues: { listings: number; documents: number; officers: number; posts: number } }
@@ -103,6 +103,7 @@ export interface FarmAlert { id: string; title: string; body: string; kind: Aler
 export interface KnowledgeArticle { id: string; sector: string; item: string; topic: string; bodyKm: string; bodyEn: string | null; images: string[]; pdfUrl: string | null; source: string | null; updatedAt: string }
 export interface AiSource { col: 'library' | 'knowledgeEntries' | 'knowledge'; id: string; title: string; pdfUrl: string; chars: number; by: 'ai' | 'pdf' | null; indexed: boolean }
 export interface SpeciesInfo { id: string; kind: 'plant' | 'animal'; nameKm: string; aliases: string[]; nameEn: string | null; scientific: string | null; category: string | null; html?: string; text: string; cover: string | null; imageCount: number; updatedAt: string }
+export interface MarketContact { id: string; name: string; kind: 'wholesaler' | 'buyer' | 'exporter' | 'processor' | 'collector' | 'other'; category: DocCategory | null; products: string | null; provinceCode: string | null; address: string | null; contactName: string | null; phone: string | null; link: string | null; note: string | null; photo: string | null }
 export interface PublicService { id: string; name: string; category: string; feeRiel: number | null; feeText: string | null; duration: string | null; validity: string | null; office: string | null; note: string | null; updatedAt: string }
 export type KnowledgeEntryKind = 'article' | 'pdf' | 'audio' | 'image';
 export interface KnowledgeEntry {
@@ -383,6 +384,12 @@ export const api = {
     create: (d: Record<string, unknown>) => request<{ species: SpeciesInfo }>('/admin/species', json('POST', d)),
     update: (id: string, d: Record<string, unknown>) => request<{ species: SpeciesInfo }>(`/admin/species/${id}`, json('PATCH', d)),
     remove: (id: string) => request<{ ok: true }>(`/admin/species/${id}`, { method: 'DELETE' }),
+  },
+  marketContacts: {
+    list: () => request<{ contacts: MarketContact[] }>('/market/contacts'),
+    create: (d: Record<string, unknown>) => request<{ contact: MarketContact }>('/admin/market/contacts', json('POST', d)),
+    update: (id: string, d: Record<string, unknown>) => request<{ contact: MarketContact }>(`/admin/market/contacts/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/market/contacts/${id}`, { method: 'DELETE' }),
   },
   aiSources: () => request<{ sources: AiSource[] }>('/admin/ai/sources'),
   setAiSourceText: (col: string, id: string, text: string, by: 'ai' | 'pdf', index?: { summary: string; keywords: string[] } | null) =>

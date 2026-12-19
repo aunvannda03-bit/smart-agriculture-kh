@@ -113,6 +113,10 @@ export function PdfReaderPage() {
   const [size, setSize] = useState(0);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<{ code: string; detail?: string } | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  // After 25 s without the document, offer to open it in Drive or the browser.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { setSlow(false); if (doc || error) return; const id = window.setTimeout(() => setSlow(true), 25_000); return () => window.clearTimeout(id); }, [doc, error, url]);
   const [zoom, setZoom] = useState(1);
   const [full, setFull] = useState(false);
   const [page, setPage] = useState(1);
@@ -136,9 +140,9 @@ export function PdfReaderPage() {
   }, [libDoc, auth.status]);
 
   const load = useCallback(() => {
-    setError(null); setDoc(null); setBytes(null);
+    setError(null); setDoc(null); setBytes(null); setProgress(null);
     let alive = true;
-    fetchPdfBytes(url)
+    fetchPdfBytes(url, (done, total) => alive && setProgress(total > 0 ? Math.min(99, Math.round((done / total) * 100)) : null))
       .then(async (b) => {
         const keep = b.length <= KEEP_COPY_BYTES;
         setSize(b.length);
@@ -256,7 +260,8 @@ export function PdfReaderPage() {
         <div ref={scroller} className="touch-pan-x touch-pan-y overflow-x-auto rounded-2xl bg-cream-100 p-2">
           {!doc && !error && (
             <div className="space-y-3 p-2" aria-busy="true">
-              <p className="flex items-center justify-center gap-2 py-2 text-sm text-ink-muted"><Loader2 size={16} className="animate-spin" aria-hidden />{t('pdf.loading')}</p>
+              <p className="flex items-center justify-center gap-2 py-2 text-sm text-ink-muted"><Loader2 size={16} className="animate-spin" aria-hidden />{t('pdf.loading')}{progress != null && ` ${progress}%`}</p>
+              {slow && <p className="text-center text-sm text-ink-muted">{t('pdf.slow')} <a href={url} target="_blank" rel="noreferrer noopener" className="font-semibold text-leaf-700 underline">{t('pdf.openOutside')}</a></p>}
               <Skeleton className="mx-auto h-[420px] w-full max-w-md" />
             </div>
           )}

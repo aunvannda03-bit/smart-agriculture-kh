@@ -451,7 +451,7 @@ export function AdminMarketPage() {
 export function AdminPricesPage() {
   const { t, lang } = useI18n();
   const money = useMoneyFmt();
-  const emptyPrice = { product: '', productKm: '', productEn: '', market: '', provinceCode: '', unit: 'kg', price: '', currency: 'KHR', observedOn: todayIso(), source: '', sourceKind: 'market_survey', sourceUrl: '' };
+  const emptyPrice = { product: '', productKm: '', productEn: '', market: '', provinceCode: '', unit: 'kg', price: '', currency: 'KHR', observedOn: todayIso(), source: '', sourceKind: 'market_survey', sourceUrl: '', category: 'crops' };
   const [f, setF] = useState(emptyPrice);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -459,14 +459,14 @@ export function AdminPricesPage() {
   const list = useApi(() => api.admin.prices().then((r) => r.prices), []);
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null);
-    const body = { ...f, price: num(f.price), provinceCode: f.provinceCode || null, productEn: f.productEn || null, sourceUrl: f.sourceUrl || null };
+    const body = { ...f, price: num(f.price), provinceCode: f.provinceCode || null, productEn: f.productEn || null, sourceUrl: f.sourceUrl || null, category: f.category || null };
     try {
       if (editing) await api.admin.editPrice(editing, body); else await api.admin.addPrice(body);
       setMsg({ ok: true, text: `${f.productKm} ✓` }); setF(editing ? emptyPrice : { ...f, price: '' }); setEditing(null); list.reload();
     } catch (er) { setMsg({ ok: false, text: errorMessage(lang, er) }); }
   };
   const edit = (p: MarketPrice) => {
-    setF({ product: p.product, productKm: p.productKm, productEn: p.productEn ?? '', market: p.market, provinceCode: p.provinceCode ?? '', unit: p.unit, price: String(p.price), currency: p.currency, observedOn: p.observedOn, source: p.source, sourceKind: p.sourceKind, sourceUrl: p.sourceUrl ?? '' });
+    setF({ product: p.product, productKm: p.productKm, productEn: p.productEn ?? '', market: p.market, provinceCode: p.provinceCode ?? '', unit: p.unit, price: String(p.price), currency: p.currency, observedOn: p.observedOn, source: p.source, sourceKind: p.sourceKind, sourceUrl: p.sourceUrl ?? '', category: p.category ?? '' });
     setEditing(p.id); setMsg(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -476,11 +476,9 @@ export function AdminPricesPage() {
       <Page className="pt-5">
         <form onSubmit={submit} className="space-y-4" noValidate>
           <Card className="space-y-4 p-5">
-            <div className="grid grid-cols-2 gap-3">
-              <TextInput label={t('adm.productKey')} value={f.product} placeholder="paddy_phka_rumduol" onChange={(e) => setF({ ...f, product: e.target.value })} />
-              <TextInput label={t('adm.productKm')} value={f.productKm} onChange={(e) => setF({ ...f, productKm: e.target.value })} />
-            </div>
-            <TextInput label={t('mk.market')} value={f.market} onChange={(e) => setF({ ...f, market: e.target.value })} />
+            <TextInput label={t('adm.productKm')} value={f.productKm} onChange={(e) => setF({ ...f, productKm: e.target.value })} />
+            <SelectInput label={t('mk.category')} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} options={DOC_CATS.map((c) => ({ value: c, label: t(`dc.${c}` as MessageKey) }))} />
+            <TextInput label={t('mk.market')} optional value={f.market} onChange={(e) => setF({ ...f, market: e.target.value })} />
             <SelectInput label={t('onb.province')} optional value={f.provinceCode} onChange={(e) => setF({ ...f, provinceCode: e.target.value })} options={[{ value: '', label: '—' }, ...PROVINCES.map((p) => ({ value: p.code, label: lang === 'km' ? p.km : p.en }))]} />
             <div className="grid grid-cols-3 gap-3">
               <NumberInput label={t('adm.price')} value={f.price} onChange={(v) => setF({ ...f, price: v })} />
@@ -488,7 +486,7 @@ export function AdminPricesPage() {
               <SelectInput label={t('fin.currency')} value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })} options={[{ value: 'KHR', label: '៛' }, { value: 'USD', label: '$' }]} />
             </div>
             <TextInput label={t('mk.observed')} type="date" value={f.observedOn} max={todayIso()} onChange={(e) => setF({ ...f, observedOn: e.target.value })} />
-            <TextInput label={t('adm.source')} value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} />
+            <TextInput label={t('adm.source')} optional value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} />
             <SelectInput label={t('adm.sourceKind')} value={f.sourceKind} onChange={(e) => setF({ ...f, sourceKind: e.target.value })} options={(['official', 'market_survey', 'other'] as const).map((k) => ({ value: k, label: t(`mk.src.${k}` as MessageKey) }))} />
             <TextInput label={t('adm.sourceUrl')} optional type="url" value={f.sourceUrl} onChange={(e) => setF({ ...f, sourceUrl: e.target.value })} />
           </Card>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DOC_CATS, subcategoriesFor, subcategoryLabel } from '../../data/knowledge';
 import { TextInput, inputCls } from '../../components/ui/form';
-import { ArrowUpDown, BookMarked, BookOpen, Bookmark, BookmarkCheck, Bug, CalendarDays, ChevronLeft, ChevronRight, CloudOff, Download, Droplets, ExternalLink, FileBarChart, FileText, Filter, Fish, FlaskConical, Info, Leaf, LogIn, Mountain, PawPrint, Search, ShieldCheck, Stethoscope, Trash2, Trees, Warehouse, Wheat } from 'lucide-react';
+import { ArrowUpDown, BookMarked, BookOpen, Bookmark, BookmarkCheck, Bug, CalendarDays, ChevronLeft, ChevronRight, CloudOff, Download, Droplets, ExternalLink, FileBarChart, FileText, Filter, Fish, FlaskConical, Info, Leaf, LogIn, Mountain, PawPrint, Search, ShieldCheck, Stethoscope, Trash2, Trees, Warehouse, Wheat, Landmark, Scale } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Button, Card, Segmented, Skeleton } from '../../components/ui/primitives';
@@ -31,6 +31,7 @@ const title = (d: DocSummary, lang: 'km' | 'en') => (lang === 'en' && d.titleEn)
 
 /** Icon and colour per category, for cards without a cover image. */
 const CAT_LOOK: Record<DocCategory, { Icon: typeof Wheat; tint: string }> = {
+  policy: { Icon: Scale, tint: 'bg-sky-50 text-sky-800' }, officers: { Icon: Landmark, tint: 'bg-leaf-50 text-leaf-800' },
   crops: { Icon: Wheat, tint: 'bg-leaf-50 text-leaf-700' }, livestock: { Icon: PawPrint, tint: 'bg-harvest-50 text-harvest-700' },
   aquaculture: { Icon: Fish, tint: 'bg-sky-50 text-sky-700' }, rubber: { Icon: Trees, tint: 'bg-leaf-50 text-leaf-800' },
   diseases: { Icon: Stethoscope, tint: 'bg-alert-50 text-alert-700' }, pests: { Icon: Bug, tint: 'bg-alert-50 text-alert-700' },

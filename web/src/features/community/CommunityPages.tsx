@@ -3,10 +3,10 @@
 // moderator decides.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Flag, LogIn, MessageCircle, Plus, Search, SendHorizonal, ShieldCheck, Trash2, UsersRound, X } from 'lucide-react';
+import { Flag, LogIn, MessageCircle, Plus, Search, SendHorizonal, ShieldCheck, Trash2, UsersRound, X, Filter } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
-import { Badge, Button, Card, Chip, Skeleton } from '../../components/ui/primitives';
+import { Badge, Button, Card, Skeleton } from '../../components/ui/primitives';
 import { ConfirmDialog, EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { SelectInput, Sheet, inputCls } from '../../components/ui/form';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -16,8 +16,12 @@ import { errorMessage, useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { formatLongDate } from '../../lib/format';
 import { PROVINCES } from '../../data/provinces';
+import { DOC_CATS } from '../../data/knowledge';
 
-export const TOPICS: PostTopic[] = ['crops', 'livestock', 'fish', 'water_soil', 'market', 'other'];
+/** Topics: the library's categories, plus market. */
+export const TOPICS: PostTopic[] = [...DOC_CATS.filter((c) => c !== 'other'), 'market', 'other'];
+const OLD_TOPICS = ['crops', 'livestock', 'fish', 'water_soil', 'market', 'other'];
+export const topicKey = (k: string) => (OLD_TOPICS.includes(k) ? `com.topic.${k}` : `dc.${k}`) as MessageKey;
 const REASONS = ['wrong_info', 'dangerous', 'spam', 'abuse', 'other'] as const;
 
 function SignInFirst() {
@@ -56,7 +60,7 @@ function PostCard({ p, onDelete }: { p: CommunityPost; onDelete?: () => void }) 
             <button type="button" aria-label={t('com.deletePost')} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onDelete(); }}
               className="order-last ml-auto flex h-10 w-10 items-center justify-center rounded-xl text-alert-700 hover:bg-alert-50"><Trash2 size={18} aria-hidden /></button>
           )}
-          <Badge tone="blue">{t(`com.topic.${p.topic}` as MessageKey)}</Badge>
+          <Badge tone="blue">{t(topicKey(p.topic))}</Badge>
           {p.match && <Badge tone={p.match === 'exact' ? 'green' : 'gray'}>{t(p.match === 'exact' ? 'com.matchExact' : 'com.matchSimilar')}</Badge>}
           {prov && <span className="text-xs text-ink-muted">{lang === 'km' ? prov.km : prov.en}</span>}
         </div>
@@ -118,10 +122,13 @@ export function CommunityPage() {
           </form>
         )}
         {!q && <Notice tone="info">{t('com.notice')}</Notice>}
-        <div className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4" role="group" aria-label={t('com.topic')}>
-          <Chip selected={topic === ''} onClick={() => setTopic('')}>{t('com.all')}</Chip>
-          {TOPICS.map((k) => <Chip key={k} selected={topic === k} onClick={() => setTopic(k)}>{t(`com.topic.${k}` as MessageKey)}</Chip>)}
-        </div>
+        <label className="flex h-12 w-full items-center gap-2 rounded-2xl border border-line bg-white px-3 text-sm font-semibold text-leaf-800">
+          <Filter size={16} aria-hidden /><span className="text-ink-muted">{t('com.topic')}</span>
+          <select value={topic} onChange={(e) => setTopic(e.target.value as PostTopic | '')} className="min-w-0 flex-1 truncate bg-transparent focus:outline-none focus-visible:ring-0">
+            <option value="">{t('com.all')}</option>
+            {TOPICS.map((k) => <option key={k} value={k}>{t(topicKey(k))}</option>)}
+          </select>
+        </label>
         {list.failed && <Card><ErrorState onRetry={list.reload} /></Card>}
         {!list.data && !list.failed && <Skeleton className="h-40" />}
         {list.data?.length === 0 && q && <Card><EmptyState icon={<Search size={28} />} title={t('com.searchNone')} body={t('com.searchNoneSub')} /></Card>}
@@ -134,7 +141,7 @@ export function CommunityPage() {
       </Page>
       <Sheet open={writing} title={t('com.new')} onClose={() => setWriting(false)}>
         <form onSubmit={submit} className="space-y-4" noValidate>
-          <SelectInput label={t('com.topic')} value={f.topic} onChange={(e) => setF({ ...f, topic: e.target.value as PostTopic })} options={TOPICS.map((k) => ({ value: k, label: t(`com.topic.${k}` as MessageKey) }))} />
+          <SelectInput label={t('com.topic')} value={f.topic} onChange={(e) => setF({ ...f, topic: e.target.value as PostTopic })} options={TOPICS.map((k) => ({ value: k, label: t(topicKey(k)) }))} />
           <div>
             <label htmlFor="post-text" className="mb-1.5 block text-sm font-semibold text-ink-soft">{t('com.text')}</label>
             <textarea id="post-text" rows={6} maxLength={2000} className={clsx(inputCls, 'h-auto py-3')} placeholder={t('com.placeholder')} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} />
@@ -179,7 +186,7 @@ export function PostPage() {
           <>
             {p.status !== 'active' && <Notice tone="warning">{t(p.status === 'hidden' ? 'com.hiddenNote' : 'com.removedNote')}</Notice>}
             <Card className="space-y-3 p-5">
-              <Badge tone="blue">{t(`com.topic.${p.topic}` as MessageKey)}</Badge>
+              <Badge tone="blue">{t(topicKey(p.topic))}</Badge>
               <p className="whitespace-pre-line text-lg">{p.text}</p>
               <Author name={p.authorName} role={p.authorRole} at={p.createdAt} />
               <div className="flex flex-wrap gap-2 border-t border-line pt-3">

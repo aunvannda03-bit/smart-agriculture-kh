@@ -133,7 +133,7 @@ export function AdminCoopsPage() {
           {area(t('coop.description'), 'coop-desc', f.description, (v) => setF({ ...f, description: v }))}
           {area(t('coop.joinInfo'), 'coop-join', f.joinInfo, (v) => setF({ ...f, joinInfo: v }), 3)}
           {err(msg)}
-          <Button type="submit" size="lg" block disabled={busy || f.name.trim().length < 3}>{t('form.save')}</Button>
+          <Button type="submit" size="lg" block disabled={busy || f.name.trim().length < 2}>{t('form.save')}</Button>
         </form>
       </Sheet>
 
@@ -146,7 +146,7 @@ export function AdminCoopsPage() {
           <TextInput label={t('adm.alertTitle')} value={news.title} onChange={(e) => setNews({ ...news, title: e.target.value })} />
           {area(t('adm.alertBody'), 'coop-news', news.body, (v) => setNews({ ...news, body: v }))}
           {err(msg)}
-          <Button type="submit" size="lg" block disabled={news.title.trim().length < 3 || news.body.trim().length < 5}>{t('com.post')}</Button>
+          <Button type="submit" size="lg" block disabled={news.title.trim().length < 2}>{t('com.post')}</Button>
         </form>
       </Sheet>
 
@@ -187,9 +187,10 @@ export function AdminAlertsPage() {
     e.preventDefault(); setMsg(null); setBusy(true);
     // The first photo becomes the small cover shown in lists and on Home.
     // Sharp enough to read text on a poster (720 px), small enough for the lists.
-    const cover = f.images[0] ? await smallThumb(f.images[0], 720, 0.8).then((c) => (c.length <= 120_000 ? c : smallThumb(f.images[0], 720, 0.6))).then((c) => (c.length <= 120_000 ? c : smallThumb(f.images[0], 560, 0.6))).catch(() => null) : null;
+    const cover = f.images[0] ? await smallThumb(f.images[0], 960, 0.85).then((c) => (c.length <= 165_000 ? c : smallThumb(f.images[0], 900, 0.72))).then((c) => (c.length <= 165_000 ? c : smallThumb(f.images[0], 720, 0.7))).catch(() => null) : null;
     // Photos are kept together in one record (Firestore allows 1 MB): shrink any big one.
-    const images = await Promise.all(f.images.map((img) => (img.length <= 160_000 ? img : smallThumb(img, 800).then((x) => (x.length <= 160_000 ? x : smallThumb(img, 640))))));
+    // Each photo is kept as its own record, so they can stay sharp (up to ~1600 px).
+    const images = await Promise.all(f.images.map((img) => (img.length <= 850_000 ? img : smallThumb(img, 1400, 0.8).then((x) => (x.length <= 850_000 ? x : smallThumb(img, 1100, 0.75))))));
     const body = { ...f, images, cover, pdfUrl: f.pdfUrl.trim() || null, audioUrl: f.audioUrl.trim() || null, validUntil: f.validUntil || null, source: f.source || null, sourceUrl: f.sourceUrl || null };
     try {
       if (editing) await api.alerts.edit(editing, body); else await api.alerts.create(body);
@@ -236,7 +237,7 @@ export function AdminAlertsPage() {
           <fieldset className="space-y-2 rounded-2xl border border-line bg-white p-3">
             <legend className="px-1 text-sm font-semibold text-ink-soft">{t('adm.alertPhotos')}</legend>
             {Array.from({ length: 6 }, (_, i) => i).map((i) => (i <= f.images.length) && (
-              <PhotoPicker key={`${i}-${f.images.length}`} label={`${t('coop.photo')} ${n(i + 1)}`} value={f.images[i] ?? null} max={960}
+              <PhotoPicker key={`${i}-${f.images.length}`} label={`${t('coop.photo')} ${n(i + 1)}`} value={f.images[i] ?? null} max={1600} quality={0.85}
                 onChange={(v) => setF((x) => { const next = [...x.images]; if (v) next[i] = v; else next.splice(i, 1); return { ...x, images: next.filter(Boolean).slice(0, 6) }; })} />
             ))}
           </fieldset>

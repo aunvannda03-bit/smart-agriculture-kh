@@ -7,7 +7,7 @@ import { imageToDataUrl } from '../../lib/image';
  * Photo field for admin forms: take a photo or choose one from the gallery. The picture is shrunk on the
  * phone before saving.
  */
-export function PhotoPicker({ label, value, onChange, max = 640 }: { label: string; value: string | null; onChange: (v: string | null) => void; max?: number }) {
+export function PhotoPicker({ label, value, onChange, max = 640, quality = 0.75 }: { label: string; value: string | null; onChange: (v: string | null) => void; max?: number; quality?: number }) {
   const { t } = useI18n();
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
@@ -15,7 +15,7 @@ export function PhotoPicker({ label, value, onChange, max = 640 }: { label: stri
   const pick = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true);
-    try { onChange(await imageToDataUrl(f, max)); } finally { setBusy(false); }
+    try { onChange(await imageToDataUrl(f, max, quality)); } finally { setBusy(false); }
   };
   return (
     <div>

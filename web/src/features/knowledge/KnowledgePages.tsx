@@ -17,7 +17,7 @@ import { api, apiEnabled, type KnowledgeArticle } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { formatLongDate } from '../../lib/format';
-import { PHOTO_CREDITS, SECTOR_PHOTO, itemPhoto } from '../../data/knowledgePhotos';
+import { SECTOR_PHOTO, itemPhoto } from '../../data/knowledgePhotos';
 import { imageToDataUrl } from '../../lib/image';
 import { SECTORS, allItems, findItem, label, sectorById, topicsFor, type KItem, type SectorId } from '../../data/knowledge';
 
@@ -133,12 +133,6 @@ export function KnowledgeHome() {
               onRemovePhoto={photos[s.id] ? () => { void api.removeKnowledgePhoto('_', s.id).then(reload); } : undefined} />
           ))}
         </div>
-        <details className="rounded-2xl bg-white px-4 py-3 text-xs text-ink-muted shadow-card">
-          <summary className="cursor-pointer font-semibold text-ink-soft">{t('kp.credits')}</summary>
-          <ul className="mt-2 space-y-1">
-            {PHOTO_CREDITS.map((c) => <li key={c.url}><a href={c.url} target="_blank" rel="noreferrer" className="underline">{c.title}</a> · {c.author} · {c.license}</li>)}
-          </ul>
-        </details>
       </Page>
     </>
   );
@@ -311,7 +305,7 @@ export function KnowledgeItem() {
           <PdfField value={f.pdfUrl} onChange={(v) => setF({ ...f, pdfUrl: v })} />
           <TextInput label={t('adm.source')} optional placeholder="MAFF, CARDI, GDA…" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} />
           {msg && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{msg}</p>}
-          <Button type="submit" size="lg" block disabled={busy || f.bodyKm.trim().length < 5}>{t('form.save')}</Button>
+          <Button type="submit" size="lg" block disabled={busy || (!f.bodyKm.trim() && !f.pdfUrl?.trim() && !f.images?.length)}>{t('form.save')}</Button>
         </form>
       </Sheet>
       <ConfirmDialog open={!!deleting} danger title={t('adm.deleteTitle')} body={t('adm.deleteBody')} confirmLabel={t('form.delete')}

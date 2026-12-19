@@ -45,8 +45,33 @@ function base64ToBytes(b64: string): Uint8Array {
 
 const looksLikePdf = (b: Uint8Array) => b.length > 4 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46; // "%PDF"
 
+/**
+ * On the phone: the file is downloaded natively straight to the cache folder (no huge text copy across
+ * the bridge, which made big PDFs hang), with progress; opening it again later is instant.
+ */
+async function nativeDownload(u: string, name: string, onProgress?: (done: number, total: number) => void): Promise<Uint8Array> {
+  const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  const path = `pdf/${name.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80)}.pdf`;
+  const readUri = async (uri: string) => new Uint8Array(await (await fetch(Capacitor.convertFileSrc(uri))).arrayBuffer());
+  try {
+    const st = await Filesystem.stat({ path, directory: Directory.Cache });
+    if (st.size > 1000) {
+      const b = await readUri(st.uri);
+      if (looksLikePdf(b)) return b;
+    }
+  } catch { /* not downloaded yet */ }
+  const h = onProgress ? await Filesystem.addListener('progress', (p) => { if (p.url === u) onProgress(p.bytes, p.contentLength); }) : null;
+  try {
+    const r = await Filesystem.downloadFile({ url: u, path, directory: Directory.Cache, progress: !!onProgress, recursive: true, connectTimeout: 20_000, readTimeout: 60_000 });
+    const uri = r.path ? (r.path.startsWith('file:') ? r.path : `file://${r.path}`) : (await Filesystem.getUri({ path, directory: Directory.Cache })).uri;
+    const b = await readUri(uri);
+    if (!looksLikePdf(b)) { await Filesystem.deleteFile({ path, directory: Directory.Cache }).catch(() => undefined); }
+    return b;
+  } finally { void h?.remove(); }
+}
+
 /** Downloads the PDF bytes. On the phone the request is made natively (no browser CORS limits). */
-export async function fetchPdfBytes(url: string): Promise<Uint8Array> {
+export async function fetchPdfBytes(url: string, onProgress?: (done: number, total: number) => void): Promise<Uint8Array> {
   const id = driveFileId(url);
   const candidates = id
     ? (Capacitor.isNativePlatform()
@@ -58,9 +83,14 @@ export async function fetchPdfBytes(url: string): Promise<Uint8Array> {
     try {
       let bytes: Uint8Array;
       if (Capacitor.isNativePlatform()) {
-        const r = await CapacitorHttp.get({ url: u, responseType: 'blob', connectTimeout: 20_000, readTimeout: 120_000 });
-        if (r.status >= 400) { lastDetail = `HTTP ${r.status}`; continue; }
-        bytes = typeof r.data === 'string' ? base64ToBytes(r.data) : new Uint8Array(r.data as ArrayBuffer);
+        try {
+          bytes = await nativeDownload(u, id ?? u, onProgress);
+        } catch {
+          // Older path (small files): through the HTTP plugin.
+          const r = await CapacitorHttp.get({ url: u, responseType: 'blob', connectTimeout: 20_000, readTimeout: 120_000 });
+          if (r.status >= 400) { lastDetail = `HTTP ${r.status}`; continue; }
+          bytes = typeof r.data === 'string' ? base64ToBytes(r.data) : new Uint8Array(r.data as ArrayBuffer);
+        }
       } else {
         const r = await fetch(u);
         if (!r.ok) { lastDetail = `HTTP ${r.status}`; continue; }

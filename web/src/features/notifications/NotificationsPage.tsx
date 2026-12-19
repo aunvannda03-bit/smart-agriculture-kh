@@ -180,7 +180,7 @@ function BroadcastSheet({ open, onClose, onSent }: { open: boolean; onClose: () 
         {f.days === 'custom' && <TextInput label={t('notif.until')} type="date" min={today} value={f.until} onChange={(e) => setF({ ...f, until: e.target.value })} />}
         {until && until >= today && <p className="text-sm text-ink-muted">{t('alert.until', { d: formatLongDate(new Date(`${until}T00:00:00`), lang) })}{f.days !== 'custom' && ` · ${t('notif.days', { n: n(Number(f.days)) })}`}</p>}
         {msg && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{msg}</p>}
-        <Button type="submit" size="lg" block disabled={busy || f.title.trim().length < 3 || f.body.trim().length < 5}><Megaphone size={18} aria-hidden />{t('notif.send')}</Button>
+        <Button type="submit" size="lg" block disabled={busy || f.title.trim().length < 2}><Megaphone size={18} aria-hidden />{t('notif.send')}</Button>
       </form>
     </Sheet>
   );

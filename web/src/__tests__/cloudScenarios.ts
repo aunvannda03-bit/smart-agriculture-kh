@@ -766,6 +766,18 @@ export function scenarios(env: Env) {
       expect((await a.del(`/admin/species/${r.body.species.id}`)).status).toBe(200);
     });
 
+    it('needs only a title for an opportunity, and lists market contacts by province', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const f = await farmer('f1');
+      expect((await a.post('/admin/opportunities', { type: 'market', title: 'Rice buyers wanted', link: 'example.org/buy' })).status).toBe(201);
+      const c = await a.post('/admin/market/contacts', { name: 'Takeo Rice Wholesale', kind: 'wholesaler', category: 'crops', provinceCode: 'TKO', phone: '012 345 678', link: '' });
+      expect(c.status).toBe(201);
+      expect((await f.post('/admin/market/contacts', { name: 'x y' })).status).toBe(403);
+      expect((await f.get('/market/contacts')).body.contacts[0]).toMatchObject({ name: 'Takeo Rice Wholesale', provinceCode: 'TKO', link: null });
+      expect((await a.del(`/admin/market/contacts/${c.body.contact.id}`)).status).toBe(200);
+    });
+
     it('answers a greeting without looking anything up', async () => {
       const f = await farmer('f1');
       expect((await f.post('/ai/start', { question: 'Hi' })).body.references).toEqual([]);
