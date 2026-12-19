@@ -1,6 +1,7 @@
 // In-app PDF reader: real pages rendered with PDF.js, scroll up and down, zoom, previous/next page,
 // download, share, bookmark and the document's contents. Opens Library, Knowledge and Opportunity PDFs.
 // URL: /reader?u=<pdf link>&t=<title>[&doc=<library id>][&img=1]
+import type { PdfProgress } from '../../lib/pdf';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
@@ -114,7 +115,7 @@ export function PdfReaderPage() {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<{ code: string; detail?: string } | null>(null);
   // Download progress on the phone (bytes so far, and the size when the server gives it).
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [progress, setProgress] = useState<PdfProgress | null>(null);
 
   const [zoom, setZoom] = useState(1);
   const [full, setFull] = useState(false);
@@ -141,10 +142,11 @@ export function PdfReaderPage() {
   const load = useCallback(() => {
     setError(null); setDoc(null); setBytes(null); setProgress(null);
     let alive = true;
-    fetchPdfBytes(url, (done, total) => alive && setProgress({ done, total }))
+    fetchPdfBytes(url, (p) => { if (alive) setProgress(p); })
       .then(async (b) => {
         const keep = b.length <= KEEP_COPY_BYTES;
         setSize(b.length);
+        setProgress({ stage: 'open', done: 0, total: 0 });
         const d = await openPdf(b, keep);
         if (!alive) { void d.destroy(); return; }
         const p1 = await d.getPage(1);
@@ -259,7 +261,8 @@ export function PdfReaderPage() {
         <div ref={scroller} className="touch-pan-x touch-pan-y overflow-x-auto rounded-2xl bg-cream-100 p-2">
           {!doc && !error && (
             <div className="space-y-3 p-2" aria-busy="true">
-              <p className="flex items-center justify-center gap-2 py-2 text-sm text-ink-muted"><Loader2 size={16} className="animate-spin" aria-hidden />{t('pdf.loading')}{progress && (progress.total > 0 ? ` ${Math.min(99, Math.round((progress.done / progress.total) * 100))}%` : ` ${(progress.done / 1048576).toFixed(1)} MB`)}</p>
+              <p className="flex items-center justify-center gap-2 py-2 text-sm text-ink-muted"><Loader2 size={16} className="animate-spin" aria-hidden />{!progress ? t('pdf.loading') : progress.stage === 'open' ? t('pdf.stageOpen')
+                  : `${t(progress.stage === 'read' ? 'pdf.stageRead' : 'pdf.stageDownload')} ${progress.total > 0 ? `${Math.min(99, Math.round((progress.done / progress.total) * 100))}%` : `${(progress.done / 1048576).toFixed(1)} MB`}`}</p>
               {progress && progress.total > 0 && (
                 <div className="mx-auto h-2 w-full max-w-xs overflow-hidden rounded-full bg-cream-200" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((progress.done / progress.total) * 100)}>
                   <div className="h-full rounded-full bg-leaf-600 transition-all" style={{ width: `${Math.min(100, (progress.done / progress.total) * 100)}%` }} />

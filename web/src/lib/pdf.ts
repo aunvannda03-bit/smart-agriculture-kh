@@ -1,7 +1,7 @@
 // PDF helpers: load a PDF (from a Google Drive link or any https link), render pages with PDF.js,
 // make a cover thumbnail from page 1, and save or share the file on the phone.
 // PDF.js is loaded only when needed, so it does not slow down the rest of the app.
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { webConfig } from './firebase';
 
@@ -45,37 +45,77 @@ function base64ToBytes(b64: string): Uint8Array {
 
 const looksLikePdf = (b: Uint8Array) => b.length > 4 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46; // "%PDF"
 
+/** What the loader is doing, for the reader's progress line. */
+export type PdfStage = 'download' | 'read' | 'open';
+export interface PdfProgress { stage: PdfStage; done: number; total: number }
+
+/** Rejects when a step takes too long (instead of loading for ever). */
+function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = setTimeout(() => reject(new Error(`${what}: timed out`)), ms);
+    p.then((v) => { clearTimeout(id); resolve(v); }, (e) => { clearTimeout(id); reject(e); });
+  });
+}
+
+/** Reads a file saved on the phone: through the app's local server, else in native chunks. */
+async function readLocal(path: string, uri: string, size: number, onProgress?: (p: PdfProgress) => void): Promise<Uint8Array> {
+  onProgress?.({ stage: 'read', done: 0, total: size });
+  try {
+    const buf: ArrayBuffer = await within(fetch(Capacitor.convertFileSrc(uri)).then((r) => r.arrayBuffer()), 30_000, 'read');
+    return new Uint8Array(buf);
+  } catch { /* fall back to native chunks */ }
+  const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  const out = new Uint8Array(size);
+  let at = 0;
+  await within(new Promise<void>((resolve, reject) => {
+    void Filesystem.readFileInChunks({ path, directory: Directory.Cache, chunkSize: 1024 * 1024 * 3 }, (chunk, err) => {
+      if (err) { reject(err instanceof Error ? err : new Error(String(err))); return; }
+      if (!chunk || !chunk.data || (typeof chunk.data === 'string' && !chunk.data.length)) { resolve(); return; }
+      const b = typeof chunk.data === 'string' ? base64ToBytes(chunk.data) : new Uint8Array(0);
+      out.set(b.subarray(0, Math.max(0, size - at)), at);
+      at += b.length;
+      onProgress?.({ stage: 'read', done: Math.min(at, size), total: size });
+      if (at >= size) resolve();
+    });
+  }), 120_000, 'read chunks');
+  return out.subarray(0, Math.min(at, size));
+}
+
 /**
  * On the phone: the file is downloaded natively straight to the cache folder (no huge text copy across
  * the bridge, which made big PDFs hang), with progress; opening it again later is instant.
  */
-async function nativeDownload(u: string, name: string, onProgress?: (done: number, total: number) => void): Promise<Uint8Array> {
+async function nativeDownload(u: string, name: string, onProgress?: (p: PdfProgress) => void): Promise<Uint8Array> {
   const { Filesystem, Directory } = await import('@capacitor/filesystem');
   const path = `pdf/${name.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80)}.pdf`;
-  const readUri = async (uri: string) => new Uint8Array(await (await fetch(Capacitor.convertFileSrc(uri))).arrayBuffer());
   try {
     const st = await Filesystem.stat({ path, directory: Directory.Cache });
     if (st.size > 1000) {
-      const b = await readUri(st.uri);
+      const b = await readLocal(path, st.uri, st.size, onProgress);
       if (looksLikePdf(b)) return b;
     }
   } catch { /* not downloaded yet */ }
-  const h = onProgress ? await Filesystem.addListener('progress', (p) => onProgress(p.bytes, p.contentLength > 0 ? p.contentLength : 0)) : null;
+  onProgress?.({ stage: 'download', done: 0, total: 0 });
+  // A download that stops moving for 45 s is given up (with a message), not waited on for ever.
+  let last = Date.now();
+  const h = await Filesystem.addListener('progress', (p) => { last = Date.now(); onProgress?.({ stage: 'download', done: p.bytes, total: p.contentLength > 0 ? p.contentLength : 0 }); });
+  let timer: ReturnType<typeof setInterval> | undefined;
   try {
-    const r = await Filesystem.downloadFile({ url: u, path, directory: Directory.Cache, progress: !!onProgress, recursive: true, connectTimeout: 20_000, readTimeout: 60_000 });
-    const uri = r.path ? (r.path.startsWith('file:') ? r.path : `file://${r.path}`) : (await Filesystem.getUri({ path, directory: Directory.Cache })).uri;
-    const b = await readUri(uri);
-    if (!looksLikePdf(b)) { await Filesystem.deleteFile({ path, directory: Directory.Cache }).catch(() => undefined); }
-    return b;
-  } finally { void h?.remove(); }
+    const stalled = new Promise<never>((_, reject) => { timer = setInterval(() => { if (Date.now() - last > 45_000) reject(new Error('download stalled')); }, 5000); });
+    await Promise.race([Filesystem.downloadFile({ url: u, path, directory: Directory.Cache, progress: true, recursive: true, connectTimeout: 20_000, readTimeout: 45_000 }), stalled]);
+  } finally { if (timer) clearInterval(timer); void h.remove(); }
+  const st = await Filesystem.stat({ path, directory: Directory.Cache });
+  const b = await readLocal(path, st.uri, st.size, onProgress);
+  if (!looksLikePdf(b)) await Filesystem.deleteFile({ path, directory: Directory.Cache }).catch(() => undefined);
+  return b;
 }
 
 /** Downloads the PDF bytes. On the phone the request is made natively (no browser CORS limits). */
-export async function fetchPdfBytes(url: string, onProgress?: (done: number, total: number) => void): Promise<Uint8Array> {
+export async function fetchPdfBytes(url: string, onProgress?: (p: PdfProgress) => void): Promise<Uint8Array> {
   const id = driveFileId(url);
   const candidates = id
     ? (Capacitor.isNativePlatform()
-      ? [`https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`, `https://drive.google.com/uc?export=download&id=${id}`]
+      ? [`https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`, `https://drive.google.com/uc?export=download&id=${id}&confirm=t`]
       : [`https://www.googleapis.com/drive/v3/files/${id}?alt=media&key=${encodeURIComponent(webConfig.apiKey)}`])
     : [url];
   let lastDetail = '';
@@ -83,14 +123,7 @@ export async function fetchPdfBytes(url: string, onProgress?: (done: number, tot
     try {
       let bytes: Uint8Array;
       if (Capacitor.isNativePlatform()) {
-        try {
-          bytes = await nativeDownload(u, id ?? u, onProgress);
-        } catch {
-          // Older path (small files): through the HTTP plugin.
-          const r = await CapacitorHttp.get({ url: u, responseType: 'blob', connectTimeout: 20_000, readTimeout: 120_000 });
-          if (r.status >= 400) { lastDetail = `HTTP ${r.status}`; continue; }
-          bytes = typeof r.data === 'string' ? base64ToBytes(r.data) : new Uint8Array(r.data as ArrayBuffer);
-        }
+        bytes = await nativeDownload(u, id ?? u, onProgress);
       } else {
         const r = await fetch(u);
         if (!r.ok) { lastDetail = `HTTP ${r.status}`; continue; }
@@ -112,9 +145,10 @@ export async function openPdf(data: Uint8Array, keepCopy = true): Promise<PDFDoc
   const lib = await pdfjs();
   try {
     // PDF.js takes ownership of the buffer, so give it a copy and keep ours for saving/sharing.
-    return await lib.getDocument({
+    const task = lib.getDocument({
       data: keepCopy ? data.slice() : data, cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/',
-    }).promise;
+    });
+    return await within(task.promise, 90_000, 'open').catch((e) => { void task.destroy(); throw e; });
   } catch (e) {
     throw new PdfError('pdf_unreadable', e instanceof Error ? e.message : String(e));
   }

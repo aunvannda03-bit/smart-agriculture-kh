@@ -1621,4 +1621,7 @@ export const en: Record<MessageKey, string> = {
   'mk.k.other': "Other",
   'mk.call': "Call",
   'know.searchItems': "Search crops or animals by name...",
+  'pdf.stageDownload': "Downloading",
+  'pdf.stageRead': "Preparing the file",
+  'pdf.stageOpen': "Opening the pages…",
 };

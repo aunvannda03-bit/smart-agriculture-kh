@@ -1620,6 +1620,9 @@ export const km = {
   'mk.k.other': "ផ្សេងៗ",
   'mk.call': "ហៅទូរស័ព្ទ",
   'know.searchItems': "ស្វែងរកឈ្មោះដំណាំ ឬសត្វ...",
+  'pdf.stageDownload': "កំពុងទាញយក",
+  'pdf.stageRead': "កំពុងរៀបចំឯកសារ",
+  'pdf.stageOpen': "កំពុងបើកទំព័រ…",
 } as const;
 
 export type MessageKey = keyof typeof km;
