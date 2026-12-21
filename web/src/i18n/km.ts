@@ -1665,6 +1665,7 @@ export const km = {
   'pw.done': "បានប្ដូរពាក្យសម្ងាត់ហើយ។",
   'adm.accounts': "គណនីមន្ត្រី និងអ្នកប្រើប្រាស់",
   'splash.by': "អភិវឌ្ឍន៍ដោយ អូន វណ្ណដា",
+  'ai.readingDoc': "កំពុងអានឯកសារ «{d}»…",
 } as const;
 
 export type MessageKey = keyof typeof km;

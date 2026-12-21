@@ -189,7 +189,7 @@ export function AssistantPage() {
           {thinking && (
             <li className="flex items-center gap-3 text-ink-muted">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-leaf-50 text-leaf-700"><Loader2 size={20} className="animate-spin" aria-hidden /></span>
-              <span role="status">{t('ai.thinking')}</span>
+              <span role="status">{chat.reading ? t('ai.readingDoc', { d: chat.reading }) : t('ai.thinking')}</span>
             </li>
           )}
         </ol>

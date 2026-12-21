@@ -708,6 +708,8 @@ export function scenarios(env: Env) {
       const a = as(person('a1'));
       const f = await farmer('f1');
       const doc = (await a.post('/admin/library', { titleKm: 'សៀវភៅណែនាំ', category: 'crops', publishedOn: '2026-12-01', pdfUrl: 'https://drive.google.com/file/d/abc/view' })).body.document;
+      // Not read yet: a question that fits its title still brings the PDF itself to the AI.
+      expect((await f.post('/ai/start', { question: 'សូមប្រាប់ពីសៀវភៅណែនាំ' })).body.pdf).toMatchObject({ title: 'សៀវភៅណែនាំ', url: 'https://drive.google.com/file/d/abc/view' });
       const src = (await a.get('/admin/ai/sources')).body.sources;
       expect(src).toEqual([expect.objectContaining({ col: 'library', id: doc.id, chars: 0, by: null })]);
       expect((await f.get('/admin/ai/sources')).status).toBe(403);
@@ -792,6 +794,17 @@ export function scenarios(env: Env) {
       expect((await a.patch('/admin/accounts/officer123', { displayName: 'Sok Dara', role: 'officer', officerProvinces: ['KEP'] })).body.account.officerProvinces).toEqual(['KEP']);
       expect((await a.del('/admin/accounts/officer123')).status).toBe(200);
       expect((await a.get('/admin/accounts')).body.accounts).toHaveLength(0);
+    });
+
+    it('finds the farmer\'s rubber PDFs for a Khmer question even before they are read for the AI', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const f = await farmer('f1');
+      for (const [title, id] of [['សៀវភៅណែនាំបច្ចេកទេសកែច្នៃកៅស៊ូ', 'x1'], ['បច្ចេកទេសដាំកៅស៊ូ', 'x2'], ['ការចិញ្ចឹមមាន់', 'x3']]) {
+        expect((await a.post('/admin/knowledge/entries', { sector: 'rubber', item: 'technique', topic: 'technique', kind: 'pdf', title, publishedOn: '2026-12-01', pdfUrl: `https://drive.google.com/file/d/${id}/view` })).status).toBeLessThan(300);
+      }
+      const r = (await f.post('/ai/start', { question: 'ខ្ញុំចង់ដឹងពីបច្ចេកទេសដាំកៅស៊ូ' })).body;
+      expect(r.pdf).toMatchObject({ title: 'បច្ចេកទេសដាំកៅស៊ូ' });
     });
 
     it('answers a greeting without looking anything up', async () => {

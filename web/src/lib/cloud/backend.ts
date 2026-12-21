@@ -13,7 +13,7 @@ import { normalizeCambodianPhone } from '../phone';
 import { PROVINCES } from '../../data/provinces';
 import { SECTORS } from '../../data/knowledge';
 import { DEFAULT_AGRI_STATS } from '../../data/agriStats';
-import { matchKind, searchItems, searchScore } from '../../shared/search';
+import { matchKind, overlapScore, searchItems, searchScore } from '../../shared/search';
 
 export const CONSENT_VERSION = '2026-12-v1';
 const PROVINCE_CODES = PROVINCES.map((p) => p.code) as [string, ...string[]];
@@ -693,7 +693,7 @@ route('POST', '/admin/library', 'knowledge:manage', async (c) => {
   const at = c.now.toISOString();
   // Published at once: the admin who adds a document is trusted (no second reviewer).
   const doc = { ...nulls(b), status: 'approved', createdBy: c.uid, reviewedBy: c.uid, reviewedAt: at, isDemo: false, createdAt: at, updatedAt: at };
-  const text = pdfText ? await aiTextWrites(c, 'library', id, { title: b.titleKm }, pdfText, 'pdf') : [];
+  const text = pdfText ? await aiTextWrites(c, 'library', id, { title: b.titleKm, pdfUrl: b.pdfUrl }, pdfText, 'pdf') : await aiStubWrites(c, 'library', id, { title: b.titleKm, pdfUrl: b.pdfUrl });
   await c.ctx.store.commit([{ type: 'set', path: `library/${id}`, data: doc }, ...text, await audit(c, 'document.created', 'document', id)]);
   c.setStatus(201);
   return { document: { id, ...doc } };
@@ -740,8 +740,9 @@ route('PATCH', '/admin/library/:id', 'knowledge:manage', async (c) => {
   // Edits stay published (an archived document stays archived until approved again).
   // A new PDF brings its own text (or none until it is read again for the AI).
   const title = String(b.titleKm ?? d.titleKm ?? '');
-  const text = pdfText ? await aiTextWrites(c, 'library', id, { title }, pdfText, 'pdf')
-    : b.pdfUrl !== undefined && (b.pdfUrl ?? null) !== (d.pdfUrl ?? null) ? await aiTextWrites(c, 'library', id, { title }, null, 'pdf') : [];
+  const text = pdfText ? await aiTextWrites(c, 'library', id, { title, pdfUrl: b.pdfUrl ?? (d.pdfUrl as string | null) }, pdfText, 'pdf')
+    : b.pdfUrl !== undefined && (b.pdfUrl ?? null) !== (d.pdfUrl ?? null)
+      ? (b.pdfUrl ? await aiStubWrites(c, 'library', id, { title, pdfUrl: b.pdfUrl }) : await aiTextWrites(c, 'library', id, { title }, null, 'pdf')) : [];
   const patch = { ...nulls(b), status: d.status === 'archived' ? 'archived' : 'approved', reviewedBy: c.uid, reviewedAt: at, updatedAt: at };
   await c.ctx.store.commit([{ type: 'update', path: `library/${id}`, data: patch }, ...text, await audit(c, 'document.edited', 'document', id, { previousStatus: d.status })]);
   return { document: { id, ...d, ...patch } };
@@ -1245,9 +1246,10 @@ route('POST', '/ai/start', 'self:write', async (c) => {
   if (used >= cfg.dailyLimit) throw new HttpError(429, 'ai_daily_limit', `${cfg.dailyLimit} questions a day`);
   const ask = z.object({ question: z.string().max(4000).optional(), sector: z.string().max(40).optional(), item: z.string().max(40).optional(), topic: z.string().max(40).optional() }).parse(c.body ?? {});
   // Greetings and thanks need no look-up; anything else: the app's references, at most ~6 s.
+  const found: { pdf?: { title: string; url: string } } = {};
   const smallTalk = /^\s*(hi+|hello|hey|yo|ok(ay)?|thanks?( you)?|thank you|good (morning|afternoon|evening)|សួស្តី|ជំរាបសួរ|អរគុណ(ច្រើន)?|បាទ|ចាស|ok)\s*[!.?។]*\s*$/i.test(ask.question ?? '');
   const refsP = smallTalk ? Promise.resolve([] as AiReference[])
-    : Promise.race([appReferences(store, ask).catch(() => [] as AiReference[]), new Promise<AiReference[]>((r) => setTimeout(() => r([]), 6000))]);
+    : Promise.race([appReferences(store, ask, found).catch(() => [] as AiReference[]), new Promise<AiReference[]>((r) => setTimeout(() => r([]), 6000))]);
   await store.commit([{ type: 'set', path, data: { count: used + 1, updatedAt: c.now.toISOString() } }]);
   let context: FarmContext | null = null;
   if (!smallTalk && (await currentConsents(store, c.uid)).ai_personalization?.granted) {
@@ -1262,7 +1264,7 @@ route('POST', '/ai/start', 'self:write', async (c) => {
     };
   }
   const references = await refsP;
-  return { models: [...new Set([cfg.model, ...AI_FALLBACK_MODELS])], context, references, remaining: cfg.dailyLimit - used - 1 };
+  return { models: [...new Set([cfg.model, ...AI_FALLBACK_MODELS])], context, references, pdf: found.pdf ?? null, remaining: cfg.dailyLimit - used - 1 };
 });
 
 export interface AiReference { kind: 'knowledge' | 'library' | 'community' | 'opportunity' | 'alert' | 'coop' | 'market' | 'stats' | 'disaster' | 'service' | 'officer' | 'species'; title: string; text: string }
@@ -1273,7 +1275,7 @@ export interface AiReference { kind: 'knowledge' | 'library' | 'community' | 'op
  * disaster reports and farmers' posts (marked as unverified). Everything is scored with the same
  * same-or-similar word search; the crop/animal and topic the farmer came from count extra.
  */
-async function appReferences(store: Store, ask: { question?: string; sector?: string; item?: string; topic?: string }): Promise<AiReference[]> {
+async function appReferences(store: Store, ask: { question?: string; sector?: string; item?: string; topic?: string }, found: { pdf?: { title: string; url: string } } = {}): Promise<AiReference[]> {
   const { SECTORS } = await import('../../data/knowledge');
   const question = ask.question ?? '';
   const strip = (s: string) => s.replace(/^(ដំណាំ|ការចិញ្ចឹម|ព័ត៌មានអំពី)/, '');
@@ -1285,6 +1287,10 @@ async function appReferences(store: Store, ask: { question?: string; sector?: st
   for (const s of SECTORS) for (const g of s.groups) for (const it of g.items) {
     const words = [strip(it.km), ...(it.en.length > 3 ? [it.en.toLowerCase()] : [])].filter((w) => w.length > 1);
     if (words.some((w) => ql.includes(w))) named.push({ key: `${s.id}__${it.id}`, words });
+  }
+  // A sector named whose items are its topics (rubber: technique, varieties, planting…): all of them.
+  for (const s of SECTORS) if (s.flat && [s.km, s.en.toLowerCase()].some((w) => w.length > 1 && ql.includes(w.toLowerCase()))) {
+    for (const g of s.groups) for (const it of g.items) if (!named.some((n) => n.key === `${s.id}__${it.id}`)) named.push({ key: `${s.id}__${it.id}`, words: [s.km.toLowerCase()] });
   }
   const mentions = (text: string) => { const t = text.toLowerCase(); return named.some((n) => n.words.some((w) => t.includes(w))); };
   const today = new Date().toISOString().slice(0, 10);
@@ -1346,21 +1352,39 @@ async function appReferences(store: Store, ask: { question?: string; sector?: st
 
   // PDFs, like a notebook: the catalog (one read) says which files fit; only those files are read.
   const catalog = Object.values(await cachedRead(store, 'catalog', () => aiCatalog(store)));
-  const picked = catalog.map((e) => {
+  const picked = catalog.filter((e) => e.chars > 0).map((e) => {
     const card = `${e.title}\n${e.summary}\n${e.keywords.join(' ')}`;
     const place = (ask.sector && e.sector === ask.sector && e.item === ask.item ? 0.35 : 0) + (named.some((n) => n.key === `${e.sector}__${e.item}`) || mentions(card) ? 0.4 : 0);
-    return { e, score: (question ? searchScore(question, card) : 0) + place };
+    return { e, score: (question ? Math.max(searchScore(question, card), overlapScore(question, e.title), overlapScore(question, card) * 0.85) : 0) + place };
   }).filter((x) => x.score >= 0.35).sort((a, b) => b.score - a.score).slice(0, 3);
   // Files not yet summarised by the AI have no keywords: those of the page the farmer is on still count.
   if (picked.length < 3 && ask.sector) for (const e of catalog) {
     if (picked.length >= 3) break;
-    if (!e.keywords.length && e.sector === ask.sector && e.item === ask.item && !picked.some((p) => p.e === e)) picked.push({ e, score: 0.35 });
+    if (e.chars > 0 && !e.keywords.length && e.sector === ask.sector && e.item === ask.item && !picked.some((p) => p.e === e)) picked.push({ e, score: 0.35 });
   }
   await Promise.all(picked.map(({ e }) => cachedRead(store, `text:${e.col}:${e.id}`, () => store.get(`aiText/${aiKey(e.col, e.id)}`).catch(() => null))));
   for (const { e } of picked) {
     const t = await cachedRead(store, `text:${e.col}:${e.id}`, () => store.get(`aiText/${aiKey(e.col, e.id)}`).catch(() => null));
     const title = e.col === 'library' ? e.title : `${itemName.get(`${e.sector}__${e.item}`) ?? e.item ?? ''} – ${e.title}`;
     if (t && typeof t.text === 'string') add(e.col === 'library' ? 'library' : 'knowledge', `${title} (PDF)`, t.text, 0.25);
+  }
+
+  // PDFs the AI has not read yet (no text saved): found by their title; the best one is sent whole to
+  // the AI with the question, so it can still answer from the farmer's own documents.
+  {
+    const readTitles = new Set(catalog.filter((e) => e.chars > 0).map((e) => e.title));
+    const pdfs: { title: string; url: string; text: string; place: number }[] = [];
+    for (const e of catalog) if (!e.chars && e.pdfUrl) pdfs.push({ title: e.title, url: e.pdfUrl, text: `${e.title} ${itemName.get(`${e.sector}__${e.item}`) ?? ''}`, place: named.some((n) => n.key === `${e.sector}__${e.item}`) ? 0.3 : 0 });
+    for (const e of await kq('knowledgeEntries')) if (typeof e.pdfUrl === 'string' && e.pdfUrl && !readTitles.has(String(e.title))) {
+      pdfs.push({ title: String(e.title), url: e.pdfUrl, text: `${e.title} ${itemName.get(`${e.sector}__${e.item}`) ?? ''}`, place: 0.3 + (ask.item && e.item === ask.item ? 0.2 : 0) });
+    }
+    for (const a of await kq('knowledge')) if (typeof a.pdfUrl === 'string' && a.pdfUrl) {
+      const title = `${itemName.get(`${a.sector}__${a.item}`)?.split(' ')[0] ?? a.item} – ${a.topic}`;
+      if (!readTitles.has(title)) pdfs.push({ title, url: a.pdfUrl, text: `${title} ${itemName.get(`${a.sector}__${a.item}`) ?? ''} ${a.bodyKm ?? ''}`.slice(0, 600), place: 0.2 });
+    }
+    const best = pdfs.map((p) => ({ p, score: (question ? Math.max(searchScore(question, p.text), overlapScore(question, p.title), overlapScore(question, p.text) * 0.85) : 0) + p.place })).sort((a, b) => b.score - a.score)[0];
+    const readBest = picked[0]?.score ?? 0;
+    if (best && best.score >= 0.45 && best.score > readBest) found.pdf = { title: best.p.title, url: best.p.url };
   }
 
   if (want.opps) for (const o of await safe('opportunities', [['status', '==', 'active']])) if (!o.deadline || String(o.deadline) >= today) add('opportunity', `${o.title} (${o.organization ?? ''}${o.deadline ? `, deadline ${o.deadline}` : ''})`, String(o.description ?? ''), 0.1);
@@ -1397,8 +1421,9 @@ async function appReferences(store: Store, ask: { question?: string; sector?: st
     add('species', `${names} (${sp.kind === 'animal' ? 'animal' : 'plant'})`, String(sp.text ?? ''), mentions(names) || ql.includes(String(sp.nameKm ?? '§')) ? 0.6 : 0);
   }
   // Score: same or similar words in the question; the place the farmer came from counts extra.
-  const scored = cands.map((c) => ({ ...c, score: Math.max(question ? searchScore(question, c.text) : 0, c.boost > 0 ? 0 : mentions(c.text) ? 0.55 : 0) + c.boost }))
-    .filter((c) => c.score >= 0.5)
+  // (Khmer questions have no spaces: the 3-letter overlap finds passages that share the question's words.)
+  const scored = cands.map((c) => ({ ...c, score: Math.max(question ? searchScore(question, c.text) : 0, question ? overlapScore(question, c.text) * 0.9 : 0, c.boost > 0 ? 0 : mentions(c.text) ? 0.55 : 0) + c.boost }))
+    .filter((c) => c.score >= 0.45)
     .sort((a, b) => b.score - a.score);
   const out: AiReference[] = [];
   const perKind = new Map<string, number>();
@@ -1444,7 +1469,7 @@ function excerpt(text: string, question: string, max: number): string {
 // they stay light), and one small catalog (aiCatalog/main) holds a summary and keywords of every file.
 // A question reads the catalog, picks the few files that fit, and reads only those.
 type AiCol = 'library' | 'knowledgeEntries' | 'knowledge';
-interface AiCatalogEntry { col: AiCol; id: string; title: string; sector: string | null; item: string | null; by: 'ai' | 'pdf'; chars: number; summary: string; keywords: string[]; updatedAt: string }
+interface AiCatalogEntry { col: AiCol; id: string; title: string; pdfUrl?: string | null; sector: string | null; item: string | null; by: 'ai' | 'pdf'; chars: number; summary: string; keywords: string[]; updatedAt: string }
 const aiKey = (col: string, id: string) => `${col}__${id}`;
 async function aiCatalog(store: Store): Promise<Record<string, AiCatalogEntry>> {
   const d = await store.get('aiCatalog/main').catch(() => null);
@@ -1454,7 +1479,7 @@ async function aiEntry(store: Store, col: AiCol, id: string): Promise<AiCatalogE
   return (await aiCatalog(store))[aiKey(col, id)] ?? null;
 }
 /** Writes that save (or, with text null, remove) a file's text and its catalog line. */
-async function aiTextWrites(c: Call, col: AiCol, id: string, info: { title: string; sector?: string | null; item?: string | null }, text: string | null, by: 'ai' | 'pdf',
+async function aiTextWrites(c: Call, col: AiCol, id: string, info: { title: string; sector?: string | null; item?: string | null; pdfUrl?: string | null }, text: string | null, by: 'ai' | 'pdf',
   meta?: { summary?: string | null; keywords?: string[] | null }): Promise<Write[]> {
   const docs = { ...(await aiCatalog(c.ctx.store)) };
   const key = aiKey(col, id);
@@ -1466,14 +1491,27 @@ async function aiTextWrites(c: Call, col: AiCol, id: string, info: { title: stri
   }
   const clean = text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 60_000);
   docs[key] = {
-    col, id, title: info.title, sector: info.sector ?? null, item: info.item ?? null, by, chars: clean.length,
+    col, id, title: info.title, pdfUrl: info.pdfUrl ?? docs[key]?.pdfUrl ?? null, sector: info.sector ?? null, item: info.item ?? null, by, chars: clean.length,
     summary: (meta?.summary ?? clean.slice(0, 500)).slice(0, 900), keywords: (meta?.keywords ?? []).slice(0, 40).map((k) => k.slice(0, 40)), updatedAt: at,
   };
   return [{ type: 'set', path: `aiText/${key}`, data: { col, id, title: info.title, text: clean, by, updatedAt: at } }, { type: 'set', path: 'aiCatalog/main', data: { docs, updatedAt: at } }];
 }
-const aiInfo = (col: AiCol, r: Data) => col === 'library' ? { title: String(r.titleKm ?? '') }
-  : col === 'knowledgeEntries' ? { title: String(r.title ?? ''), sector: r.sector as string, item: r.item as string }
-  : { title: knowledgeTitle(String(r.sector), String(r.item), String(r.topic)), sector: r.sector as string, item: r.item as string };
+const aiInfo = (col: AiCol, r: Data) => ({
+  ...(col === 'library' ? { title: String(r.titleKm ?? '') }
+    : col === 'knowledgeEntries' ? { title: String(r.title ?? ''), sector: r.sector as string, item: r.item as string }
+    : { title: knowledgeTitle(String(r.sector), String(r.item), String(r.topic)), sector: r.sector as string, item: r.item as string }),
+  pdfUrl: typeof r.pdfUrl === 'string' ? r.pdfUrl : null,
+});
+/** A catalog line for a PDF not read yet (title and link only), so the assistant can still find it. */
+async function aiStubWrites(c: Call, col: AiCol, id: string, info: { title: string; sector?: string | null; item?: string | null; pdfUrl?: string | null }): Promise<Write[]> {
+  if (!info.pdfUrl) return [];
+  const docs = { ...(await aiCatalog(c.ctx.store)) };
+  const key = aiKey(col, id);
+  const prev = docs[key];
+  if (prev && prev.chars > 0 && prev.pdfUrl === info.pdfUrl) return [];
+  docs[key] = { col, id, title: info.title, pdfUrl: info.pdfUrl, sector: info.sector ?? null, item: info.item ?? null, by: 'pdf', chars: 0, summary: info.title, keywords: [], updatedAt: c.now.toISOString() };
+  return [{ type: 'set', path: 'aiCatalog/main', data: { docs, updatedAt: c.now.toISOString() } }];
+}
 /** "ស្រូវ – ការដាំដុះ" from cultivation / rice / planting. */
 function knowledgeTitle(sector: string, item: string, topic: string): string {
   const s = SECTORS.find((x) => x.id === sector);
@@ -1489,7 +1527,7 @@ route('GET', '/admin/ai/sources', 'knowledge:manage', async (c) => {
     for (const r of (await c.ctx.store.query(col, [])).map(withId)) {
       if (typeof r.pdfUrl !== 'string' || !r.pdfUrl || (col === 'library' && r.status === 'archived')) continue;
       const e = cat[aiKey(col, r.id)];
-      out.push({ col, id: r.id, title: aiInfo(col, r).title, pdfUrl: r.pdfUrl, chars: e?.chars ?? 0, by: e?.by ?? null, indexed: !!e?.keywords.length });
+      out.push({ col, id: r.id, title: aiInfo(col, r).title, pdfUrl: r.pdfUrl, chars: e?.chars ?? 0, by: e?.chars ? e.by : null, indexed: !!e?.keywords.length });
     }
   }
   return { sources: out };
@@ -1507,6 +1545,8 @@ route('POST', '/admin/ai/migrate', 'knowledge:manage', async (c) => {
   let moved = 0;
   for (const col of ['library', 'knowledgeEntries', 'knowledge'] as AiCol[]) {
     for (const r of (await c.ctx.store.query(col, [])).map(withId)) {
+      // Every PDF has a line in the catalog (title + link), so the assistant can find even unread ones.
+      if (typeof r.pdfUrl === 'string' && r.pdfUrl && !(await aiEntry(c.ctx.store, col, r.id))) await c.ctx.store.commit(await aiStubWrites(c, col, r.id, aiInfo(col, r)));
       if (typeof r.pdfText !== 'string' && r.pdfTextBy == null) continue;
       const text = typeof r.pdfText === 'string' && r.pdfText.trim().length >= 20 ? r.pdfText : null;
       const writes = text ? await aiTextWrites(c, col, r.id, aiInfo(col, r), text, r.pdfTextBy === 'ai' ? 'ai' : 'pdf') : [];
@@ -1984,7 +2024,8 @@ route('PUT', '/admin/knowledge', 'knowledge:manage', async (c) => {
   const prev = await c.ctx.store.get(`knowledge/${id}`);
   const at = c.now.toISOString();
   // The PDF's text (read for the AI, kept in aiText) stays while the PDF is the same.
-  const gone = prev?.pdfUrl && prev.pdfUrl !== (b.pdfUrl ?? null) ? await aiTextWrites(c, 'knowledge', id, { title: '' }, null, 'pdf') : [];
+  const kInfo = { title: knowledgeTitle(b.sector, b.item, b.topic), sector: b.sector, item: b.item, pdfUrl: b.pdfUrl ?? null };
+  const gone = (prev?.pdfUrl ?? null) === (b.pdfUrl ?? null) ? [] : b.pdfUrl ? await aiStubWrites(c, 'knowledge', id, kInfo) : await aiTextWrites(c, 'knowledge', id, kInfo, null, 'pdf');
   const doc = { ...nulls(b), images: b.images, updatedBy: c.uid, updatedAt: at, createdAt: (prev?.createdAt as string) ?? at };
   await c.ctx.store.commit([{ type: 'set', path: `knowledge/${id}`, data: doc }, ...gone, await audit(c, prev ? 'knowledge.edited' : 'knowledge.created', 'knowledge', id)]);
   return { article: { id, ...doc } };
@@ -2050,7 +2091,8 @@ route('POST', '/admin/knowledge/entries', 'knowledge:manage', async (c) => {
   const id = c.ctx.store.newId('knowledgeEntries');
   const at = c.now.toISOString();
   const doc = { ...nulls(b), images: b.images, createdBy: c.uid, updatedBy: c.uid, createdAt: at, updatedAt: at };
-  const text = pdfText ? await aiTextWrites(c, 'knowledgeEntries', id, { title: b.title, sector: b.sector, item: b.item }, pdfText, 'pdf') : [];
+  const info = { title: b.title, sector: b.sector, item: b.item, pdfUrl: b.pdfUrl ?? null };
+  const text = pdfText ? await aiTextWrites(c, 'knowledgeEntries', id, info, pdfText, 'pdf') : await aiStubWrites(c, 'knowledgeEntries', id, info);
   await c.ctx.store.commit([{ type: 'set', path: `knowledgeEntries/${id}`, data: doc }, ...text, await audit(c, 'knowledge.entry_created', 'knowledgeEntry', id)]);
   return { entry: { id, ...doc } };
 });
@@ -2060,9 +2102,9 @@ route('PATCH', '/admin/knowledge/entries/:id', 'knowledge:manage', async (c) => 
   if (!prev) throw notFound();
   const { pdfText, ...b } = kEntryBody.parse(c.body);
   // Keep the PDF's text when the same PDF stays (the edit form does not send it again).
-  const info = { title: b.title, sector: b.sector, item: b.item };
+  const info = { title: b.title, sector: b.sector, item: b.item, pdfUrl: b.pdfUrl ?? null };
   const text = pdfText ? await aiTextWrites(c, 'knowledgeEntries', id, info, pdfText, 'pdf')
-    : b.pdfUrl !== prev.pdfUrl ? await aiTextWrites(c, 'knowledgeEntries', id, info, null, 'pdf') : [];
+    : b.pdfUrl !== prev.pdfUrl ? (b.pdfUrl ? await aiStubWrites(c, 'knowledgeEntries', id, info) : await aiTextWrites(c, 'knowledgeEntries', id, info, null, 'pdf')) : [];
   const doc = { ...nulls(b), images: b.images, createdBy: prev.createdBy, createdAt: prev.createdAt, updatedBy: c.uid, updatedAt: c.now.toISOString() };
   await c.ctx.store.commit([{ type: 'set', path: `knowledgeEntries/${id}`, data: doc }, ...text, await audit(c, 'knowledge.entry_edited', 'knowledgeEntry', id)]);
   return { entry: { id, ...doc } };

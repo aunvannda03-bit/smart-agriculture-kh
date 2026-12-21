@@ -403,7 +403,7 @@ export const api = {
     request<{ ok: true; chars: number }>(`/admin/ai/sources/${col}/${encodeURIComponent(id)}`, json('PUT', { text, by, ...(index ?? {}) })),
   migrateAiText: () => request<{ moved: number }>('/admin/ai/migrate', { method: 'POST' }),
   aiStatus: () => request<{ dailyLimit: number; used: number; remaining: number; models?: string[] }>('/ai/status'),
-  aiStart: (ask: { question?: string; sector?: string; item?: string; topic?: string } = {}) => request<{ models: string[]; context: import('./cloud/backend').FarmContext | null; references?: AiReference[]; remaining: number }>('/ai/start', json('POST', ask)),
+  aiStart: (ask: { question?: string; sector?: string; item?: string; topic?: string } = {}) => request<{ models: string[]; context: import('./cloud/backend').FarmContext | null; references?: AiReference[]; pdf?: { title: string; url: string } | null; remaining: number }>('/ai/start', json('POST', ask)),
   adminAiConfig: () => request<{ config: { model: string; dailyLimit: number } }>('/admin/ai-config'),
   setAdminAiConfig: (config: { model: string; dailyLimit: number }) => request<{ config: { model: string; dailyLimit: number } }>('/admin/ai-config', json('PUT', config)),
   adminUsers: (q = '') => request<{ total: number; users: AdminUser[] }>(`/admin/users?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`),

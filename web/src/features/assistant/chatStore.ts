@@ -9,11 +9,11 @@ import { systemPrompt } from '../../lib/ai/prompt';
 
 // user: the farmer · assistant: Gemini's answer · error: why there is no answer · system: AI not available here
 export interface ChatMessage { id: string; role: 'user' | 'system' | 'assistant' | 'error'; text?: string; hadPhoto?: boolean; photoUrl?: string; fileName?: string; retry?: string }
-interface ChatState { owner: string | null; messages: ChatMessage[]; historyReady: boolean; thinking: boolean; remaining: number | null; usesFarm: boolean; unread: boolean }
+interface ChatState { owner: string | null; messages: ChatMessage[]; historyReady: boolean; thinking: boolean; reading: string | null; remaining: number | null; usesFarm: boolean; unread: boolean }
 /** Earlier turns sent with each question, so follow-ups make sense (kept short for slow connections). */
 const HISTORY_TURNS = 10;
 
-let state: ChatState = { owner: null, messages: [], historyReady: false, thinking: false, remaining: null, usesFarm: false, unread: false };
+let state: ChatState = { owner: null, messages: [], historyReady: false, thinking: false, reading: null, remaining: null, usesFarm: false, unread: false };
 const listeners = new Set<() => void>();
 let onPage = false;
 function set(patch: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) {
@@ -30,7 +30,7 @@ export function setChatOnPage(v: boolean) { onPage = v; if (v && state.unread) s
 /** Loads the conversation for this person once per session (Firestore when signed in, else this device). */
 export function openChat(owner: string, cloud: boolean) {
   if (state.owner === owner) return;
-  state = { owner, messages: cloud ? [] : readStore<ChatMessage[]>('chat', []), historyReady: !cloud, thinking: false, remaining: null, usesFarm: false, unread: false };
+  state = { owner, messages: cloud ? [] : readStore<ChatMessage[]>('chat', []), historyReady: !cloud, thinking: false, reading: null, remaining: null, usesFarm: false, unread: false };
   listeners.forEach((l) => l());
   if (!cloud) return;
   api.aiStatus().then((s) => { if (state.owner === owner) set({ remaining: s.remaining }); }).catch(() => undefined);
@@ -60,8 +60,24 @@ export async function askAi(o: { question: string; image: Blob | null; earlier: 
       .slice(-HISTORY_TURNS)
       .map((m) => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text! }));
     const today = new Date().toISOString().slice(0, 10);
+    // A PDF of the app that fits the question but has not been read for the AI yet: it goes along
+    // whole (downloaded once to the phone), so the answer still comes from the farmer's own documents.
+    let file = o.image ? await fileForAi(o.image) : null;
+    let question = o.question || o.attachedLabel;
+    if (!file && start.pdf) {
+      set({ reading: start.pdf.title });
+      try {
+        const { fetchPdfBytes } = await import('../../lib/pdf');
+        const { MAX_AI_PDF_BYTES } = await import('../../lib/ai/gemini');
+        const bytes = await Promise.race([fetchPdfBytes(start.pdf.url), new Promise<never>((_, r) => setTimeout(() => r(new Error('slow')), 60_000))]);
+        if (bytes.length <= MAX_AI_PDF_BYTES) {
+          file = await fileForAi(new Blob([bytes.slice().buffer as ArrayBuffer], { type: 'application/pdf' }));
+          question = `${question}\n\n(Attached: the app's document "${start.pdf.title}". Answer from it first and say that you used it; add general advice only where it says nothing.)`;
+        }
+      } catch { /* answer without it */ } finally { set({ reading: null }); }
+    }
     const text = await askGemini(start.models, systemPrompt(o.lang, 'chat', start.context, today, start.references),
-      [...history, { role: 'user', text: o.question || o.attachedLabel }], o.image ? await fileForAi(o.image) : null);
+      [...history, { role: 'user', text: question }], file);
     if (state.owner !== owner) return;
     set((s) => ({ messages: [...s.messages, { id: `a${Date.now()}`, role: 'assistant', text }], unread: !onPage }));
     // Saved with the account so the conversation is still there next time (best effort).
@@ -77,4 +93,4 @@ export async function askAi(o: { question: string; image: Blob | null; earlier: 
 }
 
 /** Tests: start every case with no conversation. */
-export function resetChatForTests() { state = { owner: null, messages: [], historyReady: false, thinking: false, remaining: null, usesFarm: false, unread: false }; listeners.forEach((l) => l()); }
+export function resetChatForTests() { state = { owner: null, messages: [], historyReady: false, thinking: false, reading: null, remaining: null, usesFarm: false, unread: false }; listeners.forEach((l) => l()); }

@@ -90,3 +90,23 @@ export function searchItems<T>(items: T[], query: string, textOf: (item: T) => s
     .sort((a, b) => b.score - a.score || a.i - b.i)
     .map(({ item, score }) => ({ item, score }));
 }
+
+/**
+ * How much two texts share, for finding the app's documents that fit a question. Khmer has no spaces,
+ * so it compares 3-letter pieces: the share of the shorter text's pieces found in the other (0…1).
+ * "ខ្ញុំចង់ដឹងពីបច្ចេកទេសដាំកៅស៊ូ" and the title "បច្ចេកទេសដាំកៅស៊ូ" → 1.
+ */
+export function overlapScore(a: string, b: string): number {
+  const grams = (s: string) => {
+    const t = normalize(s).replace(/\s+/g, ' ');
+    const out = new Set<string>();
+    for (const part of t.split(' ')) for (let i = 0; i + 3 <= part.length; i++) out.add(part.slice(i, i + 3));
+    return out;
+  };
+  const A = grams(a), B = grams(b);
+  if (A.size < 2 || B.size < 2) return 0;
+  const [small, big] = A.size <= B.size ? [A, B] : [B, A];
+  let hit = 0;
+  for (const g of small) if (big.has(g)) hit++;
+  return hit / small.size;
+}

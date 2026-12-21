@@ -1666,4 +1666,5 @@ export const en: Record<MessageKey, string> = {
   'pw.done': "Password changed.",
   'adm.accounts': "Officer and user accounts",
   'splash.by': "Developed by Oun Vannda",
+  'ai.readingDoc': "Reading the document “{d}”…",
 };
