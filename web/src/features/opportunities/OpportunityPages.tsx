@@ -1,9 +1,9 @@
 // Opportunities and support: credit, aid programmes, scholarships, training, buyers, development projects.
 // Admins publish them (AdminOpportunitiesPage); farmers see those for their province or the whole country.
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { readerLink } from '../library/PdfReaderPage';
-import { Banknote, CalendarClock, ExternalLink, FileText, GraduationCap, Handshake, HeartHandshake, Landmark, LogIn, Phone, Plus, School, Store } from 'lucide-react';
+import { Banknote, CalendarClock, ExternalLink, FileText, BriefcaseBusiness, MapPin, Handshake, HeartHandshake, Landmark, LogIn, Phone, Plus, School, Store } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, IconTile, Skeleton, Toggle, type Tone } from '../../components/ui/primitives';
@@ -25,7 +25,8 @@ import { EditDelete, Guard, err } from '../admin/AdminPages';
 export const OPP_TYPES: { id: OpportunityType; icon: JSX.Element; tone: Tone }[] = [
   { id: 'credit', icon: <Banknote size={24} />, tone: 'green' },
   { id: 'aid', icon: <HeartHandshake size={24} />, tone: 'red' },
-  { id: 'scholarship', icon: <GraduationCap size={24} />, tone: 'blue' },
+  // Stored as 'scholarship' (older records); shown as job opportunities in agriculture.
+  { id: 'scholarship', icon: <BriefcaseBusiness size={24} />, tone: 'blue' },
   { id: 'training', icon: <School size={24} />, tone: 'amber' },
   { id: 'market', icon: <Store size={24} />, tone: 'brown' },
   { id: 'project', icon: <Landmark size={24} />, tone: 'green' },
@@ -67,7 +68,12 @@ export function OpportunitiesPage() {
   const live = useAuth().status === 'signedIn';
   const [type, setType] = useState<OpportunityType | ''>('');
   const [all, setAll] = useState(false);
+  const [province, setProvince] = useState('');
+  const { lang } = useI18n();
   const list = useApi(() => api.opportunities.list(type || undefined, all).then((r) => r.opportunities), [type, all], live);
+  // All provinces: choose one of the provinces that have postings.
+  const withPosts = useMemo(() => PROVINCES.filter((p) => (list.data ?? []).some((o) => o.provinces.includes(p.code))), [list.data]);
+  const rows = (list.data ?? []).filter((o) => !all || !province || o.provinces.includes(province));
   if (!live) return <SignInFirst />;
   return (
     <>
@@ -85,12 +91,21 @@ export function OpportunitiesPage() {
         {type && <p className="text-sm text-ink-muted">{t(`opp.d.${type}` as MessageKey)}</p>}
         <div className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 shadow-card">
           <span className="text-sm font-semibold">{t('opp.allProvinces')}</span>
-          <Toggle checked={all} onChange={setAll} label={t('opp.allProvinces')} />
+          <Toggle checked={all} onChange={(v) => { setAll(v); setProvince(''); }} label={t('opp.allProvinces')} />
         </div>
+        {all && withPosts.length > 0 && (
+          <label className="flex h-12 items-center gap-2 rounded-2xl border border-line bg-white px-3 text-sm font-semibold text-leaf-800">
+            <MapPin size={16} aria-hidden /><span className="text-ink-muted">{t('mk.region')}</span>
+            <select value={province} onChange={(e) => setProvince(e.target.value)} className="min-w-0 flex-1 truncate bg-transparent focus:outline-none focus-visible:ring-0">
+              <option value="">{t('mk.allProvinces')}</option>
+              {withPosts.map((p) => <option key={p.code} value={p.code}>{lang === 'km' ? p.km : p.en}</option>)}
+            </select>
+          </label>
+        )}
         {list.failed && <Card><ErrorState onRetry={list.reload} /></Card>}
         {!list.data && !list.failed && <Skeleton className="h-40" />}
-        {list.data?.length === 0 && <Card><EmptyState icon={<Handshake size={28} />} title={t('opp.none')} body={t('opp.noneSub')} /></Card>}
-        <div className="space-y-3">{list.data?.map((o) => <OppCard key={o.id} o={o} />)}</div>
+        {list.data && rows.length === 0 && <Card><EmptyState icon={<Handshake size={28} />} title={t('opp.none')} body={t('opp.noneSub')} /></Card>}
+        <div className="space-y-3">{rows.map((o) => <OppCard key={o.id} o={o} />)}</div>
       </Page>
     </>
   );

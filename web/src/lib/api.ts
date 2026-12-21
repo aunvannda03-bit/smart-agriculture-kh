@@ -103,6 +103,7 @@ export interface FarmAlert { id: string; title: string; body: string; kind: Aler
 export interface KnowledgeArticle { id: string; sector: string; item: string; topic: string; bodyKm: string; bodyEn: string | null; images: string[]; pdfUrl: string | null; source: string | null; updatedAt: string }
 export interface AiSource { col: 'library' | 'knowledgeEntries' | 'knowledge'; id: string; title: string; pdfUrl: string; chars: number; by: 'ai' | 'pdf' | null; indexed: boolean }
 export interface SpeciesInfo { id: string; kind: 'plant' | 'animal'; nameKm: string; aliases: string[]; nameEn: string | null; scientific: string | null; category: string | null; html?: string; text: string; cover: string | null; imageCount: number; updatedAt: string }
+export interface Account { id: string; username: string | null; displayName: string | null; role: 'farmer' | 'officer'; status: string; phone: string | null; provinceCode: string | null; officerProvinces: string[]; officerDistrict: string | null; officerCommune: string | null; createdAt: string; lastLoginAt: string | null }
 export interface MarketContact { id: string; name: string; kind: 'wholesaler' | 'buyer' | 'exporter' | 'processor' | 'collector' | 'other'; category: DocCategory | null; products: string | null; provinceCode: string | null; address: string | null; contactName: string | null; phone: string | null; link: string | null; note: string | null; photo: string | null }
 export interface PublicService { id: string; name: string; category: string; feeRiel: number | null; feeText: string | null; duration: string | null; validity: string | null; office: string | null; note: string | null; updatedAt: string }
 export type KnowledgeEntryKind = 'article' | 'pdf' | 'audio' | 'image';
@@ -384,6 +385,12 @@ export const api = {
     create: (d: Record<string, unknown>) => request<{ species: SpeciesInfo }>('/admin/species', json('POST', d)),
     update: (id: string, d: Record<string, unknown>) => request<{ species: SpeciesInfo }>(`/admin/species/${id}`, json('PATCH', d)),
     remove: (id: string) => request<{ ok: true }>(`/admin/species/${id}`, { method: 'DELETE' }),
+  },
+  accounts: {
+    list: () => request<{ accounts: Account[] }>('/admin/accounts'),
+    create: (d: Record<string, unknown>) => request<{ account: Account }>('/admin/accounts', json('POST', d)),
+    update: (id: string, d: Record<string, unknown>) => request<{ account: Account }>(`/admin/accounts/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/accounts/${id}`, { method: 'DELETE' }),
   },
   marketContacts: {
     list: () => request<{ contacts: MarketContact[] }>('/market/contacts'),

@@ -185,3 +185,65 @@ export async function firebaseSignOut(): Promise<void> {
     await FirebaseAuthentication.signOut().catch(() => undefined);
   }
 }
+
+/* ---------------- Accounts made by admins (name + password) ---------------- */
+// An admin creates an officer's or a farmer's account with a user name and a password. Firebase needs an
+// e-mail form, so a plain name becomes name@accounts.smartagri.app (no e-mail is ever sent there).
+// Requires Firebase Console → Authentication → Sign-in method → Email/Password: enabled.
+export const ACCOUNT_DOMAIN = 'accounts.smartagri.app';
+export const accountEmail = (name: string) => {
+  const n = name.trim().toLowerCase();
+  return n.includes('@') ? n : `${n}@${ACCOUNT_DOMAIN}`;
+};
+export const accountName = (email: string | null | undefined) => (email?.endsWith(`@${ACCOUNT_DOMAIN}`) ? email.slice(0, -ACCOUNT_DOMAIN.length - 1) : email ?? '');
+
+function mapPasswordError(err: unknown): FirebaseAuthError {
+  const text = String((err as { code?: string })?.code ?? (err as Error)?.message ?? '').toLowerCase();
+  const code = /invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(text) ? 'login_failed'
+    : /email-already-in-use/.test(text) ? 'username_taken'
+    : /weak-password/.test(text) ? 'weak_password'
+    : /operation-not-allowed|admin-restricted/.test(text) ? 'password_login_disabled'
+    : null;
+  return code ? new FirebaseAuthError(code, text.slice(0, 80)) : mapFirebaseError(err);
+}
+
+/** Signs in with an admin-made account; returns the ID token. */
+export async function firebasePasswordSignIn(name: string, password: string): Promise<string> {
+  try {
+    const auth = await firebaseAuth();
+    const { signInWithEmailAndPassword } = await import('firebase/auth');
+    const { user } = await signInWithEmailAndPassword(auth, accountEmail(name), password);
+    return await user.getIdToken();
+  } catch (err) { throw mapPasswordError(err); }
+}
+
+/**
+ * Creates someone else's account without signing the admin out: done on a second, separate Firebase
+ * app whose session is closed straight after. Returns the new account's id.
+ */
+export async function firebaseCreateAccount(name: string, password: string): Promise<string> {
+  try {
+    const [{ initializeApp, getApps, deleteApp }, { getAuth, createUserWithEmailAndPassword, signOut, inMemoryPersistence, setPersistence }] = await Promise.all([import('firebase/app'), import('firebase/auth')]);
+    await firebaseApp();
+    const second = getApps().find((a) => a.name === 'account-maker') ?? initializeApp(webConfig, 'account-maker');
+    try {
+      const a = getAuth(second);
+      await setPersistence(a, inMemoryPersistence);
+      const { user } = await createUserWithEmailAndPassword(a, accountEmail(name), password);
+      await signOut(a);
+      return user.uid;
+    } finally { await deleteApp(second).catch(() => undefined); }
+  } catch (err) { throw mapPasswordError(err); }
+}
+
+/** The signed-in person changes their own password (accounts made by an admin). */
+export async function firebaseChangePassword(current: string, next: string): Promise<void> {
+  try {
+    const auth = await firebaseAuth();
+    const { EmailAuthProvider, reauthenticateWithCredential, updatePassword } = await import('firebase/auth');
+    const user = auth.currentUser;
+    if (!user?.email) throw new FirebaseAuthError('unauthorized');
+    await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, current));
+    await updatePassword(user, next);
+  } catch (err) { throw mapPasswordError(err); }
+}

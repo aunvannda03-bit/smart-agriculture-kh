@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CircleCheck, Download, LogIn, LogOut, MapPin, ShieldCheck, Sparkles, Trash2, UserRound } from 'lucide-react';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, IconTile, Toggle } from '../../components/ui/primitives';
 import { Notice } from '../../components/ui/states';
+import { TextInput } from '../../components/ui/form';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { api, apiEnabled, cloudMode } from '../../lib/api';
@@ -100,6 +101,7 @@ export function PrivacyPage() {
             </Button>
           </Card>
           {guest && <div className="mt-3"><GuestSignInCard /></div>}
+          {auth.me.user.email?.endsWith('@accounts.smartagri.app') && <ChangePassword />}
         </section>
 
         <section aria-labelledby="consent-title">
@@ -162,5 +164,33 @@ export function PrivacyPage() {
         {error && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
       </Page>
     </>
+  );
+}
+
+/** Accounts made by an admin (user name + password): the person sets their own password. */
+function ChangePassword() {
+  const { t, lang } = useI18n();
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setMsg(null);
+    try {
+      const { firebaseChangePassword } = await import('../../lib/firebase');
+      await firebaseChangePassword(cur, next);
+      setCur(''); setNext(''); setMsg({ ok: true, text: t('pw.done') });
+    } catch (er) { setMsg({ ok: false, text: errorMessage(lang, er) }); } finally { setBusy(false); }
+  };
+  return (
+    <Card className="mt-3 p-4">
+      <form onSubmit={save} className="space-y-3" noValidate>
+        <p className="font-bold">{t('pw.title')}</p>
+        <TextInput label={t('pw.current')} type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} />
+        <TextInput label={t('pw.next')} type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+        {msg && <p role="status" className={msg.ok ? 'rounded-xl bg-leaf-50 px-3 py-2 text-sm font-semibold text-leaf-800' : 'rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700'}>{msg.text}</p>}
+        <Button type="submit" block disabled={busy || cur.length < 6 || next.length < 6}>{t('pw.title')}</Button>
+      </form>
+    </Card>
   );
 }

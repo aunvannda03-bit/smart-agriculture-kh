@@ -778,6 +778,22 @@ export function scenarios(env: Env) {
       expect((await a.del(`/admin/market/contacts/${c.body.contact.id}`)).status).toBe(200);
     });
 
+    it('lets an admin make officer and farmer accounts, edit them and close them', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const f = await farmer('f1');
+      const body = { uid: 'officer123', username: 'sok.takeo', displayName: 'Sok Dara', role: 'officer', officerProvinces: ['TKO'], officerDistrict: 'Bati', officerCommune: 'Trapeang Sab' };
+      expect((await f.post('/admin/accounts', body)).status).toBe(403);
+      const r = await a.post('/admin/accounts', body);
+      expect(r.status).toBe(201);
+      expect((await a.post('/admin/accounts', body)).status).toBe(409);
+      const list = (await a.get('/admin/accounts')).body.accounts;
+      expect(list[0]).toMatchObject({ username: 'sok.takeo', role: 'officer', officerProvinces: ['TKO'], officerDistrict: 'Bati' });
+      expect((await a.patch('/admin/accounts/officer123', { displayName: 'Sok Dara', role: 'officer', officerProvinces: ['KEP'] })).body.account.officerProvinces).toEqual(['KEP']);
+      expect((await a.del('/admin/accounts/officer123')).status).toBe(200);
+      expect((await a.get('/admin/accounts')).body.accounts).toHaveLength(0);
+    });
+
     it('answers a greeting without looking anything up', async () => {
       const f = await farmer('f1');
       expect((await f.post('/ai/start', { question: 'Hi' })).body.references).toEqual([]);

@@ -42,6 +42,7 @@ export function Intro() {
         <img src="/icon-192.png" alt="" className="intro-logo" />
         <h1 className="intro-title">{lang === 'en' ? 'Smart Agriculture' : 'កសិកម្មឆ្លាតវៃ'}</h1>
         <p className="intro-tag">{lang === 'en' ? 'Your smart farming assistant' : 'ជំនួយការកសិកម្មឆ្លាតវៃ សម្រាប់កសិករកម្ពុជា'}</p>
+        <p className="intro-by">{lang === 'en' ? 'Developed by Oun Vannda' : 'អភិវឌ្ឍន៍ដោយ អូន វណ្ណដា'}</p>
         <div className="intro-bar"><span /></div>
       </div>
     </div>

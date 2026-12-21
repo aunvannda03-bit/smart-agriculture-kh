@@ -17,6 +17,7 @@ import { AboutPage } from './features/about/AboutPage';
 import { AdminStatsPage, StatsPage } from './features/stats/StatsPage';
 import { PdfReaderPage } from './features/library/PdfReaderPage';
 import { SpeciesDetailPage, SpeciesListPage } from './features/species/SpeciesPages';
+import { AccountsPage } from './features/admin/AccountsPage';
 import { AiFilesPage } from './features/admin/AiFilesPage';
 import { PublicServicesPage } from './features/services/PublicServicesPage';
 import { AdminDisastersPage, DisasterDetailPage, DisasterReportPage, DisastersPage, NewDisasterPage } from './features/disasters/DisasterPages';
@@ -164,6 +165,7 @@ export function AppRoutes() {
         <Route path="settings" element={<SettingsPage />} />
         <Route path="privacy" element={<PrivacyPage />} />
         <Route path="admin/users" element={<AdminUsersPage />} />
+        <Route path="admin/accounts" element={<AccountsPage />} />
         <Route path="planned/:id" element={<PlannedPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

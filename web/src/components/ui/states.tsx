@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { AlertTriangle, Info, PlugZap, WifiOff } from 'lucide-react';
@@ -67,8 +68,10 @@ export function ConfirmDialog({
   }, [open, onCancel]);
 
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-4 sm:items-center" onClick={onCancel}>
+  // Rendered at the top of the page (a portal), so a moving card around it cannot push it off screen,
+  // and above the bottom bar.
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-ink/40 p-4 pb-[max(1rem,var(--sab))]" onClick={onCancel}>
       <div
         role="alertdialog"
         aria-modal="true"
@@ -79,11 +82,12 @@ export function ConfirmDialog({
       >
         <h2 id="confirm-title" className="text-xl font-bold">{title}</h2>
         <p id="confirm-body" className="mt-2 text-ink-muted">{body}</p>
-        <div className="mt-6 flex gap-3">
-          <Button ref={cancelRef} variant="secondary" block onClick={onCancel}>{t('common.cancel')}</Button>
-          <Button variant={danger ? 'danger' : 'primary'} block onClick={onConfirm}>{confirmLabel ?? t('common.confirm')}</Button>
+        <div className="mt-6 grid grid-cols-2 gap-3">
+          <Button ref={cancelRef} variant="secondary" block className="min-w-0" onClick={onCancel}>{t('common.cancel')}</Button>
+          <Button variant={danger ? 'danger' : 'primary'} block className="min-w-0" onClick={onConfirm}>{confirmLabel ?? t('common.confirm')}</Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -48,7 +48,12 @@ service cloud.firestore {
         && (data().role == 'farmer' || (data().role == 'super_admin' && isOwnerEmail()))
         && (data().email == null || (data().email == request.auth.token.email && request.auth.token.email_verified == true))
         && (data().phone == null || data().phone == request.auth.token.phone_number)
-        && optStr(data().displayName, 80);
+        && optStr(data().displayName, 80)
+        // An account an admin makes for an officer or a farmer (user name + password sign-in).
+        || (isAdmin() && uid() != userId && data().accountType == 'admin_made'
+          && data().keys().hasOnly(['email', 'username', 'phone', 'displayName', 'lang', 'role', 'status', 'officerProvinces', 'officerDistrict', 'officerCommune', 'provinceCode', 'accountType', 'createdBy', 'createdAt', 'updatedAt', 'lastLoginAt'])
+          && data().role in ['farmer', 'officer'] && data().status == 'active' && data().createdBy == uid()
+          && data().email == data().username + '@accounts.smartagri.app' && optStr(data().displayName, 80));
       allow update: if
         // Own harmless fields only: never role, status or officer provinces.
         (owns(userId) && changedOnly(['displayName', 'lang', 'provinceCode', 'updatedAt', 'lastLoginAt'])
@@ -61,7 +66,11 @@ service cloud.firestore {
           && changedOnly(['role', 'status', 'officerProvinces', 'updatedAt'])
           && data().role in ['farmer', 'officer', 'moderator', 'admin', 'super_admin']
           && data().status in ['active', 'suspended']
-          && (me().role == 'super_admin' || (rank(resource.data.role) < 3 && rank(data().role) < 3)));
+          && (me().role == 'super_admin' || (rank(resource.data.role) < 3 && rank(data().role) < 3)))
+        // Accounts made by admins: name, phone, area, role (officer/farmer), or closed.
+        || (isAdmin() && uid() != userId && resource.data.get('accountType', '') == 'admin_made'
+          && changedOnly(['displayName', 'phone', 'role', 'status', 'provinceCode', 'officerProvinces', 'officerDistrict', 'officerCommune', 'updatedAt'])
+          && data().role in ['farmer', 'officer'] && data().status in ['active', 'suspended', 'deleted'] && optStr(data().displayName, 80));
       allow delete: if signedIn() && uid() == userId;
 
       // Private farm records.
@@ -98,7 +107,9 @@ service cloud.firestore {
 
     match /profiles/{userId} {
       allow read: if (signedIn() && uid() == userId) || isAdmin();
-      allow create, update: if owns(userId);
+      allow create, update: if owns(userId)
+        // An admin starts the profile of an officer account they made.
+        || (isAdmin() && !exists(/databases/$(database)/documents/profiles/$(userId)) && getAfter(/databases/$(database)/documents/users/$(userId)).data.get('accountType', '') == 'admin_made');
       allow delete: if signedIn() && uid() == userId;
     }
 

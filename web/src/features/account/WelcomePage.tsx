@@ -29,7 +29,9 @@ export function WelcomePage() {
   const { t, lang } = useI18n();
   const auth = useAuth();
   const navigate = useNavigate();
-  const [step, setStep] = useState<'choose' | 'phone' | 'code'>(googleConfigured ? 'choose' : 'phone');
+  const [step, setStep] = useState<'choose' | 'phone' | 'code' | 'account'>(googleConfigured ? 'choose' : 'phone');
+  const [accName, setAccName] = useState('');
+  const [accPw, setAccPw] = useState('');
   const [phone, setPhone] = useState('');
   const [e164, setE164] = useState('');
   const [code, setCode] = useState('');
@@ -93,6 +95,19 @@ export function WelcomePage() {
     }
   };
 
+  // An account an admin made (officer or farmer): user name + password.
+  const onAccount = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      const { firebasePasswordSignIn } = await import('../../lib/firebase');
+      await finishFirebase(await firebasePasswordSignIn(accName, accPw));
+    } catch (err) {
+      showError(err);
+      setBusy(false);
+    }
+  };
+
   const onGoogle = useCallback(async (credential: string) => {
     setBusy(true); setError(null);
     try {
@@ -148,6 +163,12 @@ export function WelcomePage() {
                   ? <FirebaseGoogleButton onClick={onFirebaseGoogle} busy={busy} />
                   : <GoogleButton onCredential={onGoogle} onError={onGoogleError} />}
                 <p className="text-center text-xs text-ink-muted">{t('auth.googleHelp')}</p>
+                {firebaseEnabled && (
+                  <button type="button" onClick={() => { setStep('account'); setError(null); }}
+                    className="flex min-h-[52px] w-full items-center justify-center gap-3 rounded-full border border-leaf-200 bg-leaf-50 px-5 text-base font-semibold text-leaf-800 hover:bg-leaf-100">
+                    <KeyRound size={20} aria-hidden />{t('auth.withAccount')}
+                  </button>
+                )}
               </div>
               {error && <p role="alert" className="whitespace-pre-line rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
               {phoneAvailable && <>
@@ -156,6 +177,30 @@ export function WelcomePage() {
               </>}
               <p className="flex items-start gap-2 text-xs text-ink-muted"><Lock size={14} className="mt-0.5 shrink-0" aria-hidden />{t('auth.privacyNote')}</p>
             </div>
+          )}
+          {step === 'account' && (
+            <form onSubmit={onAccount} className="animate-rise space-y-5" noValidate>
+              <button type="button" onClick={() => { setStep('choose'); setError(null); }} className="-ml-2 flex min-h-[44px] items-center gap-1 rounded-xl px-2 text-sm font-semibold text-leaf-700 hover:bg-leaf-50">
+                <ArrowLeft size={18} aria-hidden />{t('common.back')}
+              </button>
+              <div>
+                <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-leaf-100 text-leaf-700"><KeyRound size={28} aria-hidden /></span>
+                <h1 className="text-2xl font-bold sm:text-3xl">{t('auth.accountTitle')}</h1>
+                <p className="mt-1 text-ink-muted">{t('auth.accountSub')}</p>
+              </div>
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="acc-name" className="mb-2 block font-semibold">{t('acc.username')}</label>
+                  <input id="acc-name" autoCapitalize="none" autoComplete="username" value={accName} onChange={(e) => setAccName(e.target.value.replace(/\s/g, ''))} className={inputCls} placeholder="sok.takeo" />
+                </div>
+                <div>
+                  <label htmlFor="acc-pw" className="mb-2 block font-semibold">{t('acc.password').replace(/\s*\(.*\)$/, '')}</label>
+                  <input id="acc-pw" type="password" autoComplete="current-password" value={accPw} onChange={(e) => setAccPw(e.target.value)} className={inputCls} />
+                </div>
+              </div>
+              {error && <p role="alert" className="whitespace-pre-line rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
+              <Button type="submit" size="lg" block disabled={busy || accName.length < 3 || accPw.length < 6}>{busy ? t('common.loading') : t('auth.signIn')}</Button>
+            </form>
           )}
           {step === 'phone' && (
             <form onSubmit={requestCode} className="animate-rise space-y-5" noValidate>

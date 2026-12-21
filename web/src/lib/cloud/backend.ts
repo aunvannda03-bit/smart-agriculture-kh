@@ -1140,6 +1140,63 @@ route('GET', '/admin/users', 'users:read', async (c) => {
     })),
   };
 });
+/* Accounts made by admins: officers (with the province, district and commune they serve) and farmers.
+   The sign-in itself (user name + password) is created in Firebase Auth on the admin's phone first. */
+const accountBody = z.object({
+  displayName: z.string().trim().min(2).max(80), role: z.enum(['farmer', 'officer']), phone: optText(30),
+  provinceCode: z.enum(PROVINCE_CODES).nullish(), officerProvinces: z.array(z.enum(PROVINCE_CODES)).max(25).default([]),
+  officerDistrict: optText(120), officerCommune: optText(120),
+});
+const presentAccount = (u: Data & { id: string }) => ({
+  id: u.id, username: u.username ?? null, displayName: u.displayName ?? null, role: u.role, status: u.status, phone: u.phone ?? null,
+  provinceCode: u.provinceCode ?? null, officerProvinces: u.officerProvinces ?? [], officerDistrict: u.officerDistrict ?? null, officerCommune: u.officerCommune ?? null,
+  createdAt: u.createdAt, lastLoginAt: u.lastLoginAt ?? null,
+});
+route('GET', '/admin/accounts', 'users:manage', async (c) => ({
+  accounts: (await c.ctx.store.query('users', [['accountType', '==', 'admin_made']])).map(withId)
+    .filter((u) => u.status !== 'deleted').sort(byDesc((x: Data) => x.createdAt as string)).map(presentAccount),
+}));
+route('POST', '/admin/accounts', 'users:manage', async (c) => {
+  const b = accountBody.extend({ uid: z.string().min(6).max(128).regex(/^[A-Za-z0-9]+$/), username: z.string().trim().min(3).max(40).regex(/^[a-z0-9._-]+$/) }).parse(c.body);
+  if (await c.ctx.store.get(`users/${b.uid}`)) throw new HttpError(409, 'username_taken');
+  const at = c.now.toISOString();
+  const province = b.provinceCode ?? b.officerProvinces[0] ?? null;
+  const user = {
+    email: `${b.username}@accounts.smartagri.app`, username: b.username, phone: b.phone, displayName: b.displayName, lang: 'km', role: b.role, status: 'active',
+    officerProvinces: b.role === 'officer' ? (b.officerProvinces.length ? b.officerProvinces : province ? [province] : []) : [],
+    officerDistrict: b.role === 'officer' ? b.officerDistrict : null, officerCommune: b.role === 'officer' ? b.officerCommune : null,
+    provinceCode: province, accountType: 'admin_made', createdBy: c.uid, createdAt: at, updatedAt: at, lastLoginAt: null,
+  };
+  // Officers start straight away (no farm set-up); farmers set up their farm at first sign-in.
+  const profile: Write[] = b.role === 'officer' && province ? [{ type: 'set', path: `profiles/${b.uid}`, data: { provinceCode: province, latitude: null, longitude: null, waterSources: [], farmingTypes: [], updatedAt: at } }] : [];
+  await c.ctx.store.commit([{ type: 'set', path: `users/${b.uid}`, data: user }, ...profile, await audit(c, 'account.created', 'user', b.uid, { role: b.role })]);
+  c.setStatus(201);
+  return { account: presentAccount({ id: b.uid, ...user }) };
+});
+route('PATCH', '/admin/accounts/:id', 'users:manage', async (c) => {
+  const id = c.params[0];
+  const prev = await c.ctx.store.get(`users/${id}`);
+  if (!prev || prev.accountType !== 'admin_made') throw notFound();
+  const b = accountBody.parse(c.body);
+  const province = b.provinceCode ?? b.officerProvinces[0] ?? null;
+  const patch = {
+    displayName: b.displayName, role: b.role, phone: b.phone, provinceCode: province,
+    officerProvinces: b.role === 'officer' ? (b.officerProvinces.length ? b.officerProvinces : province ? [province] : []) : [],
+    officerDistrict: b.role === 'officer' ? b.officerDistrict : null, officerCommune: b.role === 'officer' ? b.officerCommune : null, updatedAt: c.now.toISOString(),
+  };
+  await c.ctx.store.commit([{ type: 'update', path: `users/${id}`, data: patch }, await audit(c, 'account.edited', 'user', id)]);
+  return { account: presentAccount({ id, ...prev, ...patch }) };
+});
+// The sign-in cannot be removed from the phone (Firebase only allows that on a server): the account is
+// closed instead, so it can no longer use the app.
+route('DELETE', '/admin/accounts/:id', 'users:manage', async (c) => {
+  const id = c.params[0];
+  const prev = await c.ctx.store.get(`users/${id}`);
+  if (!prev || prev.accountType !== 'admin_made') throw notFound();
+  await c.ctx.store.commit([{ type: 'update', path: `users/${id}`, data: { status: 'deleted', officerProvinces: [], updatedAt: c.now.toISOString() } }, await audit(c, 'account.deleted', 'user', id)]);
+  return { ok: true };
+});
+
 route('PATCH', '/admin/users/:id/role', 'users:manage', async (c) => {
   const id = c.params[0];
   const { role } = z.object({ role: z.enum(['farmer', 'officer', 'moderator', 'admin', 'super_admin']) }).parse(c.body);
@@ -1258,7 +1315,7 @@ async function appReferences(store: Store, ask: { question?: string; sector?: st
   const want = {
     officers: on(/មន្ត្រី|officer|extension|អ្នកបច្ចេកទេស/i),
     market: on(/តម្លៃ|ទីផ្សារ|លក់|ទិញ|price|market|sell|buy/i),
-    opps: on(/ឥណទាន|កម្ចី|ជំនួយ|អាហារូបករណ៍|វគ្គ|បណ្តុះបណ្តាល|បណ្ដុះបណ្ដាល|គម្រោង|ឱកាស|credit|loan|grant|aid|scholarship|training|project|opportunit/i),
+    opps: on(/ឥណទាន|កម្ចី|ជំនួយ|អាហារូបករណ៍|ការងារ|job|វគ្គ|បណ្តុះបណ្តាល|បណ្ដុះបណ្ដាល|គម្រោង|ឱកាស|credit|loan|grant|aid|scholarship|training|project|opportunit/i),
     services: on(/សេវា|លិខិត|ប័ណ្ណ|អាជ្ញាប័ណ្ណ|ចុះបញ្ជី|ថ្លៃ|service|licen[cs]e|permit|certificate|regist|fee/i),
     coops: on(/សហគមន៍|សហករណ៍|coop/i),
     disasters: on(/គ្រោះ|ទឹកជំនន់|រាំងស្ងួត|ព្យុះ|បាក់ដី|disaster|flood|drought|storm|landslide/i),
