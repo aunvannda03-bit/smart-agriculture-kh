@@ -1666,6 +1666,12 @@ export const km = {
   'adm.accounts': "គណនីមន្ត្រី និងអ្នកប្រើប្រាស់",
   'splash.by': "អភិវឌ្ឍន៍ដោយ អូន វណ្ណដា",
   'ai.readingDoc': "កំពុងអានឯកសារ «{d}»…",
+  'dc.legal': "លិខិតបទដ្ឋានគតិយុត្ត",
+  'home.newItems': "មាន {n} ថ្មី",
+  'svc.pickDept': "ជ្រើសរើសស្ថាប័នផ្ដល់សេវា",
+  'svc.otherDept': "ស្ថាប័នផ្សេងៗ",
+  'svc.count': "{n} សេវា",
+  'svc.dept': "ស្ថាប័ន / ប្រភេទសេវា",
 } as const;
 
 export type MessageKey = keyof typeof km;

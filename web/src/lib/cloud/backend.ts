@@ -96,7 +96,7 @@ const soilBody = z.object({
   ecMethod: z.enum(['saturated_paste', '1:5', '1:2.5', 'other']).nullish(), nitrogen: optText(60), phosphorus: optText(60), potassium: optText(60),
   organicMatterPct: z.number().min(0).max(100).nullish(), texture: optText(60), notes: optText(2000),
 });
-const DOC_CATEGORIES = ['policy', 'officers', 'crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other'] as const;
+const DOC_CATEGORIES = ['legal', 'policy', 'officers', 'crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other'] as const;
 const docBody = z.object({
   // Required: Khmer title, category and date. Everything else is optional.
   titleKm: z.string().trim().min(2).max(200), titleEn: optText(200), summaryKm: optText(600), summaryEn: optText(600),
@@ -966,6 +966,17 @@ const marketContactBody = z.object({
   products: optText(300), provinceCode: z.enum(PROVINCE_CODES).nullish(), address: optText(300), contactName: optText(120), phone: optText(60),
   link: optUrl(), note: optText(3000), photo: z.string().max(160_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).nullish(),
 });
+/* "Something new" counters: each section has a number that goes up when something is added; the app
+   shows how many are new since the farmer last looked (like a notification badge). */
+async function bumpActivity(c: Call, section: 'market' | 'community'): Promise<Write> {
+  const d = await c.ctx.store.get(`activity/${section}`).catch(() => null);
+  return { type: 'set', path: `activity/${section}`, data: { seq: Number(d?.seq ?? 0) + 1, at: c.now.toISOString() } };
+}
+route('GET', '/activity', 'self:read', async (c) => {
+  const [m, k] = await Promise.all([c.ctx.store.get('activity/market').catch(() => null), c.ctx.store.get('activity/community').catch(() => null)]);
+  return { market: { seq: Number(m?.seq ?? 0), at: (m?.at as string) ?? null }, community: { seq: Number(k?.seq ?? 0), at: (k?.at as string) ?? null } };
+});
+
 route('GET', '/market/contacts', 'self:read', async (c) => ({
   contacts: (await c.ctx.store.query('marketContacts')).map(withId).sort((a, b) => String(a.name).localeCompare(String(b.name), 'km')),
 }));
@@ -974,7 +985,7 @@ route('POST', '/admin/market/contacts', 'knowledge:manage', async (c) => {
   const id = c.ctx.store.newId('marketContacts');
   const at = c.now.toISOString();
   const doc = { ...nulls(b), createdBy: c.uid, createdAt: at, updatedAt: at };
-  await c.ctx.store.commit([{ type: 'set', path: `marketContacts/${id}`, data: doc }, await audit(c, 'market_contact.created', 'marketContact', id)]);
+  await c.ctx.store.commit([{ type: 'set', path: `marketContacts/${id}`, data: doc }, await audit(c, 'market_contact.created', 'marketContact', id), await bumpActivity(c, 'market')]);
   c.setStatus(201);
   return { contact: { id, ...doc } };
 });
@@ -1011,7 +1022,7 @@ route('POST', '/admin/market/prices', 'knowledge:manage', async (c) => {
   const { price, ...b } = priceBody.parse(c.body);
   const id = c.ctx.store.newId('prices');
   const row = { ...nulls(b), priceMinor: toMinor(price, b.currency), createdBy: c.uid, isDemo: false, createdAt: c.now.toISOString() };
-  await c.ctx.store.commit([{ type: 'set', path: `prices/${id}`, data: row }, await audit(c, 'price.recorded', 'market_price', id, { product: b.product, source: b.source })]);
+  await c.ctx.store.commit([{ type: 'set', path: `prices/${id}`, data: row }, await audit(c, 'price.recorded', 'market_price', id, { product: b.product, source: b.source }), await bumpActivity(c, 'market')]);
   c.setStatus(201);
   return { price: { id, ...row, price } };
 });
@@ -1122,6 +1133,7 @@ route('POST', '/admin/market/listings/:id/moderate', 'content:moderate', async (
     { type: 'update', path: `listings/${id}`, data: patch },
     ...reports.map((r): Write => ({ type: 'update', path: `listings/${id}/reports/${r.id}`, data: { resolved: true } })),
     await audit(c, `listing.${decision === 'approve' ? 'approved' : 'rejected'}`, 'listing', id, { note: note ?? null }),
+    ...(decision === 'approve' ? [await bumpActivity(c, 'market')] : []),
   ]);
   await notify(c, l.sellerId as string, 'market', 'listing_moderated', decision === 'approve' ? 'notif.listingApproved' : 'notif.listingRejected', { title: l.title as string, note: note ?? '' }, '/market?tab=mine').catch(() => undefined);
   return { listing: presentListing({ id, ...l, ...patch }) };
@@ -1611,7 +1623,7 @@ route('POST', '/community/posts', 'self:write', async (c) => {
   const at = c.now.toISOString();
   const p = { authorId: c.uid, authorName: u.displayName ?? null, authorRole: publicRole(c.role), topic: b.topic, text: b.text, provinceCode: province,
     status: 'active', commentCount: 0, reportCount: 0, createdAt: at, updatedAt: at };
-  await c.ctx.store.commit([{ type: 'set', path: `posts/${id}`, data: p }]);
+  await c.ctx.store.commit([{ type: 'set', path: `posts/${id}`, data: p }, await bumpActivity(c, 'community')]);
   c.setStatus(201);
   return { post: presentPost({ id, ...p }, c.uid) };
 });

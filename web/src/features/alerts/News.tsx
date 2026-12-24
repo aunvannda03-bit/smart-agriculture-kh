@@ -109,7 +109,7 @@ function Slideshow({ items }: { items: FarmAlert[] }) {
 const ADVICE_ICON: Record<DayAdvice['kind'], JSX.Element> = {
   rain: <CloudRain size={18} aria-hidden />, wind: <Wind size={18} aria-hidden />, hot: <ThermometerSun size={18} aria-hidden />, good: <Sun size={18} aria-hidden />,
 };
-const ADVICE_TONE: Record<DayAdvice['kind'], string> = { rain: 'bg-sky-50 text-sky-800', wind: 'bg-harvest-50 text-harvest-800', hot: 'bg-alert-50 text-alert-700', good: 'bg-leaf-50 text-leaf-800' };
+const ADVICE_TONE: Record<DayAdvice['kind'], string> = { rain: 'bg-sky-50 text-sky-800', wind: 'bg-harvest-50 text-harvest-700', hot: 'bg-alert-50 text-alert-700', good: 'bg-leaf-50 text-leaf-800' };
 
 /** The app's own advice from the forecast: today, tomorrow and the days after. */
 export function WeatherAdviceCard() {

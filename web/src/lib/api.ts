@@ -68,7 +68,7 @@ export interface FinanceSummary {
   byCategory: { currency: Currency; kind: 'income' | 'expense'; category: TxCategory; total: number; count: number }[];
 }
 
-export type DocCategory = 'policy' | 'officers' | 'crops' | 'livestock' | 'aquaculture' | 'rubber' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'post_harvest' | 'water' | 'report' | 'other';
+export type DocCategory = 'legal' | 'policy' | 'officers' | 'crops' | 'livestock' | 'aquaculture' | 'rubber' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'post_harvest' | 'water' | 'report' | 'other';
 export type ReviewStatus = 'draft' | 'in_review' | 'approved' | 'archived';
 export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string | null; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null; pdfUrl?: string | null; subcategory?: string | null; thumbnail?: string | null; categoryOther?: string | null }
 export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null }
@@ -392,6 +392,7 @@ export const api = {
     update: (id: string, d: Record<string, unknown>) => request<{ account: Account }>(`/admin/accounts/${id}`, json('PATCH', d)),
     remove: (id: string) => request<{ ok: true }>(`/admin/accounts/${id}`, { method: 'DELETE' }),
   },
+  activity: () => request<{ market: { seq: number; at: string | null }; community: { seq: number; at: string | null } }>('/activity'),
   marketContacts: {
     list: () => request<{ contacts: MarketContact[] }>('/market/contacts'),
     create: (d: Record<string, unknown>) => request<{ contact: MarketContact }>('/admin/market/contacts', json('POST', d)),

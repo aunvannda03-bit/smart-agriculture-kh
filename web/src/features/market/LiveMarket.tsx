@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useSeenSection } from '../../lib/activity';
 import { useSearchParams } from 'react-router-dom';
 import { Flag, Phone, Plus, ShieldAlert, Store } from 'lucide-react';
 import { Page, PageHeader } from '../../components/layout/AppShell';
@@ -94,6 +95,7 @@ function SellSheet({ open, onClose, onSaved }: { open: boolean; onClose: () => v
 
 /** Market for signed-in users: sourced prices, moderated listings, own listings. */
 export function LiveMarketPage() {
+  useSeenSection('market');
   const { t, lang } = useI18n();
   const money = useMoneyFmt();
   const [params, setParams] = useSearchParams();

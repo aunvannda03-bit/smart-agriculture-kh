@@ -1,5 +1,8 @@
 import { Capacitor } from '@capacitor/core';
 import { useChat } from '../../features/assistant/chatStore';
+import { useActivityWatch } from '../../lib/activity';
+import { useAuth } from '../../lib/auth';
+import { cloudMode } from '../../lib/api';
 import clsx from 'clsx';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useRef, type ReactNode } from 'react';
@@ -181,6 +184,9 @@ function useAndroidBack() {
 export function AppShell() {
   const { pathname } = useLocation();
   useAndroidBack();
+  const auth = useAuth();
+  useActivityWatch(cloudMode && auth.status === 'signedIn');
+  useNotificationTaps();
   const tabBar = !NO_TAB_BAR.some((p) => pathname.startsWith(p));
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   return (
@@ -223,4 +229,19 @@ export function PageHeader({ title, subtitle, back, backTo, actions }: { title: 
       </div>
     </header>
   );
+}
+
+/** Tapping one of the app's phone notifications opens the page it is about. */
+function useNotificationTaps() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let remove: (() => void) | undefined;
+    void import('@capacitor/local-notifications').then(({ LocalNotifications }) =>
+      LocalNotifications.addListener('localNotificationActionPerformed', (a) => {
+        const route = (a.notification.extra as { route?: string } | undefined)?.route;
+        navigate(route ?? (a.notification.id >= 7100 && a.notification.id < 7200 ? '/weather' : '/'));
+      })).then((h) => { remove = () => void h.remove(); }).catch(() => undefined);
+    return () => remove?.();
+  }, [navigate]);
 }

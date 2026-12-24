@@ -1,12 +1,13 @@
 // Public services (entered by admins): name, category, fee in riel, how long it takes and how long it
 // stays valid. Farmers search by name, filter by category, and page through 10/20/30/50 at a time.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Banknote, CalendarCheck, Clock3, Filter, Landmark, Loader2, Pencil, Plus, ScrollText, Search, Trash2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Banknote, CalendarCheck, Clock3, Filter, Landmark, Loader2, Pencil, Plus, ScrollText, Search, Trash2, Beef, ChevronRight, Droplets, Fish, Scale, ShieldCheck, Sprout, Trees } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Button, Card, Skeleton } from '../../components/ui/primitives';
 import { ConfirmDialog, EmptyState, ErrorState } from '../../components/ui/states';
-import { Sheet, TextInput, inputCls } from '../../components/ui/form';
+import { SelectInput, Sheet, TextInput, inputCls } from '../../components/ui/form';
 import { useI18n } from '../../i18n/I18nProvider';
 import { api, type PublicService } from '../../lib/api';
 import { errorMessage, useAuth } from '../../lib/auth';
@@ -17,8 +18,22 @@ import { Pager } from '../library/LibraryPages';
 
 const PER_PAGE = [10, 20, 30, 50];
 
+/** The offices whose services are listed: shown first as cards; a service's category is one of them. */
+export const SERVICE_DEPARTMENTS = [
+  { name: 'រដ្ឋបាលព្រៃឈើ', en: 'Forestry Administration', icon: Trees, tone: 'bg-leaf-100 text-leaf-800' },
+  { name: 'រដ្ឋបាលជលផល', en: 'Fisheries Administration', icon: Fish, tone: 'bg-sky-100 text-sky-800' },
+  { name: 'នាយកដ្ឋានផលិតកម្មសត្វ និងបសុព្យាបាល', en: 'Department of Animal Production and Veterinary', icon: Beef, tone: 'bg-harvest-100 text-harvest-700' },
+  { name: 'នាយកដ្ឋាននីតិកម្មកសិកម្ម', en: 'Department of Agricultural Legislation', icon: Scale, tone: 'bg-alert-50 text-alert-700' },
+  { name: 'នាយកដ្ឋានកសិកម្ម', en: 'Department of Agriculture', icon: Sprout, tone: 'bg-leaf-100 text-leaf-800' },
+  { name: 'អគ្គនាយកដ្ឋានកៅស៊ូ (IRCC)', en: 'General Directorate of Rubber (IRCC)', icon: Droplets, tone: 'bg-cream-200 text-soil-700' },
+  { name: 'សមត្ថកិច្ចគ្រប់គ្រងសាយតេសកម្ពុជា', en: 'Cambodian Phytosanitary Authority', icon: ShieldCheck, tone: 'bg-sky-100 text-sky-800' },
+] as const;
+const OTHER = '__other';
+
 export function PublicServicesPage() {
-  const { t, n } = useI18n();
+  const [params, setParams] = useSearchParams();
+  const dept = params.get('c');
+  const { t, n, lang } = useI18n();
   const auth = useAuth();
   const live = auth.status === 'signedIn';
   const admin = live && auth.can('knowledge:manage');
@@ -32,18 +47,45 @@ export function PublicServicesPage() {
   const [deleting, setDeleting] = useState<PublicService | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const categories = useMemo(() => [...new Set((list.data ?? []).map((s) => s.category))].sort((a, b) => a.localeCompare(b, 'km')), [list.data]);
+  const known = SERVICE_DEPARTMENTS.map((d) => d.name as string);
+  const inDept = (s: PublicService) => (dept === OTHER ? !known.includes(s.category) : s.category === dept);
   const shown = useMemo(() => {
-    const rows = (list.data ?? []).filter((s) => !cat || s.category === cat);
+    const rows = (list.data ?? []).filter((s) => (!dept || inDept(s)) && (!cat || s.category === cat));
     return searchItems(rows, q, (s) => [s.name, s.category, s.office ?? '', s.note ?? ''].join(' ')).map((x) => x.item);
-  }, [list.data, cat, q]);
-  useEffect(() => setPage(1), [cat, q, perPage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list.data, cat, q, dept]);
+  useEffect(() => setPage(1), [cat, q, perPage, dept]);
+  const others = (list.data ?? []).filter((s) => !known.includes(s.category));
   const pages = Math.max(1, Math.ceil(shown.length / perPage));
   const current = Math.min(page, pages);
 
   if (!live) return <><PageHeader back title={t('svc.title')} /><Page className="pt-5"><Card><EmptyState icon={<ScrollText size={28} />} title={t('svc.title')} body={t('common.signInToUse')} /></Card></Page></>;
+  // First the offices as cards; a card opens its services.
+  if (!dept) return (
+    <>
+      <PageHeader back title={t('svc.title')} subtitle={t('svc.pickDept')}
+        actions={admin ? <Button size="icon" aria-label={t('svc.add')} onClick={() => setEditing('new')}><Plus size={22} aria-hidden /></Button> : undefined} />
+      <Page className="space-y-3 pb-10 pt-4">
+        {list.failed && <Card><ErrorState error={list.error} onRetry={list.reload} /></Card>}
+        {[...SERVICE_DEPARTMENTS.map((d) => ({ key: d.name as string, name: lang === 'en' ? d.en : d.name, Icon: d.icon, tone: d.tone as string, count: (list.data ?? []).filter((s) => s.category === d.name).length })),
+          ...(others.length ? [{ key: OTHER, name: t('svc.otherDept'), Icon: Landmark, tone: 'bg-cream-200 text-ink-soft', count: others.length }] : [])].map((d) => (
+          <button key={d.key} type="button" onClick={() => setParams({ c: d.key })} className="flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-card transition-shadow hover:shadow-lift">
+            <span className={clsx('flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl', d.tone)}><d.Icon size={28} aria-hidden /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-bold leading-normal">{d.name}</span>
+              <span className="block text-sm text-ink-muted">{list.data ? t('svc.count', { n: n(d.count) }) : '…'}</span>
+            </span>
+            <ChevronRight size={20} className="shrink-0 text-leaf-700" aria-hidden />
+          </button>
+        ))}
+      </Page>
+      {admin && editing && <ServiceSheet service={editing === 'new' ? null : editing} categories={categories} defaultCategory="" onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
+    </>
+  );
+  const deptName = dept === OTHER ? t('svc.otherDept') : (lang === 'en' ? SERVICE_DEPARTMENTS.find((d) => d.name === dept)?.en : undefined) ?? dept;
   return (
     <>
-      <PageHeader back title={t('svc.title')} subtitle={t('svc.subtitle')}
+      <PageHeader back title={deptName} subtitle={t('svc.title')}
         actions={admin ? <Button size="icon" aria-label={t('svc.add')} onClick={() => setEditing('new')}><Plus size={22} aria-hidden /></Button> : undefined} />
       <Page className="space-y-4 pb-10 pt-4">
         <div ref={top} className="flex scroll-mt-24 gap-2">
@@ -52,13 +94,15 @@ export function PublicServicesPage() {
             <Search size={20} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-faint" aria-hidden />
             <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={t('svc.search')} className={clsx(inputCls, 'pl-11')} />
           </label>
-          <label className="flex h-12 shrink-0 items-center gap-1 rounded-2xl border border-line bg-white pl-3 pr-2 text-sm font-semibold text-leaf-800">
-            <Filter size={16} aria-hidden /><span className="sr-only">{t('svc.category')}</span>
-            <select value={cat} onChange={(e) => setCat(e.target.value)} className="max-w-[8rem] truncate bg-transparent focus:outline-none focus-visible:ring-0">
-              <option value="">{t('svc.allCategories')}</option>
-              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </label>
+          {dept === OTHER && categories.filter((c) => !known.includes(c)).length > 1 && (
+            <label className="flex h-12 shrink-0 items-center gap-1 rounded-2xl border border-line bg-white pl-3 pr-2 text-sm font-semibold text-leaf-800">
+              <Filter size={16} aria-hidden /><span className="sr-only">{t('svc.category')}</span>
+              <select value={cat} onChange={(e) => setCat(e.target.value)} className="max-w-[8rem] truncate bg-transparent focus:outline-none focus-visible:ring-0">
+                <option value="">{t('svc.allCategories')}</option>
+                {categories.filter((c) => !known.includes(c)).map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+          )}
         </div>
         {list.failed && <Card><ErrorState error={list.error} onRetry={list.reload} /></Card>}
         {!list.data && !list.failed && <div className="space-y-3"><Skeleton className="h-32" /><Skeleton className="h-32" /></div>}
@@ -108,7 +152,7 @@ export function PublicServicesPage() {
           </>
         )}
       </Page>
-      {admin && editing && <ServiceSheet service={editing === 'new' ? null : editing} categories={categories} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
+      {admin && editing && <ServiceSheet service={editing === 'new' ? null : editing} categories={categories} defaultCategory={dept === OTHER ? '' : dept} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
       <ConfirmDialog open={!!deleting} danger title={t('adm.deleteTitle')} body={t('adm.deleteBody')} confirmLabel={t('form.delete')}
         onCancel={() => setDeleting(null)}
         onConfirm={async () => { const id = deleting!.id; setDeleting(null); await api.publicServices.remove(id).catch(() => undefined); list.reload(); }} />
@@ -116,10 +160,10 @@ export function PublicServicesPage() {
   );
 }
 
-function ServiceSheet({ service, categories, onClose, onSaved }: { service: PublicService | null; categories: string[]; onClose: () => void; onSaved: () => void }) {
+function ServiceSheet({ service, categories, defaultCategory, onClose, onSaved }: { service: PublicService | null; categories: string[]; defaultCategory: string; onClose: () => void; onSaved: () => void }) {
   const { t, lang } = useI18n();
   const [f, setF] = useState({
-    name: service?.name ?? '', category: service?.category ?? '', fee: service?.feeRiel != null ? String(service.feeRiel) : '', feeText: service?.feeText ?? '',
+    name: service?.name ?? '', category: service?.category ?? (defaultCategory || SERVICE_DEPARTMENTS[0].name), fee: service?.feeRiel != null ? String(service.feeRiel) : '', feeText: service?.feeText ?? '',
     duration: service?.duration ?? '', validity: service?.validity ?? '', office: service?.office ?? '', note: service?.note ?? '',
   });
   const [busy, setBusy] = useState(false);
@@ -142,8 +186,8 @@ function ServiceSheet({ service, categories, onClose, onSaved }: { service: Publ
       <form onSubmit={save} className="space-y-4" noValidate>
         <TextInput label={t('svc.name')} value={f.name} maxLength={200} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <div>
-          <TextInput label={t('svc.category')} value={f.category} maxLength={80} list="svc-cats" onChange={(e) => setF({ ...f, category: e.target.value })} />
-          <datalist id="svc-cats">{categories.map((c) => <option key={c} value={c} />)}</datalist>
+          <SelectInput label={t('svc.dept')} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}
+            options={[...SERVICE_DEPARTMENTS.map((d) => ({ value: d.name as string, label: d.name as string })), ...categories.filter((c) => !SERVICE_DEPARTMENTS.some((d) => d.name === c)).map((c) => ({ value: c, label: c }))]} />
         </div>
         <TextInput label={t('svc.feeRiel')} optional inputMode="numeric" value={f.fee} onChange={(e) => setF({ ...f, fee: e.target.value })} />
         <TextInput label={t('svc.feeText')} optional value={f.feeText} maxLength={120} onChange={(e) => setF({ ...f, feeText: e.target.value })} />

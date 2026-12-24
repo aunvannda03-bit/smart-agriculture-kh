@@ -87,10 +87,7 @@ export const SECTORS: KSector[] = [
     id: 'rubber', km: 'កៅស៊ូ', en: 'Rubber', flat: true,
     topics: [],
     groups: [{ id: 'rubber', km: 'កៅស៊ូ', en: 'Rubber', items: [
-      i('technique', 'បច្ចេកទេសដាំដុះកៅស៊ូ', 'Growing techniques'), i('variety', 'ការជ្រើសរើសពូជកៅស៊ូ', 'Choosing clones'),
-      i('planting', 'ការរៀបចំដី និងដាំកៅស៊ូ', 'Land preparation and planting'), i('care', 'ការថែទាំ និងដាក់ជី', 'Care and fertilizer'),
-      i('protection', 'ការការពារជំងឺ និងសត្វល្អិត', 'Disease and pest protection'), i('tapping', 'បច្ចេកទេសចៀរជ័រកៅស៊ូ', 'Tapping'),
-      i('processing', 'ការប្រមូលផល និងកែច្នៃជ័រកៅស៊ូ', 'Collecting and processing latex'), i('market', 'ទីផ្សារ និងតម្លៃកៅស៊ូ', 'Market and prices'),
+      i('technique', 'បច្ចេកទេសដាំដុះកៅស៊ូ', 'Growing techniques'), i('market', 'ទីផ្សារ និងតម្លៃកៅស៊ូ', 'Market and prices'),
     ] }],
   },
 ];
@@ -110,7 +107,7 @@ export const allItems = (s: KSector) => s.groups.flatMap((g) => g.items);
 export const label = (l: Label, lang: string) => (lang === 'km' ? l.km : l.en);
 
 /** Library categories, with the knowledge items as sub-categories for the four sectors. */
-export const DOC_CATS = ['policy', 'officers', 'crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other'] as const;
+export const DOC_CATS = ['legal', 'policy', 'officers', 'crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other'] as const;
 const CAT_SECTOR: Record<string, SectorId> = { crops: 'cultivation', livestock: 'livestock', aquaculture: 'aquaculture', rubber: 'rubber' };
 /** Sub-categories for a library category, grouped as in the knowledge structure (empty if none). */
 export function subcategoriesFor(cat: string): { group: Label; items: KItem[] }[] {

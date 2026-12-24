@@ -1,4 +1,5 @@
 // Farmer community (Phase 5): questions and experience from farmers, with replies marked when they come
+import { useSeenSection } from '../../lib/activity';
 // from an officer or staff. Not verified advice — the page says so. Three reports hide a post until a
 // moderator decides.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -75,6 +76,7 @@ function PostCard({ p, onDelete }: { p: CommunityPost; onDelete?: () => void }) 
 }
 
 export function CommunityPage() {
+  useSeenSection('community');
   const { t, lang } = useI18n();
   const auth = useAuth();
   const live = auth.status === 'signedIn';

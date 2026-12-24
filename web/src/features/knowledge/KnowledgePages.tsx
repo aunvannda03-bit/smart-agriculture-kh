@@ -78,11 +78,12 @@ function PhotoCard({ to, title, sub, photo, look, badge, admin, onPhoto, onRemov
             : <span className="flex h-full w-full items-center justify-center text-white/90 [&>svg]:h-16 [&>svg]:w-16" aria-hidden>{look.icon}</span>}
           <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 to-transparent" aria-hidden />
           <span className="absolute bottom-3 left-3 right-3 flex">
-            <span className="inline-flex max-w-full items-center gap-2 rounded-full bg-leaf-900/80 py-1.5 pl-1.5 pr-4 text-white backdrop-blur-sm">
+            <span className="inline-flex max-w-full items-center gap-2 rounded-[1.4rem] bg-leaf-900/80 py-1.5 pl-1.5 pr-4 text-white backdrop-blur-sm">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 [&>svg]:h-5 [&>svg]:w-5" aria-hidden>{look.icon}</span>
               <span className="min-w-0">
-                <span className="block truncate text-base font-bold leading-tight">{title}</span>
-                {sub && <span className="block truncate text-xs text-white/80">{sub}</span>}
+                {/* Khmer letters reach below the line: normal line height, wrap to 2 lines, nothing cut. */}
+                <span className="line-clamp-2 block py-0.5 text-base font-bold leading-normal">{title}</span>
+                {sub && <span className="block truncate pb-0.5 text-xs leading-normal text-white/80">{sub}</span>}
               </span>
             </span>
           </span>

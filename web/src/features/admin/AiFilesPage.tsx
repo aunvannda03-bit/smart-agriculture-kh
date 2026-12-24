@@ -125,7 +125,7 @@ export function AiFilesPage() {
           {running
             ? <Button variant="secondary" onClick={() => { stop.current = true; }}><Loader2 size={18} className="animate-spin" aria-hidden />{t('aif.stop')}</Button>
             : <Button disabled={!todo.length} onClick={() => void run(todo)}><Sparkles size={18} aria-hidden />{t('aif.readAll', { n: n(todo.length) })}</Button>}
-          {waitMsg && <p role="status" className="rounded-xl bg-harvest-50 px-3 py-2 text-sm font-semibold text-harvest-800">{waitMsg}</p>}
+          {waitMsg && <p role="status" className="rounded-xl bg-harvest-50 px-3 py-2 text-sm font-semibold text-harvest-700">{waitMsg}</p>}
           <p className="text-xs text-ink-muted">{t('aif.note')}</p>
         </Card>
         <div className="flex gap-2">

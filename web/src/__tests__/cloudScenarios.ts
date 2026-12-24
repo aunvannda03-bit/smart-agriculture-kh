@@ -807,6 +807,16 @@ export function scenarios(env: Env) {
       expect(r.pdf).toMatchObject({ title: 'បច្ចេកទេសដាំកៅស៊ូ' });
     });
 
+    it('counts new things in the market and the community', async () => {
+      await farmer('a1'); await setRole('a1', 'admin');
+      const a = as(person('a1'));
+      const f = await farmer('f1');
+      expect((await f.get('/activity')).body).toMatchObject({ market: { seq: 0 }, community: { seq: 0 } });
+      await a.post('/admin/market/contacts', { name: 'Rice buyer' });
+      await f.post('/community/posts', { topic: 'crops', text: 'ស្រូវខ្ញុំស្លឹកលឿង តើត្រូវធ្វើម៉េច?' });
+      expect((await f.get('/activity')).body).toMatchObject({ market: { seq: 1 }, community: { seq: 1 } });
+    });
+
     it('answers a greeting without looking anything up', async () => {
       const f = await farmer('f1');
       expect((await f.post('/ai/start', { question: 'Hi' })).body.references).toEqual([]);

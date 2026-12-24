@@ -1667,4 +1667,10 @@ export const en: Record<MessageKey, string> = {
   'adm.accounts': "Officer and user accounts",
   'splash.by': "Developed by Oun Vannda",
   'ai.readingDoc': "Reading the document “{d}”…",
+  'dc.legal': "Legal documents",
+  'home.newItems': "{n} new",
+  'svc.pickDept': "Choose the office",
+  'svc.otherDept': "Other offices",
+  'svc.count': "{n} services",
+  'svc.dept': "Office / service type",
 };

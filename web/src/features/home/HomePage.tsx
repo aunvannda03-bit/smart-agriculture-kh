@@ -13,6 +13,7 @@ import { demoAnimals, demoCrops, demoTips } from '../../data/demo';
 import { useAuth } from '../../lib/auth';
 import { apiEnabled, cloudMode } from '../../lib/api';
 import { HomeNews } from '../alerts/News';
+import { useNewCount } from '../../lib/activity';
 import { useFarmer } from '../../lib/useFarmer';
 import { AnimalCard, CropCard, TasksCard, WeatherCard } from '../farm/widgets';
 import { LiveWeatherCard } from '../weather/weather';
@@ -156,14 +157,23 @@ function AskHero() {
 }
 
 function QuickActions() {
-  const { t } = useI18n();
+  const { t, n } = useI18n();
+  // How many things are new in the market and the community since the farmer last looked.
+  const fresh: Record<string, number> = { '/market': useNewCount('market'), '/community': useNewCount('community') };
   return (
     <section aria-labelledby="quick-title">
       <SectionHeader id="quick-title" title={t('home.quick')} />
       <div className="grid grid-cols-4 gap-x-2 gap-y-4 sm:gap-4">
         {QUICK_ACTIONS.map((a) => (
           <Link key={a.key} to={a.to} className="group flex flex-col items-center gap-2 rounded-2xl p-1 text-center">
-            <IconTile tone={a.tone} size="lg" className="transition-transform group-hover:-translate-y-0.5 group-active:scale-95 sm:h-16 sm:w-16">{a.icon}</IconTile>
+            <span className="relative">
+              <IconTile tone={a.tone} size="lg" className="transition-transform group-hover:-translate-y-0.5 group-active:scale-95 sm:h-16 sm:w-16">{a.icon}</IconTile>
+              {(fresh[a.to] ?? 0) > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-alert-600 px-1.5 text-xs font-bold text-white ring-2 ring-cream" aria-label={t('home.newItems', { n: fresh[a.to] })}>
+                  {fresh[a.to] > 99 ? '99+' : n(fresh[a.to])}
+                </span>
+              )}
+            </span>
             <span className="text-xs font-semibold leading-snug text-ink-soft sm:text-sm">{t(a.key)}</span>
           </Link>
         ))}

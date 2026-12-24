@@ -229,7 +229,7 @@ service cloud.firestore {
       allow create: if active() && data().authorId == uid() && data().status == 'active'
         && data().commentCount == 0 && data().reportCount == 0
         && data().authorName == me().get('displayName', null) && data().authorRole == publicRole()
-        && data().topic in ['policy', 'officers', 'crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other', 'market', 'fish', 'water_soil'] && str(data().text, 2000)
+        && data().topic in ['legal', 'policy', 'officers', 'crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other', 'market', 'fish', 'water_soil'] && str(data().text, 2000)
         && data().keys().hasOnly(['authorId', 'authorName', 'authorRole', 'topic', 'text', 'provinceCode', 'status', 'commentCount', 'reportCount', 'createdAt', 'updatedAt']);
       allow update: if
         // The author takes it down (also when deleting their account).
@@ -320,6 +320,12 @@ service cloud.firestore {
     match /marketContacts/{contactId} {
       allow read: if active();
       allow write: if isAdmin();
+    }
+    // "Something new" counters (market, community): anyone active may add one, nothing else.
+    match /activity/{section} {
+      allow read: if active();
+      allow create: if active() && section in ['market', 'community'] && data().keys().hasOnly(['seq', 'at']) && data().seq == 1;
+      allow update: if active() && data().keys().hasOnly(['seq', 'at']) && data().seq == resource.data.seq + 1;
     }
     match /knowledgePhotos/{photoId} {
       allow read: if active();
