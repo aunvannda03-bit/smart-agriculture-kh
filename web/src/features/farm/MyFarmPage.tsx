@@ -133,7 +133,7 @@ export function MyFarmPage() {
 
   return (
     <>
-      <PageHeader title={t('farm.title')} />
+      <PageHeader back backTo="/" title={t('farm.title')} />
       <Page wide className="space-y-5 pt-5">
         <Segmented<Tab>
           label={t('farm.title')}

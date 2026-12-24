@@ -1,9 +1,18 @@
 // Typed client for the Smart Agriculture API.
 // The access token lives in memory only; the refresh token is an httpOnly cookie the browser manages.
-// With no VITE_API_URL the app runs in demo mode with no network calls.
+// Three modes:
+// - server: VITE_API_URL set — the Fastify API (server/).
+// - Firebase: no server, Firebase configured — the same API answered from Cloud Firestore (lib/cloud),
+//   like the Digital Care app. Nothing to host.
+// - demo: neither — sample data on the device, no accounts.
+import type { AgriStats } from '../data/agriStats';
+import { firebaseEnabled } from './firebase';
 
 export const API_URL: string = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
-export const apiEnabled = API_URL.length > 0;
+export const serverMode = API_URL.length > 0;
+export const cloudMode = !serverMode && firebaseEnabled;
+/** Accounts are available (server or Firebase). */
+export const apiEnabled = serverMode || cloudMode;
 export const GOOGLE_CLIENT_ID: string = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
 
 export type Role = 'farmer' | 'officer' | 'moderator' | 'admin' | 'super_admin';
@@ -59,18 +68,54 @@ export interface FinanceSummary {
   byCategory: { currency: Currency; kind: 'income' | 'expense'; category: TxCategory; total: number; count: number }[];
 }
 
-export type DocCategory = 'crops' | 'livestock' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'aquaculture' | 'post_harvest' | 'water' | 'other';
+export type DocCategory = 'legal' | 'policy' | 'officers' | 'crops' | 'livestock' | 'aquaculture' | 'rubber' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'post_harvest' | 'water' | 'report' | 'other';
 export type ReviewStatus = 'draft' | 'in_review' | 'approved' | 'archived';
-export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null }
+export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string | null; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null; pdfUrl?: string | null; subcategory?: string | null; thumbnail?: string | null; categoryOther?: string | null }
 export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null }
-export interface Officer { id: string; name: string; title: string; organization: string; provinceCode: string; district: string | null; commune: string | null; expertise: string[]; phone: string | null; email: string | null; officeAddress: string | null; verifiedAt: string | null; status?: 'pending' | 'verified' | 'rejected'; createdBy?: string | null; verificationSource?: string }
+export interface Officer { id: string; name: string; title: string; organization: string; provinceCode: string; district: string | null; commune: string | null; expertise: string[]; phone: string | null; email: string | null; officeAddress: string | null; verifiedAt: string | null; status?: 'pending' | 'verified' | 'rejected'; createdBy?: string | null; verificationSource?: string; photo?: string | null; communes?: string[]; workingHours?: string | null; canReceiveCases?: boolean }
 export type CaseType = 'crop_problem' | 'animal_health' | 'outbreak' | 'poisoning' | 'mass_deaths' | 'other';
 export type CaseStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 export interface FarmCase { id: string; farmerId: string; provinceCode: string; type: CaseType; title: string; description: string; urgent: boolean; status: CaseStatus; createdAt: string; updatedAt: string }
 export interface CaseMessage { id: string; authorRole: 'farmer' | 'officer'; body: string; createdAt: string }
-export interface MarketPrice { id: string; product: string; productKm: string; productEn: string | null; market: string; provinceCode: string | null; unit: string; price: number; currency: Currency; observedOn: string; source: string; sourceKind: 'official' | 'market_survey' | 'other'; sourceUrl: string | null; isDemo: boolean }
+export interface MarketPrice { id: string; category?: DocCategory | null; product: string; productKm: string; productEn: string | null; market: string; provinceCode: string | null; unit: string; price: number; currency: Currency; observedOn: string; source: string; sourceKind: 'official' | 'market_survey' | 'other'; sourceUrl: string | null; isDemo: boolean }
 export type ListingStatus = 'pending' | 'active' | 'rejected' | 'sold' | 'removed';
 export interface Listing { id: string; title: string; description: string | null; quantity: number; unit: string; price: number | null; currency: Currency; provinceCode: string; district: string | null; status: ListingStatus; moderationNote: string | null; reportCount: number; createdAt: string; sellerName?: string | null; sellerPhone?: string | null; mine?: boolean; reports?: { reason: string; details: string | null }[] }
+export type PostTopic = DocCategory | 'market' | 'fish' | 'water_soil';
+export interface CommunityPost { id: string; topic: PostTopic; text: string; provinceCode: string | null; authorName: string | null; authorRole: 'farmer' | 'officer' | 'staff'; status: 'active' | 'hidden' | 'removed'; commentCount: number; reportCount: number; createdAt: string; mine: boolean; reports?: { reason: string; details: string | null }[]; match?: 'exact' | 'similar' }
+export interface CommunityComment { id: string; text: string; authorName: string | null; authorRole: 'farmer' | 'officer' | 'staff'; status: string; createdAt: string; mine: boolean }
+export interface AdminStats { users: { total: number; newThisWeek: number; guests: number; byRole: Record<string, number> }; cases: { open: number; urgent: number; thisWeek: number }; queues: { listings: number; documents: number; officers: number; posts: number } }
+export interface AuditEntry { id: string; action: string; targetType: string; targetId: string; metadata: Record<string, unknown>; createdAt: string; actorName: string | null }
+export type DisasterType = 'heavy_rain' | 'flood' | 'landslide' | 'storm' | 'drought';
+export type DisasterSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type DisasterStatus = 'pending' | 'reviewing' | 'verified' | 'unconfirmed' | 'resolved';
+export interface DisasterReport {
+  id: string; type: DisasterType; severity: DisasterSeverity; provinceCode: string; district: string | null; commune: string | null; village: string | null;
+  lat: number | null; lng: number | null; description: string; photos: string[]; thumb: string | null; videoUrl: string | null;
+  status: DisasterStatus; published: boolean; reviewNote: string | null; reporterName: string | null; mine: boolean; createdAt: string; updatedAt: string;
+}
+export type CoopType = 'vegetables' | 'rice' | 'mango' | 'banana' | 'pepper' | 'pineapple' | 'fruit' | 'livestock' | 'fishery' | 'cash_crops' | 'mixed' | 'other';
+export interface Coop { id: string; name: string; provinceCode: string; district: string | null; commune: string | null; village: string | null; type: CoopType; typeOther: string | null; memberCount: number; products: string[]; contactName: string | null; contactPhone: string | null; description: string | null; joinInfo: string | null; photo: string | null; establishedYear: number | null; status: 'active' | 'archived' }
+export interface CoopNews { id: string; title: string; body: string; createdAt: string }
+export interface CoopApplication { id: string; coopId: string; coopName: string; userId: string; name: string; phone: string; village: string | null; message: string | null; status: 'pending' | 'approved' | 'rejected' | 'withdrawn'; note: string | null; createdAt: string; decidedAt: string | null }
+export type AlertKind = 'announcement' | 'weather' | 'heavy_rain' | 'flood' | 'landslide' | 'storm' | 'drought' | 'pest' | 'disease' | 'livestock' | 'market' | 'tip' | 'other';
+export interface FarmAlert { id: string; title: string; body: string; kind: AlertKind; severity: 'info' | 'warning' | 'danger'; provinces: string[]; validUntil: string | null; source: string | null; sourceUrl: string | null; status: 'active' | 'archived'; createdAt: string;
+  cover?: string | null; imageCount?: number; pdfUrl?: string | null; audioUrl?: string | null; durationSec?: number | null }
+export interface KnowledgeArticle { id: string; sector: string; item: string; topic: string; bodyKm: string; bodyEn: string | null; images: string[]; pdfUrl: string | null; source: string | null; updatedAt: string }
+export interface AiSource { col: 'library' | 'knowledgeEntries' | 'knowledge'; id: string; title: string; pdfUrl: string; chars: number; by: 'ai' | 'pdf' | null; indexed: boolean }
+export interface SpeciesInfo { id: string; kind: 'plant' | 'animal'; nameKm: string; aliases: string[]; nameEn: string | null; scientific: string | null; category: string | null; html?: string; text: string; cover: string | null; imageCount: number; updatedAt: string }
+export interface Account { id: string; username: string | null; displayName: string | null; role: 'farmer' | 'officer'; status: string; phone: string | null; provinceCode: string | null; officerProvinces: string[]; officerDistrict: string | null; officerCommune: string | null; createdAt: string; lastLoginAt: string | null }
+export interface MarketContact { id: string; name: string; kind: 'wholesaler' | 'buyer' | 'exporter' | 'processor' | 'collector' | 'other'; category: DocCategory | null; products: string | null; provinceCode: string | null; address: string | null; contactName: string | null; phone: string | null; link: string | null; note: string | null; photo: string | null }
+export interface PublicService { id: string; name: string; category: string; feeRiel: number | null; feeText: string | null; duration: string | null; validity: string | null; office: string | null; note: string | null; updatedAt: string }
+export type KnowledgeEntryKind = 'article' | 'pdf' | 'audio' | 'image';
+export interface KnowledgeEntry {
+  id: string; sector: string; item: string; topic: string; kind: KnowledgeEntryKind; title: string; publishedOn: string;
+  thumb: string | null; pdfUrl: string | null; audioUrl: string | null; durationSec: number | null; source: string | null;
+  imageCount?: number; excerpt?: string | null; images?: string[]; body?: string | null; createdAt: string; updatedAt: string;
+}
+export type OpportunityType = 'credit' | 'aid' | 'scholarship' | 'training' | 'market' | 'project';
+export interface Opportunity { id: string; type: OpportunityType; title: string; organization: string; description: string; provinces: string[]; deadline: string | null; contactName: string | null; contactPhone: string | null; link: string | null; photo?: string | null; pdfUrl: string | null; status: 'active' | 'archived'; createdAt: string }
+export interface AiReference { kind: 'knowledge' | 'library' | 'community'; title: string; text: string }
+export interface AiHistoryMessage { id: string; role: 'user' | 'assistant'; text: string; hadPhoto: boolean; createdAt: string }
 export interface AppNotification { id: string; kind: string; titleKey: string; params: Record<string, string>; link: string | null; readAt: string | null; createdAt: string }
 export interface NotificationPrefs { tasks: boolean; weather: boolean; cases: boolean; market: boolean; quietStart: string | null; quietEnd: string | null }
 
@@ -84,6 +129,14 @@ export const setAccessToken = (t: string | null) => { accessToken = t; };
 export const hasAccessToken = () => accessToken !== null;
 
 async function raw(path: string, init: RequestInit = {}): Promise<Response> {
+  if (cloudMode) {
+    try {
+      const { cloudFetch } = await import('./cloud/client');
+      return await cloudFetch(path, init);
+    } catch {
+      throw new ApiError(0, 'network_error');
+    }
+  }
   const headers = new Headers(init.headers);
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
   if (init.body && typeof init.body === 'string') headers.set('Content-Type', 'application/json');
@@ -96,6 +149,7 @@ async function raw(path: string, init: RequestInit = {}): Promise<Response> {
 
 /** Exchange the refresh cookie for a new access token. Concurrent callers share one request. */
 export function refreshSession(): Promise<boolean> {
+  if (cloudMode) return import('./cloud/client').then((m) => m.cloudSignedIn()).catch(() => false);
   refreshing ??= (async () => {
     try {
       const res = await raw('/auth/refresh', { method: 'POST' });
@@ -134,12 +188,19 @@ export const api = {
     accessToken = r.accessToken;
     return r;
   },
+  /** Exchanges a Firebase ID token (Google or phone sign-in done by Firebase) for our own session. */
+  async firebaseSignIn(idToken: string) {
+    const r = await request<{ accessToken: string; isNewUser: boolean; needsOnboarding: boolean }>('/auth/firebase', json('POST', { idToken }));
+    accessToken = r.accessToken;
+    return r;
+  },
   async logout() {
     try { await request('/auth/logout', json('POST')); } finally { accessToken = null; }
   },
   me: () => request<Me>('/me'),
   updateAccount: (data: { displayName?: string; lang?: 'km' | 'en' }) => request<Me>('/me', json('PATCH', data)),
   onboarding: (data: Record<string, unknown>) => request<Me>('/me/onboarding', json('POST', data)),
+  setLocation: (latitude: number | null, longitude: number | null) => request<{ ok: true }>('/me/location', json('PUT', { latitude, longitude })),
   updateProfile: (data: Record<string, unknown>) => request<Me>('/me/profile', json('PUT', data)),
   setConsent: (type: ConsentType, granted: boolean) => request<{ consents: Me['consents'] }>('/me/consents', json('POST', { type, granted })),
   tasks: (q = '') => request<{ tasks: ApiTask[] }>(`/me/tasks${q}`),
@@ -192,11 +253,12 @@ export const api = {
   library: (q = '') => request<{ documents: DocSummary[] }>(`/library${q}`),
   doc: (id: string) => request<{ document: Doc; bookmarked: boolean }>(`/library/${id}`),
   bookmarks: () => request<{ documents: DocSummary[] }>('/library/bookmarks'),
+  setDocThumbnail: (id: string, thumbnail: string, pdfText?: string | null) => request<{ ok: true }>(`/admin/library/${id}/thumbnail`, json('PUT', { thumbnail, ...(pdfText ? { pdfText } : {}) })),
   setBookmark: (id: string, on: boolean) => request<{ bookmarked: boolean }>(`/library/${id}/bookmark`, json(on ? 'PUT' : 'DELETE')),
-  officers: (province?: string) => request<{ officers: Officer[] }>(`/officers${province ? `?province=${province}` : ''}`),
+  officers: (province?: string, district?: string) => request<{ officers: Officer[] }>(`/officers?${new URLSearchParams(Object.entries({ province, district }).filter(([, v]) => v) as [string, string][]).toString()}`),
   cases: () => request<{ cases: FarmCase[] }>('/cases'),
   caseDetail: (id: string) => request<{ case: FarmCase; messages: CaseMessage[]; viewerRole: 'farmer' | 'officer'; farmer?: { name: string | null; phone: string | null } }>(`/cases/${id}`),
-  createCase: (d: { type: CaseType; title: string; description: string }) => request<{ case: FarmCase }>('/cases', json('POST', d)),
+  createCase: (d: { type: CaseType; title: string; description: string; officerId?: string | null }) => request<{ case: FarmCase }>('/cases', json('POST', d)),
   caseMessage: (id: string, body: string) => request<{ message: CaseMessage }>(`/cases/${id}/messages`, json('POST', { body })),
   caseStatus: (id: string, status: CaseStatus) => request<{ case: FarmCase }>(`/cases/${id}/status`, json('PATCH', { status })),
   officerCases: () => request<{ cases: FarmCase[] }>('/officer/cases'),
@@ -221,7 +283,130 @@ export const api = {
     listings: (status = 'pending') => request<{ listings: Listing[] }>(`/admin/market/listings?status=${status}`),
     moderate: (id: string, decision: 'approve' | 'reject', note?: string) => request<{ listing: Listing }>(`/admin/market/listings/${id}/moderate`, json('POST', { decision, note })),
     addPrice: (d: Record<string, unknown>) => request<{ price: MarketPrice }>('/admin/market/prices', json('POST', d)),
+    // Edit / delete (Firebase mode and server). Edits go back through review by a second person.
+    editDoc: (id: string, d: Record<string, unknown>) => request<{ document: Doc }>(`/admin/library/${id}`, json('PATCH', d)),
+    deleteDoc: (id: string) => request<{ ok: true }>(`/admin/library/${id}`, { method: 'DELETE' }),
+    editOfficer: (id: string, d: Record<string, unknown>) => request<{ officer: Officer }>(`/admin/officers/${id}`, json('PATCH', d)),
+    deleteOfficer: (id: string) => request<{ ok: true }>(`/admin/officers/${id}`, { method: 'DELETE' }),
+    prices: () => request<{ prices: MarketPrice[] }>('/admin/market/prices'),
+    editPrice: (id: string, d: Record<string, unknown>) => request<{ price: MarketPrice }>(`/admin/market/prices/${id}`, json('PATCH', d)),
+    deletePrice: (id: string) => request<{ ok: true }>(`/admin/market/prices/${id}`, { method: 'DELETE' }),
   },
+  // Community (Phase 5, Firebase mode)
+  community: {
+    posts: (p: { topic?: string; province?: string; q?: string } = {}) => request<{ posts: CommunityPost[] }>(`/community/posts?${new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString()}`),
+    post: (id: string) => request<{ post: CommunityPost; comments: CommunityComment[] }>(`/community/posts/${id}`),
+    create: (d: { topic: PostTopic; text: string }) => request<{ post: CommunityPost }>('/community/posts', json('POST', d)),
+    comment: (id: string, text: string) => request<{ comment: CommunityComment }>(`/community/posts/${id}/comments`, json('POST', { text })),
+    remove: (id: string) => request<{ ok: true }>(`/community/posts/${id}`, { method: 'DELETE' }),
+    removeComment: (id: string, cid: string) => request<{ ok: true }>(`/community/posts/${id}/comments/${cid}`, { method: 'DELETE' }),
+    report: (id: string, reason: string, details?: string) => request<{ ok: true; hidden: boolean }>(`/community/posts/${id}/report`, json('POST', { reason, details: details || null })),
+    queue: (status = 'hidden') => request<{ posts: CommunityPost[] }>(`/admin/community?status=${status}`),
+    moderate: (id: string, decision: 'restore' | 'remove', note?: string) => request<{ ok: true }>(`/admin/community/${id}/moderate`, json('POST', { decision, note: note || null })),
+  },
+  coops: {
+    list: (p: { province?: string; district?: string; type?: string; q?: string } = {}) => request<{ coops: Coop[] }>(`/coops?${new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString()}`),
+    get: (id: string) => request<{ coop: Coop; news: CoopNews[]; application: CoopApplication | null }>(`/coops/${id}`),
+    mine: () => request<{ applications: CoopApplication[] }>('/coops/mine'),
+    apply: (id: string, d: { name: string; phone: string; village?: string | null; message?: string | null }) => request<{ application: CoopApplication }>(`/coops/${id}/apply`, json('POST', d)),
+    withdraw: (applicationId: string) => request<{ ok: true }>(`/coops/applications/${applicationId}/withdraw`, json('POST', {})),
+    adminList: () => request<{ coops: Coop[] }>('/admin/coops'),
+    create: (d: Record<string, unknown>) => request<{ coop: Coop }>('/admin/coops', json('POST', d)),
+    edit: (id: string, d: Record<string, unknown>) => request<{ coop: Coop }>(`/admin/coops/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/coops/${id}`, { method: 'DELETE' }),
+    addNews: (id: string, d: { title: string; body: string }) => request<{ news: CoopNews }>(`/admin/coops/${id}/news`, json('POST', d)),
+    removeNews: (id: string, newsId: string) => request<{ ok: true }>(`/admin/coops/${id}/news/${newsId}`, { method: 'DELETE' }),
+    applications: (status = 'pending') => request<{ applications: CoopApplication[] }>(`/admin/coop-applications?status=${status}`),
+    decide: (id: string, decision: 'approve' | 'reject', note?: string) => request<{ ok: true }>(`/admin/coop-applications/${id}/decide`, json('POST', { decision, note: note || null })),
+  },
+  publicServices: {
+    list: () => request<{ services: PublicService[] }>('/public-services'),
+    create: (d: Record<string, unknown>) => request<{ service: PublicService }>('/admin/public-services', json('POST', d)),
+    update: (id: string, d: Record<string, unknown>) => request<{ service: PublicService }>(`/admin/public-services/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/public-services/${id}`, { method: 'DELETE' }),
+  },
+  knowledgeEntries: {
+    list: (sector: string, item: string) => request<{ entries: KnowledgeEntry[] }>(`/knowledge/entries?sector=${sector}&item=${item}`),
+    get: (id: string) => request<{ entry: KnowledgeEntry & { images: string[]; body: string | null } }>(`/knowledge/entries/${id}`),
+    create: (d: Record<string, unknown>) => request<{ entry: KnowledgeEntry }>('/admin/knowledge/entries', json('POST', d)),
+    update: (id: string, d: Record<string, unknown>) => request<{ entry: KnowledgeEntry }>(`/admin/knowledge/entries/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/knowledge/entries/${id}`, { method: 'DELETE' }),
+    setCover: (id: string, thumb: string, pdfText?: string | null) => request<{ ok: true }>(`/admin/knowledge/entries/${id}/cover`, json('PUT', { thumb, ...(pdfText ? { pdfText } : {}) })),
+  },
+  knowledge: {
+    list: (sector: string, item?: string) => request<{ articles: KnowledgeArticle[] }>(`/knowledge?sector=${sector}${item ? `&item=${item}` : ''}`),
+    save: (d: Record<string, unknown>) => request<{ article: KnowledgeArticle }>('/admin/knowledge', json('PUT', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/knowledge/${id}`, { method: 'DELETE' }),
+  },
+  disasters: {
+    list: (p: { type?: string; province?: string } = {}) => request<{ reports: DisasterReport[] }>(`/disasters?${new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString()}`),
+    mine: () => request<{ reports: DisasterReport[] }>('/disasters/mine'),
+    get: (id: string) => request<{ report: DisasterReport }>(`/disasters/${id}`),
+    create: (d: Record<string, unknown>) => request<{ report: DisasterReport }>('/disasters', json('POST', d)),
+    withdraw: (id: string) => request<{ ok: true }>(`/disasters/${id}`, { method: 'DELETE' }),
+    adminList: (status = '') => request<{ reports: DisasterReport[] }>(`/admin/disasters${status ? `?status=${status}` : ''}`),
+    review: (id: string, d: { status: Exclude<DisasterStatus, 'pending'>; note?: string | null; publish?: boolean }) => request<{ ok: true; published: boolean }>(`/admin/disasters/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/disasters/${id}`, { method: 'DELETE' }),
+  },
+  stats: {
+    get: () => request<{ stats: AgriStats; saved: boolean }>('/stats/agri'),
+    save: (d: AgriStats) => request<{ stats: AgriStats; saved: boolean }>('/admin/stats/agri', json('PUT', d)),
+  },
+  opportunities: {
+    list: (type?: string, all = false) => request<{ opportunities: Opportunity[] }>(`/opportunities?${new URLSearchParams({ ...(type ? { type } : {}), ...(all ? { all: '1' } : {}) }).toString()}`),
+    get: (id: string) => request<{ opportunity: Opportunity }>(`/opportunities/${id}`),
+    adminList: () => request<{ opportunities: Opportunity[] }>('/admin/opportunities'),
+    create: (d: Record<string, unknown>) => request<{ opportunity: Opportunity }>('/admin/opportunities', json('POST', d)),
+    edit: (id: string, d: Record<string, unknown>) => request<{ opportunity: Opportunity }>(`/admin/opportunities/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/opportunities/${id}`, { method: 'DELETE' }),
+  },
+  aiHistory: {
+    get: () => request<{ messages: AiHistoryMessage[] }>('/ai/history'),
+    add: (messages: { role: 'user' | 'assistant'; text: string; hadPhoto?: boolean }[]) => request<{ ok: true }>('/ai/history', json('POST', { messages })),
+    clear: () => request<{ ok: true }>('/ai/history', { method: 'DELETE' }),
+  },
+  alerts: {
+    list: () => request<{ alerts: FarmAlert[] }>('/alerts'),
+    get: (id: string) => request<{ alert: FarmAlert; images: string[] }>(`/alerts/${id}`),
+    adminList: () => request<{ alerts: FarmAlert[] }>('/admin/alerts'),
+    create: (d: Record<string, unknown>) => request<{ alert: FarmAlert }>('/admin/alerts', json('POST', d)),
+    edit: (id: string, d: Record<string, unknown>) => request<{ alert: FarmAlert }>(`/admin/alerts/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/alerts/${id}`, { method: 'DELETE' }),
+  },
+  adminStats: () => request<AdminStats>('/admin/stats'),
+  adminAudit: () => request<{ entries: AuditEntry[] }>('/admin/audit'),
+  // AI consultant (Firebase mode): allowance + farm context, then the app asks Gemini itself.
+  knowledgePhotos: (sector: string) => request<{ photos: Record<string, string> }>(`/knowledge/photos?sector=${encodeURIComponent(sector)}`),
+  setKnowledgePhoto: (sector: string, item: string, image: string) => request<{ ok: true }>(`/admin/knowledge/photos/${sector}/${item}`, json('PUT', { image })),
+  removeKnowledgePhoto: (sector: string, item: string) => request<{ ok: true }>(`/admin/knowledge/photos/${sector}/${item}`, { method: 'DELETE' }),
+  species: {
+    list: () => request<{ species: SpeciesInfo[] }>('/species'),
+    get: (id: string) => request<{ species: SpeciesInfo; images: string[] }>(`/species/${id}`),
+    create: (d: Record<string, unknown>) => request<{ species: SpeciesInfo }>('/admin/species', json('POST', d)),
+    update: (id: string, d: Record<string, unknown>) => request<{ species: SpeciesInfo }>(`/admin/species/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/species/${id}`, { method: 'DELETE' }),
+  },
+  accounts: {
+    list: () => request<{ accounts: Account[] }>('/admin/accounts'),
+    create: (d: Record<string, unknown>) => request<{ account: Account }>('/admin/accounts', json('POST', d)),
+    update: (id: string, d: Record<string, unknown>) => request<{ account: Account }>(`/admin/accounts/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/accounts/${id}`, { method: 'DELETE' }),
+  },
+  activity: () => request<{ market: { seq: number; at: string | null }; community: { seq: number; at: string | null } }>('/activity'),
+  marketContacts: {
+    list: () => request<{ contacts: MarketContact[] }>('/market/contacts'),
+    create: (d: Record<string, unknown>) => request<{ contact: MarketContact }>('/admin/market/contacts', json('POST', d)),
+    update: (id: string, d: Record<string, unknown>) => request<{ contact: MarketContact }>(`/admin/market/contacts/${id}`, json('PATCH', d)),
+    remove: (id: string) => request<{ ok: true }>(`/admin/market/contacts/${id}`, { method: 'DELETE' }),
+  },
+  aiSources: () => request<{ sources: AiSource[] }>('/admin/ai/sources'),
+  setAiSourceText: (col: string, id: string, text: string, by: 'ai' | 'pdf', index?: { summary: string; keywords: string[] } | null) =>
+    request<{ ok: true; chars: number }>(`/admin/ai/sources/${col}/${encodeURIComponent(id)}`, json('PUT', { text, by, ...(index ?? {}) })),
+  migrateAiText: () => request<{ moved: number }>('/admin/ai/migrate', { method: 'POST' }),
+  aiStatus: () => request<{ dailyLimit: number; used: number; remaining: number; models?: string[] }>('/ai/status'),
+  aiStart: (ask: { question?: string; sector?: string; item?: string; topic?: string } = {}) => request<{ models: string[]; context: import('./cloud/backend').FarmContext | null; references?: AiReference[]; pdf?: { title: string; url: string } | null; remaining: number }>('/ai/start', json('POST', ask)),
+  adminAiConfig: () => request<{ config: { model: string; dailyLimit: number } }>('/admin/ai-config'),
+  setAdminAiConfig: (config: { model: string; dailyLimit: number }) => request<{ config: { model: string; dailyLimit: number } }>('/admin/ai-config', json('PUT', config)),
   adminUsers: (q = '') => request<{ total: number; users: AdminUser[] }>(`/admin/users?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   setRole: (id: string, role: Role) => request<{ id: string; role: Role }>(`/admin/users/${id}/role`, json('PATCH', { role })),
 };

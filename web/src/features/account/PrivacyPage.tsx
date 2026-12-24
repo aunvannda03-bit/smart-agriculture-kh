@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CircleCheck, Download, LogIn, LogOut, MapPin, ShieldCheck, Sparkles, Trash2, UserRound } from 'lucide-react';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, IconTile, Toggle } from '../../components/ui/primitives';
 import { Notice } from '../../components/ui/states';
+import { TextInput } from '../../components/ui/form';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
-import { api, apiEnabled } from '../../lib/api';
+import { api, apiEnabled, cloudMode } from '../../lib/api';
+import { GuestSignInCard } from './GuestSignIn';
 import { errorMessage, useAuth } from '../../lib/auth';
 import { useAppState } from '../../lib/AppState';
 import { formatLongDate, toKhmerDigits } from '../../lib/format';
@@ -38,8 +40,10 @@ export function PrivacyPage() {
   const { me } = auth;
   const identity = me.user.phone
     ? (lang === 'km' ? toKhmerDigits(prettyPhone(me.user.phone)) : prettyPhone(me.user.phone))
-    : me.user.email ?? 'Google';
-  const confirmsByEmail = !me.user.phone;
+    : me.user.email ?? (cloudMode ? t('privacy.guest') : 'Google');
+  // A Firebase guest account: no phone, no email yet.
+  const guest = cloudMode && !me.user.phone && !me.user.email;
+  const confirmsByEmail = !me.user.phone && !guest;
   const terms = me.consents.terms_privacy;
   const location = !!me.consents.location?.granted;
 
@@ -96,6 +100,8 @@ export function PrivacyPage() {
               <LogOut size={18} aria-hidden /><span className="hidden sm:inline">{t('privacy.signOut')}</span>
             </Button>
           </Card>
+          {guest && <div className="mt-3"><GuestSignInCard /></div>}
+          {auth.me.user.email?.endsWith('@accounts.smartagri.app') && <ChangePassword />}
         </section>
 
         <section aria-labelledby="consent-title">
@@ -145,12 +151,12 @@ export function PrivacyPage() {
           ) : (
             <div className="mt-4 space-y-3 rounded-2xl bg-alert-50 p-4" role="group" aria-labelledby="del-title">
               <p id="del-title" className="font-bold text-alert-700">{t('privacy.deleteConfirmTitle')}</p>
-              <p className="text-sm text-alert-700">{confirmsByEmail ? t('privacy.deleteConfirmEmail') : t('privacy.deleteConfirmBody')}</p>
+              <p className="text-sm text-alert-700">{guest ? t('privacy.deleteConfirmGuest') : confirmsByEmail ? t('privacy.deleteConfirmEmail') : t('privacy.deleteConfirmBody')}</p>
               <label htmlFor="confirm-phone" className="sr-only">{confirmsByEmail ? 'Email' : t('auth.phoneLabel')}</label>
-              <input id="confirm-phone" type={confirmsByEmail ? 'email' : 'tel'} inputMode={confirmsByEmail ? 'email' : 'tel'} autoCapitalize="none" value={confirmPhone} onChange={(e) => setConfirmPhone(e.target.value)} placeholder={confirmsByEmail ? 'name@gmail.com' : '012 345 678'} className="h-12 w-full rounded-2xl border border-alert-100 bg-white px-4 text-base focus:border-alert-500 focus:outline-none" />
+              <input id="confirm-phone" type={guest ? 'text' : confirmsByEmail ? 'email' : 'tel'} inputMode={guest ? 'text' : confirmsByEmail ? 'email' : 'tel'} autoCapitalize="none" value={confirmPhone} onChange={(e) => setConfirmPhone(e.target.value)} placeholder={guest ? (lang === 'km' ? 'លុប' : 'DELETE') : confirmsByEmail ? 'name@gmail.com' : '012 345 678'} className="h-12 w-full rounded-2xl border border-alert-100 bg-white px-4 text-base focus:border-alert-500 focus:outline-none" />
               <div className="flex gap-2">
                 <Button variant="secondary" block onClick={() => { setDeleting(false); setConfirmPhone(''); }}>{t('common.cancel')}</Button>
-                <Button variant="danger" block disabled={busy || (confirmsByEmail ? !confirmPhone.includes('@') : confirmPhone.replace(/\D/g, '').length < 8)} onClick={deleteAccount}>{t('privacy.delete')}</Button>
+                <Button variant="danger" block disabled={busy || (guest ? confirmPhone.trim().length < 3 : confirmsByEmail ? !confirmPhone.includes('@') : confirmPhone.replace(/\D/g, '').length < 8)} onClick={deleteAccount}>{t('privacy.delete')}</Button>
               </div>
             </div>
           )}
@@ -158,5 +164,33 @@ export function PrivacyPage() {
         {error && <p role="alert" className="rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700">{error}</p>}
       </Page>
     </>
+  );
+}
+
+/** Accounts made by an admin (user name + password): the person sets their own password. */
+function ChangePassword() {
+  const { t, lang } = useI18n();
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setMsg(null);
+    try {
+      const { firebaseChangePassword } = await import('../../lib/firebase');
+      await firebaseChangePassword(cur, next);
+      setCur(''); setNext(''); setMsg({ ok: true, text: t('pw.done') });
+    } catch (er) { setMsg({ ok: false, text: errorMessage(lang, er) }); } finally { setBusy(false); }
+  };
+  return (
+    <Card className="mt-3 p-4">
+      <form onSubmit={save} className="space-y-3" noValidate>
+        <p className="font-bold">{t('pw.title')}</p>
+        <TextInput label={t('pw.current')} type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} />
+        <TextInput label={t('pw.next')} type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+        {msg && <p role="status" className={msg.ok ? 'rounded-xl bg-leaf-50 px-3 py-2 text-sm font-semibold text-leaf-800' : 'rounded-xl bg-alert-50 px-3 py-2 text-sm font-semibold text-alert-700'}>{msg.text}</p>}
+        <Button type="submit" block disabled={busy || cur.length < 6 || next.length < 6}>{t('pw.title')}</Button>
+      </form>
+    </Card>
   );
 }

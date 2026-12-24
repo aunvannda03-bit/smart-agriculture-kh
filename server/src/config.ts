@@ -21,12 +21,16 @@ const schema = z
     SMS_PROVIDER: z.enum(['dev', 'none']).default('none'),
     // OAuth client ID(s) from Google Cloud Console; comma-separated (web, later Android). Empty = Google sign-in off.
     GOOGLE_CLIENT_IDS: z.string().default(''),
+    // Firebase project ID (Project settings → General). Set = sign-in with Firebase Auth (Google + phone SMS) is on.
+    FIREBASE_PROJECT_ID: z.string().regex(/^[a-z0-9-]{4,40}$/, 'Firebase project IDs are lowercase letters, digits and dashes').optional().or(z.literal('')),
     // Weather: 'none' keeps the "not connected" state; 'open-meteo' calls Open-Meteo (key only for commercial use).
     WEATHER_PROVIDER: z.enum(['none', 'open-meteo']).default('none'),
     WEATHER_API_KEY: z.string().optional(),
     WEATHER_BASE_URL: z.string().url().optional(), // self-hosted Open-Meteo; empty = Open-Meteo's public API
     CORS_ORIGINS: z.string().default('http://localhost:5173'),
     COOKIE_SECURE: bool.default('true'),
+    // 'none' is needed when the Android app (origin https://localhost) talks to the API on another domain.
+    COOKIE_SAMESITE: z.enum(['lax', 'none']).default('lax'),
     TRUST_PROXY: bool.default('false'),
     UPLOAD_DIR: z.string().default('./uploads'),
     UPLOAD_MAX_MB: z.coerce.number().positive().max(20).default(5),
@@ -36,6 +40,9 @@ const schema = z
   .superRefine((c, ctx) => {
     if (c.DB_DRIVER === 'pg' && !c.DATABASE_URL) {
       ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'DATABASE_URL is required when DB_DRIVER=pg' });
+    }
+    if (c.COOKIE_SAMESITE === 'none' && !c.COOKIE_SECURE) {
+      ctx.addIssue({ code: 'custom', path: ['COOKIE_SAMESITE'], message: 'COOKIE_SAMESITE=none requires COOKIE_SECURE=true' });
     }
     if (c.NODE_ENV === 'production') {
       // The dev SMS provider returns codes in API responses: never allowed in production.

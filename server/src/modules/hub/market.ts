@@ -59,6 +59,22 @@ export async function marketRoutes(app: FastifyInstance, deps: AppDeps) {
     reply.code(201);
     return { price: row };
   });
+  app.get('/admin/market/prices', { preHandler: requireAuth('knowledge:manage') }, async () => ({
+    prices: (await db.select().from(marketPrices).orderBy(desc(marketPrices.observedOn), desc(marketPrices.createdAt)).limit(300))
+      .map(({ priceMinor, ...r }) => ({ ...r, price: fromMinor(priceMinor, r.currency) })),
+  }));
+  app.patch('/admin/market/prices/:id', { preHandler: requireAuth('knowledge:manage') }, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const { price, ...body } = priceBody.partial().parse(req.body);
+    const [cur] = await db.select().from(marketPrices).where(eq(marketPrices.id, id)).limit(1);
+    if (!cur) throw notFound();
+    const currency = body.currency ?? cur.currency;
+    const amount = price ?? (fromMinor(cur.priceMinor, cur.currency) as number);
+    const [row] = await db.update(marketPrices).set({ ...body, priceMinor: toMinor(amount, currency) }).where(eq(marketPrices.id, id)).returning();
+    await audit(db, { actorId: uid(req), action: 'price.edited', targetType: 'market_price', targetId: id, metadata: { product: row.product } });
+    const { priceMinor: _m, ...rest } = row;
+    return { price: { ...rest, price: amount } };
+  });
   app.delete('/admin/market/prices/:id', { preHandler: requireAuth('knowledge:manage') }, async (req) => {
     const { id } = idParam.parse(req.params);
     const [row] = await db.delete(marketPrices).where(eq(marketPrices.id, id)).returning({ id: marketPrices.id });

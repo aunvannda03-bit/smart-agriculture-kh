@@ -7,6 +7,7 @@ import { audit, smsMessage } from '../../lib/services';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { REFRESH_COOKIE } from '../../plugins/auth';
 import type { AppDeps } from '../../app';
+import type { GoogleIdentity } from '../../lib/google';
 
 const OTP_TTL_MS = 5 * 60_000;
 const OTP_COOLDOWN_MS = 60_000;
@@ -52,17 +53,8 @@ export async function authRoutes(app: FastifyInstance, deps: AppDeps) {
     };
   }
 
-  /* Sign in with Google (ID token from Google Identity Services) */
-  app.post('/google', { config: { rateLimit: { max: 30, timeWindow: '10 minutes' } } }, async (req, reply) => {
-    const { credential } = z.object({ credential: z.string().min(20).max(4096) }).parse(req.body);
-    if (!deps.google) throw new AppError(503, 'google_not_configured', 'Google sign-in is not configured on the server');
-    let id;
-    try {
-      id = await deps.google(credential);
-    } catch {
-      throw new AppError(401, 'invalid_google_token');
-    }
-
+  /** Finds the account for a verified Google identity, linking or creating it as needed. */
+  async function userFromGoogle(id: GoogleIdentity, method: 'google' | 'firebase_google') {
     let [user] = await db.select().from(users).where(eq(users.googleSub, id.sub)).limit(1);
     let isNewUser = false;
     if (!user && id.emailAuthoritative && id.email) {
@@ -70,7 +62,7 @@ export async function authRoutes(app: FastifyInstance, deps: AppDeps) {
       const [byEmail] = await db.select().from(users).where(eq(users.email, id.email)).limit(1);
       if (byEmail && !byEmail.googleSub) {
         [user] = await db.update(users).set({ googleSub: id.sub, updatedAt: new Date() }).where(eq(users.id, byEmail.id)).returning();
-        await audit(db, { actorId: user.id, action: 'user.google_linked', targetType: 'user', targetId: user.id });
+        await audit(db, { actorId: user.id, action: 'user.google_linked', targetType: 'user', targetId: user.id, metadata: { method } });
       }
     }
     if (!user) {
@@ -81,8 +73,50 @@ export async function authRoutes(app: FastifyInstance, deps: AppDeps) {
         displayName: id.name,
       }).returning();
       isNewUser = true;
-      await audit(db, { actorId: user.id, action: 'user.registered', targetType: 'user', targetId: user.id, metadata: { method: 'google' } });
+      await audit(db, { actorId: user.id, action: 'user.registered', targetType: 'user', targetId: user.id, metadata: { method } });
     }
+    return { user, isNewUser };
+  }
+
+  /** Finds or creates the account for a phone number that has just been proven (OTP or Firebase). */
+  async function userFromPhone(phone: string, method: 'phone' | 'firebase_phone') {
+    let [user] = await db.select().from(users).where(eq(users.phone, phone)).limit(1);
+    let isNewUser = false;
+    if (!user) {
+      [user] = await db.insert(users).values({ phone }).returning();
+      isNewUser = true;
+      await audit(db, { actorId: user.id, action: 'user.registered', targetType: 'user', targetId: user.id, metadata: { method } });
+    }
+    return { user, isNewUser };
+  }
+
+  /* Sign in with Google (ID token from Google Identity Services) */
+  app.post('/google', { config: { rateLimit: { max: 30, timeWindow: '10 minutes' } } }, async (req, reply) => {
+    const { credential } = z.object({ credential: z.string().min(20).max(4096) }).parse(req.body);
+    if (!deps.google) throw new AppError(503, 'google_not_configured', 'Google sign-in is not configured on the server');
+    let id;
+    try {
+      id = await deps.google(credential);
+    } catch {
+      throw new AppError(401, 'invalid_google_token');
+    }
+    const { user, isNewUser } = await userFromGoogle(id, 'google');
+    return completeLogin(user, req, reply, isNewUser);
+  });
+
+  /* Sign in with Firebase Authentication (Google account or phone number verified by Firebase) */
+  app.post('/firebase', { config: { rateLimit: { max: 30, timeWindow: '10 minutes' } } }, async (req, reply) => {
+    const { idToken } = z.object({ idToken: z.string().min(20).max(8192) }).parse(req.body);
+    if (!deps.firebase) throw new AppError(503, 'firebase_not_configured', 'Firebase sign-in is not configured on the server');
+    let id;
+    try {
+      id = await deps.firebase(idToken);
+    } catch {
+      throw new AppError(401, 'invalid_firebase_token');
+    }
+    const { user, isNewUser } = id.provider === 'google'
+      ? await userFromGoogle(id.google, 'firebase_google')
+      : await userFromPhone(parsePhone(id.phone), 'firebase_phone');
     return completeLogin(user, req, reply, isNewUser);
   });
 
@@ -133,13 +167,7 @@ export async function authRoutes(app: FastifyInstance, deps: AppDeps) {
     }
     await db.update(otpChallenges).set({ consumedAt: new Date() }).where(eq(otpChallenges.id, challenge.id));
 
-    let [user] = await db.select().from(users).where(eq(users.phone, phone)).limit(1);
-    let isNewUser = false;
-    if (!user) {
-      [user] = await db.insert(users).values({ phone }).returning();
-      isNewUser = true;
-      await audit(db, { actorId: user.id, action: 'user.registered', targetType: 'user', targetId: user.id, metadata: { method: 'phone' } });
-    }
+    const { user, isNewUser } = await userFromPhone(phone, 'phone');
     return completeLogin(user, req, reply, isNewUser);
   });
 

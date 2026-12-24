@@ -11,6 +11,7 @@ import type { Db } from './db/client';
 import { AppError } from './lib/core';
 import type { FileStorage, SmsProvider } from './lib/services';
 import type { GoogleVerifier } from './lib/google';
+import type { FirebaseVerifier } from './lib/firebase';
 import type { WeatherProvider } from './lib/weather';
 import { fieldRoutes } from './modules/field/routes';
 import { libraryRoutes, notificationRoutes } from './modules/hub/library';
@@ -28,12 +29,13 @@ export interface AppDeps {
   sms: SmsProvider;
   storage: FileStorage;
   google: GoogleVerifier | null;
+  firebase: FirebaseVerifier | null;
   weather: WeatherProvider | null;
   tokens: TokenService;
   requireAuth: RequireAuth;
 }
 
-export async function buildApp(opts: { config: Config; db: Db; sms: SmsProvider; storage: FileStorage; google?: GoogleVerifier | null; weather?: WeatherProvider | null }): Promise<FastifyInstance> {
+export async function buildApp(opts: { config: Config; db: Db; sms: SmsProvider; storage: FileStorage; google?: GoogleVerifier | null; firebase?: FirebaseVerifier | null; weather?: WeatherProvider | null }): Promise<FastifyInstance> {
   const { config } = opts;
   const app = Fastify({
     trustProxy: config.TRUST_PROXY,
@@ -46,7 +48,7 @@ export async function buildApp(opts: { config: Config; db: Db; sms: SmsProvider;
   });
 
   const tokens = new TokenService(config);
-  const deps: AppDeps = { ...opts, google: opts.google ?? null, weather: opts.weather ?? null, tokens, requireAuth: makeGuard(opts.db, tokens) };
+  const deps: AppDeps = { ...opts, google: opts.google ?? null, firebase: opts.firebase ?? null, weather: opts.weather ?? null, tokens, requireAuth: makeGuard(opts.db, tokens) };
 
   app.decorateRequest('auth', null);
   await app.register(helmet);
@@ -71,7 +73,7 @@ export async function buildApp(opts: { config: Config; db: Db; sms: SmsProvider;
 
   app.get('/health', { config: { rateLimit: false } }, async () => {
     await opts.db.execute(sql`select 1`);
-    return { status: 'ok', sms: opts.sms.name, google: !!opts.google, weather: opts.weather?.name ?? null };
+    return { status: 'ok', sms: opts.sms.name, google: !!opts.google, firebase: !!opts.firebase, weather: opts.weather?.name ?? null };
   });
 
   await app.register(async (api) => {

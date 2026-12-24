@@ -83,6 +83,14 @@ export async function officerRoutes(app: FastifyInstance, deps: AppDeps) {
     await audit(db, { actorId: uid(req), action: 'officer.edited', targetType: 'officer', targetId: id });
     return { officer: o };
   });
+  app.delete('/admin/officers/:id', { preHandler: verify }, async (req) => {
+    const { id } = idParam.parse(req.params);
+    await db.update(cases).set({ officerId: null }).where(eq(cases.officerId, id));
+    const [o] = await db.delete(officers).where(eq(officers.id, id)).returning({ id: officers.id, name: officers.name });
+    if (!o) throw notFound();
+    await audit(db, { actorId: uid(req), action: 'officer.deleted', targetType: 'officer', targetId: id, metadata: { name: o.name } });
+    return { ok: true };
+  });
   app.post('/admin/officers/:id/verify', { preHandler: verify }, async (req) => {
     const { id } = idParam.parse(req.params);
     const [o] = await db.select().from(officers).where(eq(officers.id, id)).limit(1);
