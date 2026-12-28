@@ -169,7 +169,7 @@ export function scenarios(env: Env) {
       }) as unknown as typeof fetch;
       const w = (await as(person('f1'), fake).get('/me/weather')).body;
       expect(url).toContain('latitude=12.250');
-      expect(w.location).toEqual({ basis: 'province', provinceCode: 'KCH' });
+      expect(w.location).toEqual({ basis: 'province', provinceCode: 'KCH', lat: null, lng: null });
       expect(w.advice).toEqual(['wind_no_spray', 'dry_spell']);
       const down = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
       expect((await as(person('f1'), down).get('/me/weather')).body.error).toBe('weather_unavailable');

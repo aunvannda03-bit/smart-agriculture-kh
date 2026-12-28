@@ -1435,7 +1435,7 @@ export const en: Record<MessageKey, string> = {
   'wx.shareSub': "Get the weather for exactly where you are (not the provincial capital). The location is kept in your profile and you can stop any time.",
   'wx.shareLocation': "Share location",
   'wx.gpsOn': "Using your current location",
-  'wx.gpsOnSub': "Update it when you are somewhere else.",
+  'wx.gpsOnSub': "Update it when you are somewhere else. Tap “Stop” to go back to the place you chose.",
   'wx.updateLocation': "Update location",
   'wx.stopLocation': "Stop",
   'kl.editGuides': "Edit the guide for each topic",
@@ -1673,4 +1673,7 @@ export const en: Record<MessageKey, string> = {
   'svc.otherDept': "Other offices",
   'svc.count': "{n} services",
   'svc.dept': "Office / service type",
+  'dc.statistics': "Statistics and data",
+  'svc.feeHint': "A number or words, e.g. 50,000 riel, free, 1% of the value",
+  'wx.basis.current': "Your current location, near {p} ({c})",
 };

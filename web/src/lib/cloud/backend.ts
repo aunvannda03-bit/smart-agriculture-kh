@@ -96,7 +96,7 @@ const soilBody = z.object({
   ecMethod: z.enum(['saturated_paste', '1:5', '1:2.5', 'other']).nullish(), nitrogen: optText(60), phosphorus: optText(60), potassium: optText(60),
   organicMatterPct: z.number().min(0).max(100).nullish(), texture: optText(60), notes: optText(2000),
 });
-const DOC_CATEGORIES = ['legal', 'policy', 'officers', 'crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'report', 'other'] as const;
+const DOC_CATEGORIES = ['legal', 'policy', 'officers', 'crops', 'livestock', 'aquaculture', 'rubber', 'diseases', 'pests', 'soil', 'fertilizer', 'pesticide_safety', 'organic', 'post_harvest', 'water', 'statistics', 'report', 'other'] as const;
 const docBody = z.object({
   // Required: Khmer title, category and date. Everything else is optional.
   titleKm: z.string().trim().min(2).max(200), titleEn: optText(200), summaryKm: optText(600), summaryEn: optText(600),
@@ -569,7 +569,7 @@ route('GET', '/me/weather', 'self:read', async (c) => {
   } catch {
     throw new HttpError(502, 'weather_unavailable', 'The weather provider did not respond');
   }
-  return { ...data, location: { basis, provinceCode: p?.provinceCode ?? null }, advice: fieldAdvice(data) };
+  return { ...data, location: { basis, provinceCode: p?.provinceCode ?? null, lat: basis === 'farm_gps' ? lat : null, lng: basis === 'farm_gps' ? lng : null }, advice: fieldAdvice(data) };
 });
 
 /* ---------------- Water and soil ---------------- */

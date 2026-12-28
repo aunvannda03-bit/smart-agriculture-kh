@@ -163,19 +163,21 @@ export function PublicServicesPage() {
 function ServiceSheet({ service, categories, defaultCategory, onClose, onSaved }: { service: PublicService | null; categories: string[]; defaultCategory: string; onClose: () => void; onSaved: () => void }) {
   const { t, lang } = useI18n();
   const [f, setF] = useState({
-    name: service?.name ?? '', category: service?.category ?? (defaultCategory || SERVICE_DEPARTMENTS[0].name), fee: service?.feeRiel != null ? String(service.feeRiel) : '', feeText: service?.feeText ?? '',
+    name: service?.name ?? '', category: service?.category ?? (defaultCategory || SERVICE_DEPARTMENTS[0].name), fee: service?.feeRiel != null ? (service.feeText ? `${service.feeRiel} ៛ – ${service.feeText}` : String(service.feeRiel)) : service?.feeText ?? '',
     duration: service?.duration ?? '', validity: service?.validity ?? '', office: service?.office ?? '', note: service?.note ?? '',
   });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const save = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null);
-    const fee = f.fee.replace(/[,\s៛]/g, '');
+    // The fee is a number of riel ("50000", "៥០ ០០០ ៛") or words ("ឥតគិតថ្លៃ", "1% នៃតម្លៃ"): both are fine.
+    const feeRaw = f.fee.trim();
+    const digits = feeRaw.replace(/[០-៩]/g, (d) => String(d.charCodeAt(0) - 0x17e0)).replace(/[,\s៛]|រៀល/g, '');
+    const feeNum = /^\d+(\.\d+)?$/.test(digits) ? Number(digits) : null;
     if (f.name.trim().length < 2 || !f.category.trim()) { setMsg(t('svc.required')); return; }
-    if (fee && !Number.isFinite(Number(fee))) { setMsg(t('svc.badFee')); return; }
     setBusy(true);
     try {
-      const body = { name: f.name.trim(), category: f.category.trim(), feeRiel: fee ? Number(fee) : null, feeText: f.feeText.trim() || null, duration: f.duration.trim() || null,
+      const body = { name: f.name.trim(), category: f.category.trim(), feeRiel: feeNum, feeText: feeNum == null && feeRaw ? feeRaw.slice(0, 120) : null, duration: f.duration.trim() || null,
         validity: f.validity.trim() || null, office: f.office.trim() || null, note: f.note.trim() || null };
       if (service) await api.publicServices.update(service.id, body); else await api.publicServices.create(body);
       onSaved();
@@ -189,8 +191,7 @@ function ServiceSheet({ service, categories, defaultCategory, onClose, onSaved }
           <SelectInput label={t('svc.dept')} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}
             options={[...SERVICE_DEPARTMENTS.map((d) => ({ value: d.name as string, label: d.name as string })), ...categories.filter((c) => !SERVICE_DEPARTMENTS.some((d) => d.name === c)).map((c) => ({ value: c, label: c }))]} />
         </div>
-        <TextInput label={t('svc.feeRiel')} optional inputMode="numeric" value={f.fee} onChange={(e) => setF({ ...f, fee: e.target.value })} />
-        <TextInput label={t('svc.feeText')} optional value={f.feeText} maxLength={120} onChange={(e) => setF({ ...f, feeText: e.target.value })} />
+        <TextInput label={t('svc.fee')} optional help={t('svc.feeHint')} value={f.fee} maxLength={120} onChange={(e) => setF({ ...f, fee: e.target.value })} />
         <div className="grid grid-cols-2 gap-3">
           <TextInput label={t('svc.duration')} optional value={f.duration} maxLength={120} placeholder={t('svc.durationPh')} onChange={(e) => setF({ ...f, duration: e.target.value })} />
           <TextInput label={t('svc.validity')} optional value={f.validity} maxLength={120} placeholder={t('svc.validityPh')} onChange={(e) => setF({ ...f, validity: e.target.value })} />

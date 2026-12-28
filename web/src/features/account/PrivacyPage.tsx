@@ -13,6 +13,7 @@ import { errorMessage, useAuth } from '../../lib/auth';
 import { useAppState } from '../../lib/AppState';
 import { formatLongDate, toKhmerDigits } from '../../lib/format';
 import { prettyPhone } from './WelcomePage';
+import { forgetWeather } from '../weather/weather';
 
 export function PrivacyPage() {
   const { t, lang } = useI18n();
@@ -51,6 +52,7 @@ export function PrivacyPage() {
     setError(null);
     try {
       const r = await api.setConsent('location', v);
+      forgetWeather();
       auth.setMe({ ...me, consents: r.consents, profile: me.profile && !v ? { ...me.profile, latitude: null, longitude: null } : me.profile });
     } catch (err) { setError(errorMessage(lang, err)); }
   };

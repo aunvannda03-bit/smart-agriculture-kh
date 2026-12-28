@@ -11,6 +11,7 @@ import { errorMessage, useAuth } from '../../lib/auth';
 import { currentPosition, inCambodia } from '../../lib/geo';
 import { formatTime } from '../../lib/format';
 import { PROVINCES } from '../../data/provinces';
+import { nearestProvince } from '../../data/provinceCentres';
 
 /** WMO weather codes (as used by Open-Meteo) grouped into a few farmer-friendly conditions. */
 export function condition(code: number | null): { key: MessageKey; Icon: typeof Sun } {
@@ -33,6 +34,8 @@ type State = { status: 'loading' } | { status: 'ok'; data: Weather } | { status:
 
 // One forecast request is shared by the Home card and the rain alert (kept for 10 minutes).
 let shared: { at: number; p: Promise<Weather> } | null = null;
+/** Forget the kept forecast (the place changed), so every card asks again for the new place. */
+export function forgetWeather() { shared = null; }
 function fetchWeather(force: boolean): Promise<Weather> {
   if (force || !shared || Date.now() - shared.at > 10 * 60_000) {
     const p = api.weather();
@@ -63,12 +66,14 @@ export function useLiveWeather() {
 function Provenance({ w }: { w: Weather }) {
   const { t, lang } = useI18n();
   const prov = PROVINCES.find((p) => p.code === w.location.provinceCode);
+  const near = w.location.lat != null && w.location.lng != null ? PROVINCES.find((p) => p.code === nearestProvince(w.location.lat!, w.location.lng!)) : null;
   const at = new Date(w.fetchedAt);
   const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
   return (
     <div className="space-y-0.5 border-t border-line bg-cream px-4 py-2.5 text-xs text-ink-muted">
       <p className="flex items-center gap-1"><MapPin size={12} aria-hidden />
-        {w.location.basis === 'farm_gps' ? t('wx.basis.farm_gps') : t('wx.basis.province', { p: prov ? (lang === 'km' ? prov.km : prov.en) : '—' })}
+        {w.location.basis === 'farm_gps' ? t('wx.basis.current', { p: near ? (lang === 'km' ? near.km : near.en) : '—', c: w.location.lat != null && w.location.lng != null ? `${w.location.lat.toFixed(4)}, ${w.location.lng.toFixed(4)}` : '' })
+          : t('wx.basis.province', { p: prov ? (lang === 'km' ? prov.km : prov.en) : '—' })}
       </p>
       <p>{t('wx.updated', { t: formatTime(hhmm, lang) })}</p>
     </div>
@@ -156,12 +161,12 @@ function ShareLocationCard({ gps, onChanged }: { gps: boolean; onChanged: () => 
       await api.setConsent('location', true);
       await api.setLocation(Math.min(15, Math.max(9, p.lat)), Math.min(108, Math.max(102, p.lng)));
       await auth.reloadMe();
-      onChanged();
+      forgetWeather(); onChanged();
     } catch (e) { setMsg(e instanceof Error && !(e instanceof ApiError) ? e.message : errorMessage(lang, e)); } finally { setBusy(false); }
   };
   const stop = async () => {
     setBusy(true);
-    try { await api.setLocation(null, null); await auth.reloadMe(); onChanged(); } catch (e) { setMsg(errorMessage(lang, e)); } finally { setBusy(false); }
+    try { await api.setLocation(null, null); await auth.reloadMe(); forgetWeather(); onChanged(); } catch (e) { setMsg(errorMessage(lang, e)); } finally { setBusy(false); }
   };
   return (
     <Card className="space-y-2 p-4">
@@ -187,7 +192,8 @@ export function LiveWeatherPage() {
   const { t, n, lang } = useI18n();
   const { state, reload } = useLiveWeather();
   const [version, setVersion] = useState(0);
-  const refresh = () => { reload(); setVersion((v) => v + 1); };
+  // Ask again for the place now in use (current location, or back to the chosen province).
+  const refresh = () => { forgetWeather(); reload(); setVersion((v) => v + 1); };
   return (
     <>
       <PageHeader back title={t('wx.title')} actions={<Button variant="ghost" size="icon" aria-label={t('common.retry')} onClick={refresh}><RefreshCw size={20} aria-hidden /></Button>} />

@@ -38,7 +38,7 @@ export interface Weather {
   hourly: { time: string; tempC: number; rainProb: number | null; precipMm: number | null }[];
   daily: { date: string; code: number | null; maxC: number; minC: number; rainMm: number | null; rainProb: number | null; windMaxKmh: number | null }[];
   past7dRainMm: number | null;
-  location: { basis: 'farm_gps' | 'province'; provinceCode: string | null };
+  location: { basis: 'farm_gps' | 'province'; provinceCode: string | null; lat?: number | null; lng?: number | null };
   advice: AdviceCode[];
 }
 export type WaterSourceType = 'pond' | 'well' | 'canal' | 'reservoir' | 'river' | 'rain_tank' | 'other';
@@ -68,7 +68,7 @@ export interface FinanceSummary {
   byCategory: { currency: Currency; kind: 'income' | 'expense'; category: TxCategory; total: number; count: number }[];
 }
 
-export type DocCategory = 'legal' | 'policy' | 'officers' | 'crops' | 'livestock' | 'aquaculture' | 'rubber' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'post_harvest' | 'water' | 'report' | 'other';
+export type DocCategory = 'legal' | 'policy' | 'officers' | 'crops' | 'livestock' | 'aquaculture' | 'rubber' | 'diseases' | 'pests' | 'soil' | 'fertilizer' | 'pesticide_safety' | 'organic' | 'post_harvest' | 'water' | 'statistics' | 'report' | 'other';
 export type ReviewStatus = 'draft' | 'in_review' | 'approved' | 'archived';
 export interface DocSummary { id: string; titleKm: string; titleEn: string | null; summaryKm: string | null; summaryEn: string | null; category: DocCategory; publisher: string | null; sourceUrl: string | null; publishedOn: string | null; status: ReviewStatus; isDemo: boolean; reviewedAt: string | null; updatedAt: string; createdBy?: string | null; pdfUrl?: string | null; subcategory?: string | null; thumbnail?: string | null; categoryOther?: string | null }
 export interface Doc extends DocSummary { bodyKm: string; bodyEn: string | null }

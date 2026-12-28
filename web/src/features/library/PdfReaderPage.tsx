@@ -343,7 +343,7 @@ export function PdfReaderPage() {
 }
 
 /**
- * Pinch with two fingers to zoom, double-tap to switch between 100% and 200%. While the fingers move,
+ * Pinch with two fingers to zoom, as in any photo viewer. While the fingers move,
  * the pages are scaled with a CSS transform (smooth); when they lift, the pages are drawn again sharp
  * at the new size and the spot under the fingers stays in place.
  */
@@ -357,7 +357,6 @@ function usePinchZoom(scrollerRef: React.RefObject<HTMLDivElement | null>, pages
     if (!box) return;
     let start: { dist: number; zoom: number; ox: number; oy: number; cx: number; cy: number } | null = null;
     let ratio = 1;
-    let lastTap = 0;
     const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
     const commit = (newZoom: number, ox: number, oy: number, cx: number, cy: number) => {
       const old = zoomRef.current;
@@ -366,28 +365,26 @@ function usePinchZoom(scrollerRef: React.RefObject<HTMLDivElement | null>, pages
       pending.current = { ox, oy, cx, cy, k: z / old };
       setZoom(z);
     };
-    const onStart = (e: TouchEvent) => {
+    const begin = (e: TouchEvent) => {
       const pages = pagesRef.current;
-      if (!pages) return;
-      if (e.touches.length === 2) {
-        const r = pages.getBoundingClientRect();
-        const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-        start = { dist: dist(e.touches), zoom: zoomRef.current, ox: cx - r.left, oy: cy - r.top, cx, cy };
-        ratio = 1;
-        pages.style.transformOrigin = `${start.ox}px ${start.oy}px`;
-      } else if (e.touches.length === 1) {
-        const now = Date.now();
-        if (now - lastTap < 300) {
-          const r = pages.getBoundingClientRect();
-          const t0 = e.touches[0];
-          commit(zoomRef.current > 1.05 ? 1 : 2, t0.clientX - r.left, t0.clientY - r.top, t0.clientX, t0.clientY);
-          lastTap = 0;
-        } else lastTap = now;
-      }
+      if (!pages || e.touches.length !== 2) return;
+      const r = pages.getBoundingClientRect();
+      const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      start = { dist: Math.max(1, dist(e.touches)), zoom: zoomRef.current, ox: cx - r.left, oy: cy - r.top, cx, cy };
+      ratio = 1;
+      pages.style.transformOrigin = `${start.ox}px ${start.oy}px`;
+    };
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      // The second finger is down: this is a pinch, not a scroll, so the screen must not move.
+      if (e.cancelable) e.preventDefault();
+      begin(e);
     };
     const onMove = (e: TouchEvent) => {
-      if (!start || e.touches.length !== 2 || !pagesRef.current) return;
-      e.preventDefault(); // keep the page itself from scrolling while pinching
+      if (e.touches.length !== 2 || !pagesRef.current) return;
+      if (!start) begin(e); // the second finger landed while the page was already scrolling
+      if (!start) return;
+      if (e.cancelable) e.preventDefault(); // keep the page itself from scrolling while pinching
       ratio = dist(e.touches) / start.dist;
       const live = clampZoom(start.zoom * ratio) / start.zoom;
       pagesRef.current.style.transform = `scale(${live})`;
@@ -399,7 +396,7 @@ function usePinchZoom(scrollerRef: React.RefObject<HTMLDivElement | null>, pages
       if (pagesRef.current) pagesRef.current.style.transform = '';
       commit(s.zoom * ratio, s.ox, s.oy, s.cx, s.cy);
     };
-    box.addEventListener('touchstart', onStart, { passive: true });
+    box.addEventListener('touchstart', onStart, { passive: false });
     box.addEventListener('touchmove', onMove, { passive: false });
     box.addEventListener('touchend', onEnd);
     box.addEventListener('touchcancel', onEnd);

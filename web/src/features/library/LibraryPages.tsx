@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DOC_CATS, subcategoriesFor, subcategoryLabel } from '../../data/knowledge';
 import { TextInput, inputCls } from '../../components/ui/form';
-import { ArrowUpDown, BookMarked, BookOpen, Bookmark, BookmarkCheck, Bug, CalendarDays, ChevronLeft, ChevronRight, CloudOff, Download, Droplets, ExternalLink, FileBarChart, FileText, Filter, Fish, FlaskConical, Info, Leaf, LogIn, Mountain, PawPrint, Search, ShieldCheck, Stethoscope, Trash2, Trees, Warehouse, Wheat, Gavel, Landmark, Scale } from 'lucide-react';
+import { ArrowUpDown, BarChart3, BookMarked, BookOpen, Bookmark, BookmarkCheck, Bug, CalendarDays, ChevronLeft, ChevronRight, CloudOff, Download, Droplets, ExternalLink, FileBarChart, FileText, Filter, Fish, FlaskConical, Info, Leaf, LogIn, Mountain, PawPrint, Search, ShieldCheck, Stethoscope, Trash2, Trees, Warehouse, Wheat, Gavel, Landmark, Scale } from 'lucide-react';
 import clsx from 'clsx';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Button, Card, Segmented, Skeleton } from '../../components/ui/primitives';
@@ -37,7 +37,7 @@ const CAT_LOOK: Record<DocCategory, { Icon: typeof Wheat; tint: string }> = {
   diseases: { Icon: Stethoscope, tint: 'bg-alert-50 text-alert-700' }, pests: { Icon: Bug, tint: 'bg-alert-50 text-alert-700' },
   soil: { Icon: Mountain, tint: 'bg-soil-50 text-soil-700' }, fertilizer: { Icon: FlaskConical, tint: 'bg-soil-50 text-soil-700' },
   pesticide_safety: { Icon: ShieldCheck, tint: 'bg-harvest-50 text-harvest-700' }, organic: { Icon: Leaf, tint: 'bg-leaf-50 text-leaf-700' },
-  post_harvest: { Icon: Warehouse, tint: 'bg-harvest-50 text-harvest-700' }, water: { Icon: Droplets, tint: 'bg-sky-50 text-sky-700' },
+  post_harvest: { Icon: Warehouse, tint: 'bg-harvest-50 text-harvest-700' }, water: { Icon: Droplets, tint: 'bg-sky-50 text-sky-700' }, statistics: { Icon: BarChart3, tint: 'bg-sky-50 text-sky-800' },
   report: { Icon: FileBarChart, tint: 'bg-sky-50 text-sky-800' }, other: { Icon: FileText, tint: 'bg-cream-100 text-ink-soft' },
 };
 
