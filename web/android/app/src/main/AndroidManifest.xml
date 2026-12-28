@@ -34,5 +34,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Scanner and chat: take a photo of a crop or animal (requested only when the farmer taps the camera) -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Voice questions to the AI -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Disaster reports: "use my current location" -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Rain alerts (local notifications on Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <!-- Saving a PDF to Documents on Android 9 and older -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

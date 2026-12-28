@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { AlertTriangle, Info, PlugZap, WifiOff } from 'lucide-react';
@@ -15,13 +16,16 @@ export function EmptyState({ icon, title, body, action }: { icon?: ReactNode; ti
   );
 }
 
-export function ErrorState({ onRetry }: { onRetry?: () => void }) {
+/** A failed load. With the error, it says what went wrong instead of always blaming the internet. */
+export function ErrorState({ onRetry, error }: { onRetry?: () => void; error?: unknown }) {
   const { t } = useI18n();
+  const code = (error as { code?: string } | null)?.code;
+  const known = code === 'forbidden' || code === 'index_needed' || code === 'app_check';
   return (
     <EmptyState
       icon={<WifiOff size={28} className="text-alert-500" />}
       title={t('state.errorTitle')}
-      body={t('state.errorBody')}
+      body={known ? t(`state.error.${code}` as 'state.error.forbidden') : t('state.errorBody')}
       action={onRetry && <Button variant="secondary" onClick={onRetry}>{t('common.retry')}</Button>}
     />
   );
@@ -64,8 +68,10 @@ export function ConfirmDialog({
   }, [open, onCancel]);
 
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-4 sm:items-center" onClick={onCancel}>
+  // Rendered at the top of the page (a portal), so a moving card around it cannot push it off screen,
+  // and above the bottom bar.
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-ink/40 p-4 pb-[max(1rem,var(--sab))]" onClick={onCancel}>
       <div
         role="alertdialog"
         aria-modal="true"
@@ -76,11 +82,12 @@ export function ConfirmDialog({
       >
         <h2 id="confirm-title" className="text-xl font-bold">{title}</h2>
         <p id="confirm-body" className="mt-2 text-ink-muted">{body}</p>
-        <div className="mt-6 flex gap-3">
-          <Button ref={cancelRef} variant="secondary" block onClick={onCancel}>{t('common.cancel')}</Button>
-          <Button variant={danger ? 'danger' : 'primary'} block onClick={onConfirm}>{confirmLabel ?? t('common.confirm')}</Button>
+        <div className="mt-6 grid grid-cols-2 gap-3">
+          <Button ref={cancelRef} variant="secondary" block className="min-w-0" onClick={onCancel}>{t('common.cancel')}</Button>
+          <Button variant={danger ? 'danger' : 'primary'} block className="min-w-0" onClick={onConfirm}>{confirmLabel ?? t('common.confirm')}</Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

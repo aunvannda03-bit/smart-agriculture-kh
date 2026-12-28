@@ -1,11 +1,14 @@
 # Builds an installable Android test APK and publishes it as a GitHub pre-release.
 # The APK bundles the web app. With no API URL configured it runs in demo mode (no account needed).
 # To point test builds at a hosted API, set repository variable APK_API_URL (Settings → Variables → Actions).
+# Firebase sign-in (as in the Digital Care app): add repository secret GOOGLE_SERVICES_JSON with the contents of
+# google-services.json for Android app kh.smartagri.app. It is written at build time and never committed.
+# APKs are signed with web/android/keystore/smartagri-dev.jks, so their SHA-1 is always the same (register it in Firebase).
 name: Android test APK
 
 on:
   push:
-    branches: [main, android, 'phase-*']
+    branches: [main, android, firebase, 'phase-*']
     paths: ['web/**', '.github/workflows/android-apk.yml']
   workflow_dispatch:
 
@@ -46,12 +49,56 @@ jobs:
         run: set -o pipefail; npm ci 2>&1 | tee ../logs/install.log
 
       - name: Test
-        run: set -o pipefail; npx vitest run 2>&1 | tee ../logs/test.log
+        run: set -o pipefail; npx vitest run --silent 2>&1 | tee ../logs/test.log
+
+      # Firebase config (Auth: Google + phone) from the GOOGLE_SERVICES_JSON secret, as in Digital Care.
+      - name: Firebase config
+        id: firebase
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::notice title=Firebase::No GOOGLE_SERVICES_JSON secret: building without Firebase sign-in."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          node -e '
+            const j = JSON.parse(require("fs").readFileSync("android/app/google-services.json", "utf8"));
+            const pkgs = (j.client || []).map((c) => c.client_info?.android_client_info?.package_name);
+            if (!pkgs.includes("kh.smartagri.app")) {
+              console.log("::error title=Firebase::google-services.json has no Android app kh.smartagri.app (found: " + pkgs.join(", ") + "). Add the app in Firebase and download the file again.");
+              process.exit(1);
+            }
+            if (j.project_info.project_id !== "smart-agriculture-463bb") {
+              console.log("::error title=Firebase::google-services.json is from project " + j.project_info.project_id + ", expected smart-agriculture-463bb.");
+              process.exit(1);
+            }
+            const app = j.client.find((c) => c.client_info.android_client_info.package_name === "kh.smartagri.app");
+            // Google sign-in needs the Web OAuth client of the project (type 3). Firebase adds it to the file only
+            // after Google sign-in is enabled — a file downloaded earlier makes the account picker fail.
+            const web = (app.oauth_client || []).concat(app.services?.appinvite_service?.other_platform_oauth_client || []).some((o) => o.client_type === 3);
+            if (!web) console.error("::warning title=Firebase::google-services.json has no Web OAuth client: Google sign-in will fail. Enable Google in Authentication, add the SHA-1, download google-services.json again and update the GOOGLE_SERVICES_JSON secret.");
+            console.log("google_ready=" + web);
+            // Public web config for the Firebase JS SDK inside the app (Auth + Firestore). Not secrets.
+            console.log("project=" + j.project_info.project_id);
+            console.log("api_key=" + app.api_key[0].current_key);
+            console.log("app_id=" + app.client_info.mobilesdk_app_id);
+          ' >> "$GITHUB_OUTPUT"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
 
       - name: Build web app
         env:
           VITE_API_URL: ${{ vars.APK_API_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.APK_GOOGLE_CLIENT_ID }}
+          VITE_FIREBASE_NATIVE: ${{ steps.firebase.outputs.enabled }}
+          # The Firebase Web app's config (public identifiers, not secrets) for the JS SDK inside the app:
+          # its browser key is allowed to call AI Logic. Repository variables can override it.
+          VITE_FIREBASE_API_KEY: ${{ steps.firebase.outputs.enabled == 'true' && (vars.FIREBASE_WEB_API_KEY || 'AIzaSyDoxurNxvT7GG-_tEiLfx3Yb11eyWUnEnc') || '' }}
+          VITE_FIREBASE_PROJECT_ID: ${{ steps.firebase.outputs.project }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ steps.firebase.outputs.project && format('{0}.firebaseapp.com', steps.firebase.outputs.project) || '' }}
+          VITE_FIREBASE_APP_ID: ${{ steps.firebase.outputs.enabled == 'true' && (vars.FIREBASE_WEB_APP_ID || '1:768385249362:web:b6d974e660d7eb4e48af8b') || '' }}
+          # Optional: App Check debug token for test builds (register the same value in Firebase → App Check).
+          VITE_APPCHECK_DEBUG_TOKEN: ${{ secrets.APPCHECK_DEBUG_TOKEN }}
         run: set -o pipefail; npm run build 2>&1 | tee ../logs/web.log
 
       - name: Sync into Android project
@@ -87,20 +134,69 @@ jobs:
       - name: Publish as a pre-release
         env:
           GH_TOKEN: ${{ github.token }}
-          MODE: ${{ vars.APK_API_URL != '' && 'Connected to the API configured in APK_API_URL' || 'Demo mode (no server, sample data clearly labelled)' }}
+          MODE: ${{ vars.APK_API_URL != '' && 'Connected to the API configured in APK_API_URL' || steps.firebase.outputs.enabled == 'true' && 'Firebase (Google sign-in, data in Cloud Firestore, no server)' || 'Demo mode (no server, sample data clearly labelled)' }}
+          FIREBASE: ${{ steps.firebase.outputs.enabled == 'true' && format('On, project {0} - Google sign-in {1}', steps.firebase.outputs.project, steps.firebase.outputs.google_ready == 'true' && 'ready' || 'NOT ready (google-services.json has no Web OAuth client - re-download it after enabling Google and adding the SHA-1)') || 'Off (no GOOGLE_SERVICES_JSON secret yet)' }}
         run: |
+          sha1=$(keytool -list -v -keystore android/keystore/smartagri-dev.jks -storepass smartagri-dev 2>/dev/null | awk '/SHA1:/{print $2}')
           cat > notes.md <<NOTES
           Test build of Smart Agriculture (កសិកម្មឆ្លាតវៃ) from \`${GITHUB_REF_NAME}\` (${GITHUB_SHA::7}).
 
           **Mode:** ${MODE}
+          **Firebase sign-in:** ${FIREBASE}
+          **Signing SHA-1:** \`${sha1}\` (register this in Firebase → Project settings → Android app kh.smartagri.app)
 
           **Install on Android 8 or newer**
           1. Download the .apk below on your phone.
           2. Open it. If asked, allow your browser or Files app to "install unknown apps".
           3. Later builds install over this one (same app).
 
-          This is a debug-signed test build, not for the Play Store.
+          This is a test build signed with the project's development key, not for the Play Store.
           NOTES
           gh release create "apk-${GITHUB_REF_NAME//\//-}-${{ github.run_number }}" "${{ steps.apk.outputs.name }}" \
             --target "$GITHUB_SHA" --prerelease \
             --title "Test APK #${{ github.run_number }} (${GITHUB_REF_NAME})" --notes-file notes.md
+
+  # Proves the app still compiles with the native Firebase plugin, using a placeholder config.
+  # Nothing from this job is published; real builds use the GOOGLE_SERVICES_JSON secret.
+  firebase-build-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build with placeholder Firebase config
+        run: |
+          mkdir -p ../logs
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          cat > android/app/google-services.json <<'JSON'
+          {"project_info":{"project_number":"000000000000","project_id":"placeholder-check","storage_bucket":"placeholder-check.appspot.com"},
+           "client":[{"client_info":{"mobilesdk_app_id":"1:000000000000:android:0000000000000000","android_client_info":{"package_name":"kh.smartagri.app"}},
+             "oauth_client":[{"client_id":"000000000000-placeholder.apps.googleusercontent.com","client_type":3}],
+             "api_key":[{"current_key":"AIzaPlaceholderPlaceholderPlaceholder00"}],
+             "services":{"appinvite_service":{"other_platform_oauth_client":[{"client_id":"000000000000-placeholder.apps.googleusercontent.com","client_type":3}]}}}],
+           "configuration_version":"1"}
+          JSON
+          set -o pipefail
+          npm ci > ../logs/install.log 2>&1
+          VITE_FIREBASE_NATIVE=true VITE_FIREBASE_API_KEY=placeholder VITE_FIREBASE_AUTH_DOMAIN=placeholder-check.firebaseapp.com VITE_FIREBASE_PROJECT_ID=placeholder-check VITE_FIREBASE_APP_ID=1:000000000000:android:0000000000000000 npm run build > ../logs/web.log 2>&1
+          npx cap sync android 2>&1 | tee ../logs/sync.log
+          grep -q "@capacitor-firebase/authentication" ../logs/sync.log
+          (cd android && ./gradlew assembleDebug --no-daemon --stacktrace) > ../logs/gradle.log 2>&1
+      - name: Report failure
+        if: failure()
+        working-directory: .
+        run: |
+          for f in logs/*.log; do
+            [ -s "$f" ] || continue
+            tail -n 40 "$f" | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}' > /tmp/msg
+            echo "::error title=firebase-check $(basename "$f")::$(cat /tmp/msg)"
+          done

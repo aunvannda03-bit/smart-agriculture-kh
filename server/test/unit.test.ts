@@ -70,6 +70,14 @@ describe('configuration guards', () => {
   it('requires strong secrets', () => {
     expect(() => loadConfig({ ...base, JWT_SECRET: 'short' })).toThrow(/JWT_SECRET/);
   });
+  it('allows a cross-site refresh cookie (Android app) only over HTTPS', () => {
+    expect(() => loadConfig({ ...base, COOKIE_SAMESITE: 'none', COOKIE_SECURE: 'false' })).toThrow(/COOKIE_SAMESITE/);
+    expect(loadConfig({ ...base, COOKIE_SAMESITE: 'none', COOKIE_SECURE: 'true' }).COOKIE_SAMESITE).toBe('none');
+  });
+  it('checks the Firebase project ID format', () => {
+    expect(() => loadConfig({ ...base, FIREBASE_PROJECT_ID: 'Not A Project' })).toThrow(/FIREBASE_PROJECT_ID/);
+    expect(loadConfig({ ...base, FIREBASE_PROJECT_ID: 'khmerwrite-12345' }).FIREBASE_PROJECT_ID).toBe('khmerwrite-12345');
+  });
   it('accepts a valid production config', () => {
     expect(loadConfig({ ...base, NODE_ENV: 'production' }).SMS_PROVIDER).toBe('none');
   });

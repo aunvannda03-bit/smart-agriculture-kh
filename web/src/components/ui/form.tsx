@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useId, useRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { X } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -68,17 +69,19 @@ export function Sheet({ open, title, onClose, children }: { open: boolean; title
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = ''; prev?.focus?.(); };
   }, [open]);
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 sm:items-center sm:p-4" onClick={onClose}>
+  // A portal at the top of the page, above the bottom bar (a moving card around it cannot move it).
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-ink/40 sm:items-center sm:p-4" onClick={onClose}>
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="sheet-title" onClick={(e) => e.stopPropagation()}
-        className="max-h-[92vh] w-full max-w-lg animate-rise overflow-y-auto rounded-t-4xl bg-cream pb-safe shadow-lift sm:rounded-4xl">
+        className="max-h-[calc(100dvh-var(--sat)-1.5rem)] w-full max-w-lg animate-rise overflow-y-auto rounded-t-4xl bg-cream pb-safe shadow-lift sm:rounded-4xl">
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-cream px-5 py-4">
           <h2 id="sheet-title" className="text-lg font-bold">{title}</h2>
           <button type="button" onClick={onClose} aria-label={t('common.close')} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-cream-100"><X size={22} aria-hidden /></button>
         </div>
         <div className="p-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

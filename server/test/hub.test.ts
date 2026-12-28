@@ -43,11 +43,30 @@ describe('library review workflow', () => {
     const d = (await call(admin, 'POST', '/admin/library', doc)).json().document;
     await call(admin, 'POST', `/admin/library/${d.id}/submit`);
     await call(admin2, 'POST', `/admin/library/${d.id}/approve`);
-    const edited = (await call(admin, 'PATCH', `/admin/library/${d.id}`, { summaryKm: 'សង្ខេបថ្មី' })).json().document;
-    expect(edited.status).toBe('in_review');
+    // admin2 edits the approved text: back to draft with admin2 as author, so admin2 can't approve it.
+    const edited = (await call(admin2, 'PATCH', `/admin/library/${d.id}`, { summaryKm: 'សង្ខេបថ្មី' })).json().document;
+    expect(edited).toMatchObject({ status: 'draft', reviewedBy: null });
     expect((await call(farmer, 'GET', '/library')).json().documents).toHaveLength(0);
+    await call(admin2, 'POST', `/admin/library/${d.id}/submit`);
+    expect((await call(admin2, 'POST', `/admin/library/${d.id}/approve`)).statusCode).toBe(403);
+    expect((await call(admin, 'POST', `/admin/library/${d.id}/approve`)).json().document.status).toBe('approved');
+    expect((await call(farmer, 'DELETE', `/admin/library/${d.id}`)).statusCode).toBe(403);
+    expect((await call(admin, 'DELETE', `/admin/library/${d.id}`)).statusCode).toBe(200);
+    expect((await call(farmer, 'GET', `/library/${d.id}`)).statusCode).toBe(404);
     const actions = (await ctx.handle.db.select().from(auditLogs).where(eq(auditLogs.targetId, d.id))).map((a) => a.action);
-    expect(actions).toEqual(expect.arrayContaining(['document.created', 'document.submitted', 'document.approved', 'document.edited']));
+    expect(actions).toEqual(expect.arrayContaining(['document.created', 'document.submitted', 'document.approved', 'document.edited', 'document.deleted']));
+  });
+
+  it('lets staff edit and delete market prices and officer entries', async () => {
+    const p = (await call(admin, 'POST', '/admin/market/prices', { product: 'paddy', productKm: 'ស្រូវ', market: 'Battambang', unit: 'kg', currency: 'KHR', price: 1100, observedOn: '2026-12-01', source: 'MAFF AMIS', sourceKind: 'official' })).json().price;
+    expect((await call(admin, 'PATCH', `/admin/market/prices/${p.id}`, { price: 1180 })).json().price.price).toBe(1180);
+    expect((await call(admin, 'GET', '/admin/market/prices')).json().prices[0]).toMatchObject({ id: p.id, price: 1180 });
+    expect((await call(admin, 'DELETE', `/admin/market/prices/${p.id}`)).statusCode).toBe(200);
+    expect((await call(admin, 'GET', '/admin/market/prices')).json().prices).toEqual([]);
+    const o = (await call(admin, 'POST', '/admin/officers', { name: 'Kim Sophea', title: 'Chief', organization: 'Bati District Agriculture Office', provinceCode: 'TKO', verificationSource: 'Official staff list, PDAFF Takeo' })).json().officer;
+    expect((await call(farmer, 'DELETE', `/admin/officers/${o.id}`)).statusCode).toBe(403);
+    expect((await call(admin, 'DELETE', `/admin/officers/${o.id}`)).statusCode).toBe(200);
+    expect((await call(admin, 'GET', '/admin/officers')).json().officers).toEqual([]);
   });
 
   it('lets farmers bookmark approved documents, and blocks them from staff routes', async () => {

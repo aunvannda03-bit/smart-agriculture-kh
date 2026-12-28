@@ -59,7 +59,7 @@ describe('core journeys', () => {
   it('switches language from Khmer to English', () => {
     renderAt('/', 'km');
     fireEvent.click(screen.getAllByRole('radio', { name: 'EN' })[0]);
-    expect(screen.getByRole('heading', { name: 'Ask anything about your farm' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Your AI farming assistant' })).toBeInTheDocument();
   });
 
   it('toggles a task and updates the progress count', () => {
@@ -71,10 +71,40 @@ describe('core journeys', () => {
 
   it('never fabricates an AI answer: sending shows the not-connected notice', () => {
     renderAt('/assistant');
-    fireEvent.change(screen.getByLabelText('Type your question...'), { target: { value: 'Why are my rice leaves yellow?' } });
+    fireEvent.change(screen.getByLabelText('Ask here!'), { target: { value: 'Why are my rice leaves yellow?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(screen.getByText('Why are my rice leaves yellow?')).toBeInTheDocument();
     expect(screen.getByText('AI service not connected yet')).toBeInTheDocument();
+  });
+
+  it('the AI attach button offers the phone gallery and files', () => {
+    renderAt('/assistant');
+    fireEvent.click(screen.getByRole('button', { name: 'Attach photo' }));
+    expect(screen.getByRole('menuitem', { name: /Phone gallery/ })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /File/ })).toBeInTheDocument();
+    const inputs = document.querySelectorAll('input[type=file]');
+    expect([...inputs].map((i) => i.getAttribute('accept'))).toEqual(['image/*', 'image/*,application/pdf,.pdf']);
+  });
+
+  it('agricultural statistics show the key figures, charts and tables', () => {
+    renderAt('/stats', 'km');
+    expect(screen.getByRole('heading', { name: 'ស្ថិតិកសិកម្ម' })).toBeInTheDocument();
+    expect(screen.getAllByText('៣៣,១៤៩').length).toBeGreaterThan(0);
+    expect(screen.getByRole('img', { name: 'កំណើនវិស័យកសិកម្ម (តម្លៃថេរ)' })).toBeInTheDocument();
+    // Charts show the last five years; the detailed data has every year, newest first.
+    expect(screen.queryByText('-០.៤%')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'បង្ហាញទិន្នន័យលម្អិត' })[2]);
+    expect(screen.getByText('-០.៤%')).toBeInTheDocument();
+    const rows = screen.getAllByRole('row').map((r) => r.textContent ?? '');
+    const growth = rows.filter((r) => /%$/.test(r) && r.length < 14);
+    expect(growth[0]).toContain('២០២៥');
+    expect(growth[growth.length - 1]).toContain('២០១៦');
+  });
+
+  it('My farm has a back button to Home', () => {
+    renderAt('/farm');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('heading', { name: 'Your AI farming assistant' })).toBeInTheDocument();
   });
 
   it('scanner requires a photo before analysis', () => {
@@ -83,10 +113,22 @@ describe('core journeys', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Please take or choose a photo first');
   });
 
-  it('officer directory shows no unverified officers', () => {
-    renderAt('/officers');
-    fireEvent.click(screen.getByRole('button', { name: /Takeo/ }));
-    expect(screen.getByText('No verified officers yet')).toBeInTheDocument();
+  it('officer directory starts at the farmer\'s province and lets them ask an officer', async () => {
+    let asked = '';
+    mockApi({ 'GET /officers': () => ({ officers: [
+      { id: 'o1', name: 'Kim Sophea', title: 'Chief', organization: 'PDAFF Battambang', provinceCode: 'BTB', district: 'Sangkae', commune: null, communes: ['Ou Dambang'], expertise: ['crops'], phone: '012 000 111', email: null, officeAddress: 'Road 5', verifiedAt: '2026-12-01T00:00:00Z', workingHours: 'Mon–Fri 7:30–17:00', photo: null },
+    ] }) });
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (u: string, i?: RequestInit) => { if (String(u).includes('/officers')) asked = String(u); return origFetch(u, i); }) as typeof fetch;
+    renderAt('/officers', 'en', { status: 'signedIn', me: realMe() });
+    expect(await screen.findByText('Kim Sophea')).toBeInTheDocument();
+    expect(asked).toContain('province=BTB');
+    expect(screen.getByText('Mon–Fri 7:30–17:00')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /012 000 111/ })).toHaveAttribute('href', 'tel:012000111');
+    expect(screen.getByRole('link', { name: 'Ask a question' })).toHaveAttribute('href', '/cases/new?officer=o1');
+    fireEvent.change(screen.getByLabelText('District or commune'), { target: { value: 'Kampong' } });
+    expect(screen.queryByText('Kim Sophea')).toBeNull();
+    globalThis.fetch = origFetch;
   });
 
   it('planned modules explain their phase instead of being dead buttons', () => {

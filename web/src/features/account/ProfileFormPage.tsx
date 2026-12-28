@@ -1,6 +1,7 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, ShieldCheck, Sprout } from 'lucide-react';
+import { ArrowLeft, Check, ShieldCheck, Sprout } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { BrandMark, LanguageSwitch, Page, PageHeader } from '../../components/layout/AppShell';
 import { Button, Card, Chip, Toggle } from '../../components/ui/primitives';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -26,7 +27,25 @@ function Field({ id, label, optional, help, children }: { id: string; label: str
 }
 
 /** First-run onboarding (`mode="onboarding"`) and later edits of the same farm details (`mode="edit"`). */
+/** Back from setting up the farm (screen button or the phone's back key): to the sign-in screen. */
+function useBackToSignIn() {
+  const auth = useAuth();
+  const navigate = useNavigate();
+  return useCallback(async () => { await auth.signOut().catch(() => undefined); navigate('/welcome', { replace: true }); }, [auth, navigate]);
+}
+function OnboardingBack() {
+  const back = useBackToSignIn();
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let remove: (() => void) | undefined;
+    void import('@capacitor/app').then(({ App }) => App.addListener('backButton', () => { void back(); })).then((h) => { remove = () => void h.remove(); });
+    return () => remove?.();
+  }, [back]);
+  return null;
+}
+
 export function ProfileFormPage({ mode }: { mode: 'onboarding' | 'edit' }) {
+  const backToSignIn = useBackToSignIn();
   const { t, lang } = useI18n();
   const { me, setMe } = useAuth();
   const navigate = useNavigate();
@@ -133,7 +152,9 @@ export function ProfileFormPage({ mode }: { mode: 'onboarding' | 'edit' }) {
   }
   return (
     <div className="min-h-screen bg-cream">
+      <OnboardingBack />
       <header className="mx-auto flex max-w-2xl items-center justify-between px-5 py-5">
+        <button type="button" onClick={() => void backToSignIn()} aria-label={t('common.back')} className="-ml-2 mr-1 flex h-11 w-11 items-center justify-center rounded-xl text-ink-soft hover:bg-cream-100"><ArrowLeft size={22} aria-hidden /></button>
         <BrandMark />
         <LanguageSwitch />
       </header>

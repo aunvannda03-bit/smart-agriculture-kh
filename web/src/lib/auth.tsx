@@ -91,5 +91,11 @@ export function errorMessage(lang: Lang, err: unknown): string {
   const code = err instanceof ApiError ? err.code : (err as { code?: string } | null)?.code ?? 'generic';
   const key = `err.${code}` as MessageKey;
   const text = translate(lang, key);
+  // "Check what you entered" also names the fields, so the admin knows what to fix.
+  if (code === 'validation_error' && err instanceof ApiError && err.message !== code) {
+    const fields = [...new Set(err.message.split(';').map((x) => x.split(':')[0].trim().split('.')[0]).filter(Boolean))];
+    const names = fields.map((f) => { const k = `field.${f}` as MessageKey; const v = translate(lang, k); return v === k ? f : v; });
+    if (names.length) return `${text}៖ ${names.join(', ')}`;
+  }
   return text === key ? translate(lang, 'err.generic') : text;
 }

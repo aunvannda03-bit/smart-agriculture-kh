@@ -8,7 +8,16 @@
 @tailwind utilities;
 
 @layer base {
+  /* Android draws the app edge to edge: keep content clear of the status bar and gesture bar.
+     Capacitor injects --safe-area-inset-* (SystemBars insetsHandling: 'css'); browsers use env(). */
+  :root {
+    --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+    --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  }
   html { -webkit-tap-highlight-color: transparent; text-size-adjust: 100%; }
+  body { padding-top: var(--sat); }
+  /* Solid strip behind the status bar, so scrolled content never shows through it. */
+  body::before { content: ''; position: fixed; inset: 0 0 auto 0; height: var(--sat); background: theme('colors.cream.DEFAULT'); z-index: 60; }
   /* Accessibility: user-selectable larger text */
   html.text-large { font-size: 112.5%; }
   body { @apply bg-cream text-ink font-sans antialiased; }
@@ -17,7 +26,10 @@
 }
 
 @layer utilities {
-  .pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
+  .pb-safe { padding-bottom: var(--sab); }
+  .top-safe { top: var(--sat); }
+  /* The body is padded below the status bar, so a full-screen page is that much shorter (no stray scroll). */
+  .min-h-screen { min-height: calc(100dvh - var(--sat)); }
   .scrollbar-none { scrollbar-width: none; }
   .scrollbar-none::-webkit-scrollbar { display: none; }
 }
@@ -25,3 +37,38 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Opening animation (components/layout/Intro.tsx) ---------- */
+.intro {
+  position: fixed; inset: 0; z-index: 9999; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(120% 80% at 50% 35%, #238a58 0%, #1a6a45 55%, #0f3d2a 100%);
+  transition: opacity .5s ease, transform .5s cubic-bezier(.4,0,.2,1);
+}
+.intro-leave { opacity: 0; transform: scale(1.08); pointer-events: none; }
+.intro-glow { position: absolute; width: 520px; height: 520px; border-radius: 50%; background: radial-gradient(circle, rgba(250,235,194,.28), transparent 65%); animation: intro-breathe 2.4s ease-in-out infinite; }
+.intro-center { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 24px; }
+.intro-ring { position: absolute; top: 0; width: 132px; height: 132px; border-radius: 36px; border: 2px solid rgba(255,255,255,.55); animation: intro-ring 1.6s .35s ease-out both; }
+.intro-logo { width: 132px; height: 132px; border-radius: 34px; box-shadow: 0 24px 50px -16px rgba(0,0,0,.55); animation: intro-pop .9s cubic-bezier(.2,1.4,.4,1) both; }
+.intro-title { margin-top: 26px; font-family: "Kantumruy Pro", sans-serif; font-size: 2.1rem; font-weight: 700; line-height: 1.3; color: #fff;
+  animation: intro-rise .7s .45s cubic-bezier(.2,.8,.2,1) both; text-shadow: 0 4px 18px rgba(0,0,0,.25); }
+.intro-tag { margin-top: 6px; font-size: 1rem; color: rgba(255,255,255,.85); animation: intro-rise .7s .7s cubic-bezier(.2,.8,.2,1) both; }
+.intro-by { margin-top: 14px; font-size: .85rem; color: rgba(255,255,255,.7); animation: intro-rise .7s 1s cubic-bezier(.2,.8,.2,1) both; }
+.intro-bar { margin-top: 26px; width: 120px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.2); overflow: hidden; animation: intro-rise .5s .85s both; }
+.intro-bar span { display: block; height: 100%; width: 40%; border-radius: 4px; background: #f6c44f; animation: intro-load 1.1s .9s ease-in-out both; }
+.intro-grain { position: absolute; bottom: -20px; width: 7px; height: 13px; border-radius: 50%; background: rgba(246,196,79,.75); animation: intro-float linear infinite; }
+@keyframes intro-pop { 0% { opacity: 0; transform: scale(.3) rotate(-12deg); } 70% { opacity: 1; } 100% { opacity: 1; transform: scale(1) rotate(0); } }
+@keyframes intro-ring { 0% { opacity: .8; transform: scale(.9); } 100% { opacity: 0; transform: scale(1.9); } }
+@keyframes intro-rise { 0% { opacity: 0; transform: translateY(18px); letter-spacing: .08em; } 100% { opacity: 1; transform: none; letter-spacing: 0; } }
+@keyframes intro-load { 0% { transform: translateX(-100%); width: 40%; } 100% { transform: translateX(0); width: 100%; } }
+@keyframes intro-breathe { 0%, 100% { transform: scale(.9); opacity: .8; } 50% { transform: scale(1.08); opacity: 1; } }
+@keyframes intro-float { 0% { transform: translateY(0) rotate(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-110vh) rotate(160deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .intro *, .intro { animation: none !important; transition: opacity .3s !important; } }
+.intro-logo-still { width: 132px; height: 132px; border-radius: 34px; box-shadow: 0 24px 50px -16px rgba(0,0,0,.55); }
+
+/* Formatted text written by admins (plants and animals, …). */
+.rich-text h3 { font-size: 1.15rem; font-weight: 700; margin: 0.75rem 0 0.25rem; }
+.rich-text h4 { font-size: 1.05rem; font-weight: 700; margin: 0.6rem 0 0.2rem; }
+.rich-text ul { list-style: disc; padding-left: 1.4rem; margin: 0.3rem 0; }
+.rich-text ol { list-style: decimal; padding-left: 1.4rem; margin: 0.3rem 0; }
+.rich-text p, .rich-text div { margin: 0.25rem 0; }
+.rich-text b { font-weight: 700; }

@@ -23,8 +23,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // A fixed development key (like Digital Care's), so every test APK has the same SHA-1 — that
+    // fingerprint is registered in Firebase for Google sign-in. Not for the Play Store: production
+    // builds pass their own key through SA_KEYSTORE_* environment variables.
+    signingConfigs {
+        dev {
+            storeFile file(System.getenv("SA_KEYSTORE_FILE") ?: "../keystore/smartagri-dev.jks")
+            storePassword System.getenv("SA_KEYSTORE_PASSWORD") ?: "smartagri-dev"
+            keyAlias System.getenv("SA_KEY_ALIAS") ?: "smartagri"
+            keyPassword System.getenv("SA_KEY_PASSWORD") ?: "smartagri-dev"
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.dev
+        }
         release {
+            signingConfig signingConfigs.dev
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -50,5 +65,6 @@ try {
         apply plugin: 'com.google.gms.google-services'
     }
 } catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+    // No google-services.json (CI writes it from the GOOGLE_SERVICES_JSON secret): the app builds without Firebase.
+    logger.info("google-services.json not found, google-services plugin not applied. Firebase sign-in is off in this build")
 }

@@ -1,0 +1,36 @@
+# Firestore security rules are the access control in Firebase mode (no server), so every change is tested
+# against the Firestore emulator: all app scenarios under the rules, plus direct-write attacks that must fail.
+name: Firestore rules
+
+on:
+  push:
+    paths: ['firebase/**', 'firebase.json', 'web/src/lib/cloud/**', 'web/src/__rules__/**', 'web/src/__tests__/cloudScenarios.ts', '.github/workflows/firestore-rules.yml']
+  pull_request:
+    paths: ['firebase/**', 'firebase.json', 'web/src/lib/cloud/**', 'web/src/__rules__/**', 'web/src/__tests__/cloudScenarios.ts']
+  workflow_dispatch:
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install
+        working-directory: web
+        run: npm ci
+      - name: Rules tests on the Firestore emulator
+        run: |
+          set -o pipefail
+          npx -y firebase-tools@15 emulators:exec --only firestore --project demo-smartagri "npm --prefix web run test:rules" 2>&1 | tee rules.log
+      - name: Report failure
+        if: failure()
+        run: |
+          grep -E "FAIL|×|AssertionError|Error:|expected" rules.log | head -60 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}' > /tmp/msg || true
+          echo "::error title=rules tests::$(cat /tmp/msg)"

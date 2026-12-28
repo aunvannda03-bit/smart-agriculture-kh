@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
+import { GuestSignInCard } from '../account/GuestSignIn';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Card, DemoBadge, IconTile } from '../../components/ui/primitives';
 import { useI18n } from '../../i18n/I18nProvider';
-import { MODULES, type AppModule } from '../../data/modules';
+import { HOME_ROUTES, MODULES, type AppModule } from '../../data/modules';
 import type { MessageKey } from '../../i18n/km';
 import { useAuth } from '../../lib/auth';
 
@@ -11,24 +12,25 @@ function StatusBadge({ m }: { m: AppModule }) {
   if (m.status === 'demo') return <DemoBadge />;
   if (m.status === 'sample') return <DemoBadge kind="sample" />;
   if (m.status === 'planned') return <Badge tone="gray">{t('common.comingPhase', { n: m.phase ?? 0 })}</Badge>;
-  return <Badge tone="green">{t('common.available')}</Badge>;
+  return null; // working modules need no label
 }
 
 const GROUPS: { id: AppModule['group']; key: MessageKey }[] = [
-  { id: 'farming', key: 'more.groupFarming' },
   { id: 'knowledge', key: 'more.groupKnowledge' },
+  { id: 'farming', key: 'more.groupFarming' },
   { id: 'account', key: 'more.groupAccount' },
 ];
 
 export function MorePage() {
   const { t } = useI18n();
   const auth = useAuth();
-  const visible = MODULES.filter((m) => !m.permission || auth.can(m.permission));
+  const visible = MODULES.filter((m) => (!m.permission || auth.can(m.permission)) && !HOME_ROUTES.includes(m.route));
   return (
     <>
       <PageHeader title={t('more.title')} />
       <Page wide className="space-y-8 pt-5">
-        {GROUPS.map((g) => (
+        <GuestSignInCard />
+        {GROUPS.filter((g) => visible.some((m) => m.group === g.id)).map((g) => (
           <section key={g.id} aria-labelledby={`g-${g.id}`}>
             <h2 id={`g-${g.id}`} className="mb-3 text-lg font-bold">{t(g.key)}</h2>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

@@ -1,19 +1,21 @@
 import { useState, type FormEvent } from 'react';
+import { useSeenSection } from '../../lib/activity';
 import { useSearchParams } from 'react-router-dom';
-import { Flag, Phone, Plus, ShieldAlert, Store, Tag } from 'lucide-react';
+import { Flag, Phone, Plus, ShieldAlert, Store } from 'lucide-react';
 import { Page, PageHeader } from '../../components/layout/AppShell';
 import { Badge, Button, Card, Segmented, Skeleton, Toggle, type Tone } from '../../components/ui/primitives';
+import { MarketContacts, PriceList } from './MarketLists';
 import { EmptyState, ErrorState, Notice } from '../../components/ui/states';
 import { NumberInput, SelectInput, Sheet, TextInput, num, numOrNull } from '../../components/ui/form';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MessageKey } from '../../i18n/km';
 import { api, type Currency, type Listing, type ListingStatus } from '../../lib/api';
-import { errorMessage, useAuth } from '../../lib/auth';
+import { errorMessage } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { formatLongDate } from '../../lib/format';
 import { PROVINCES } from '../../data/provinces';
 
-type Tab = 'prices' | 'listings' | 'mine';
+type Tab = 'prices' | 'listings' | 'opps' | 'mine';
 const UNITS = ['kg', 'tonne', 'head', 'piece', 'bunch', 'sack'] as const;
 const STATUS_TONE: Record<ListingStatus, Tone> = { pending: 'amber', active: 'green', rejected: 'red', sold: 'gray', removed: 'gray' };
 
@@ -93,13 +95,11 @@ function SellSheet({ open, onClose, onSaved }: { open: boolean; onClose: () => v
 
 /** Market for signed-in users: sourced prices, moderated listings, own listings. */
 export function LiveMarketPage() {
+  useSeenSection('market');
   const { t, lang } = useI18n();
-  const auth = useAuth();
   const money = useMoneyFmt();
   const [params, setParams] = useSearchParams();
-  const tab = (['prices', 'listings', 'mine'].includes(params.get('tab') ?? '') ? params.get('tab') : 'prices') as Tab;
-  const province = auth.me?.profile?.provinceCode ?? undefined;
-  const prices = useApi(() => api.prices(province).then((r) => r.prices), [province], tab === 'prices');
+  const tab = (['prices', 'listings', 'opps', 'mine'].includes(params.get('tab') ?? '') ? params.get('tab') : 'prices') as Tab;
   const listings = useApi(() => api.listings().then((r) => r.listings), [], tab === 'listings');
   const mine = useApi(() => api.myListings().then((r) => r.listings), [], tab === 'mine');
   const [selling, setSelling] = useState(false);
@@ -112,32 +112,11 @@ export function LiveMarketPage() {
       <PageHeader back title={t('market.title')} actions={<Button size="icon" aria-label={t('mk.sell')} onClick={() => setSelling(true)}><Plus size={22} aria-hidden /></Button>} />
       <Page wide className="space-y-4 pt-5">
         <Segmented<Tab> label={t('market.title')} value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })}
-          options={[{ value: 'prices', label: t('mk.prices') }, { value: 'listings', label: t('mk.listings') }, { value: 'mine', label: t('mk.mine') }]} />
+          options={[{ value: 'prices', label: t('mk.prices') }, { value: 'listings', label: t('mk.listings') }, { value: 'opps', label: t('mk.opps') }, { value: 'mine', label: t('mk.mine') }]} />
         {notice && <Notice tone="info">{notice}</Notice>}
 
-        {tab === 'prices' && (<>
-          {prices.failed && <Card><ErrorState onRetry={prices.reload} /></Card>}
-          {!prices.data && !prices.failed && <Skeleton className="h-48" />}
-          {prices.data?.length === 0 && <Card><EmptyState icon={<Tag size={28} />} title={t('mk.noPrices')} body={t('mk.noPricesSub')} /></Card>}
-          {prices.data && prices.data.length > 0 && (
-            <Card className="divide-y divide-line">
-              {prices.data.map((p) => (
-                <div key={p.id} className="flex items-start gap-3 px-4 py-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold">{lang === 'en' && p.productEn ? p.productEn : p.productKm}</p>
-                    <p className="text-xs text-ink-muted">{t('mk.market')}: {p.market} · {t('mk.observed')}: {formatLongDate(new Date(`${p.observedOn}T00:00:00`), lang)}</p>
-                    <p className="text-xs text-ink-muted">{t('common.source')}: {p.sourceUrl ? <a className="underline" href={p.sourceUrl} target="_blank" rel="noreferrer noopener">{p.source}</a> : p.source}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-lg font-bold">{money(p.price, p.currency)}</p>
-                    <p className="text-xs text-ink-muted">/{t(`mk.u.${p.unit}` as MessageKey)}</p>
-                    <Badge tone={p.sourceKind === 'official' ? 'green' : 'gray'} className="mt-1">{t(`mk.src.${p.sourceKind}` as MessageKey)}</Badge>
-                  </div>
-                </div>
-              ))}
-            </Card>
-          )}
-        </>)}
+        {tab === 'prices' && <PriceList money={money} />}
+        {tab === 'opps' && <MarketContacts />}
 
         {tab === 'listings' && (<>
           <Notice tone="warning"><span className="flex items-start gap-2"><ShieldAlert size={16} className="mt-0.5 shrink-0" aria-hidden />{t('mk.safety')}</span></Notice>

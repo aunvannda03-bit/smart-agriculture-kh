@@ -13,9 +13,9 @@ export default {
         ink: { DEFAULT: '#1C2620', soft: '#3B4840', muted: '#647068', faint: '#94A09A' },
         line: '#E8E4DA',
         harvest: { 50: '#FDF6E3', 100: '#FAEBC2', 500: '#E0A526', 700: '#9A6B0C' },
-        soil: { 50: '#F7F0EA', 500: '#8A5A35' },
-        sky: { 50: '#EAF4FB', 100: '#D4E9F7', 500: '#2B84C6', 700: '#1C5E8F' },
-        alert: { 50: '#FDEEEB', 100: '#F9D6CF', 500: '#C8402F', 700: '#962A1D' },
+        soil: { 50: '#F7F0EA', 500: '#8A5A35', 700: '#6B4426' },
+        sky: { 50: '#EAF4FB', 100: '#D4E9F7', 500: '#2B84C6', 700: '#1C5E8F', 800: '#154A72' },
+        alert: { 50: '#FDEEEB', 100: '#F9D6CF', 500: '#C8402F', 600: '#B23A2A', 700: '#962A1D' },
       },
       fontFamily: {
         sans: ['"Kantumruy Pro"', '"Noto Sans Khmer"', 'system-ui', 'sans-serif'],
